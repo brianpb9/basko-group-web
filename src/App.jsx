@@ -47,6 +47,13 @@ import {
   SEED_TENANTS,
   SUMBAR_TOURISM
 } from './data/seedData.js';
+import {
+  SEO_ROUTES,
+  PADANG_CORRIDORS,
+  PADANG_FAQS,
+  normalizePathname,
+  routeForView
+} from './data/seoRoutes.js';
 import SmartImage from './components/SmartImage.jsx';
 import BookingModal from './components/BookingModal.jsx';
 import MyBookingsModal from './components/MyBookingsModal.jsx';
@@ -153,19 +160,22 @@ const SYNERGY_PROGRAMS = [
 ];
 
 export default function App() {
+  const initialRoutePath = typeof window !== 'undefined' ? normalizePathname(window.location.pathname) : '/';
+  const initialRoute = SEO_ROUTES[initialRoutePath] || SEO_ROUTES['/'];
+
   const [user, setUser] = useState(null);
   const [rooms, setRooms] = useState(SEED_ROOMS);
   const [tenants, setTenants] = useState(SEED_TENANTS);
   const [bookings, setBookings] = useState([]);
   const [inquiries, setInquiries] = useState([]);
 
-  // Primary Group Portal View: 'group' | 'hospitality' | 'malls' | 'padel' | 'tourism'
-  const [activeView, setActiveView] = useState('group');
+  // Primary Portal View synced with clean SEO URLs: 'group' | 'hospitality' | 'malls' | 'padel' | 'tourism'
+  const [activeView, setActiveView] = useState(initialRoute.view || 'group');
   const [activeSynergyId, setActiveSynergyId] = useState('stay_shop');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Basko Privilege Membership State
-  const [membershipModalTab, setMembershipModalTab] = useState(null);
+  const [membershipModalTab, setMembershipModalTab] = useState(initialRoute.openMembership ? 'card' : null);
   const [memberProfile, setMemberProfile] = useState(() => {
     try {
       const raw = localStorage.getItem('basko_privilege_profile');
@@ -177,7 +187,7 @@ export default function App() {
 
   // Hotel Booking Capsule State (only rendered inside Hospitality portal)
   const [searchParams, setSearchParams] = useState({
-    propertyId: 'all',
+    propertyId: initialRoute.propertyId || 'all',
     checkIn: getDefaultDate(1),
     checkOut: getDefaultDate(2),
     adults: 2,
@@ -190,7 +200,7 @@ export default function App() {
   const [roomSort, setRoomSort] = useState('featured');
 
   // Mall Explorer State
-  const [activeMallId, setActiveMallId] = useState('basko-city-mall');
+  const [activeMallId, setActiveMallId] = useState(initialRoute.mallId || 'basko-city-mall');
   const [tenantQuery, setTenantQuery] = useState('');
   const [tenantFloor, setTenantFloor] = useState('ALL');
   const [tenantCategory, setTenantCategory] = useState('ALL');
@@ -201,6 +211,35 @@ export default function App() {
   const [inquiryModalState, setInquiryModalState] = useState(null);
 
   const roomListRef = useRef(null);
+
+  function syncDocumentSeo(routePath) {
+    const clean = normalizePathname(routePath);
+    const meta = SEO_ROUTES[clean] || SEO_ROUTES['/'];
+    document.title = meta.title;
+    const descTag = document.querySelector('meta[name="description"]');
+    if (descTag) descTag.setAttribute('content', meta.description);
+    const canonTag = document.querySelector('link[rel="canonical"]');
+    if (canonTag) canonTag.setAttribute('href', `${window.location.origin}${clean === '/' ? '' : clean}`);
+  }
+
+  useEffect(() => {
+    function handlePopState() {
+      const path = normalizePathname(window.location.pathname);
+      const r = SEO_ROUTES[path] || SEO_ROUTES['/'];
+      setActiveView(r.view || 'group');
+      if (r.propertyId) setSearchParams((p) => ({ ...p, propertyId: r.propertyId }));
+      if (r.mallId) {
+        setActiveMallId(r.mallId);
+        setTenantFloor('ALL');
+        setTenantCategory('ALL');
+        setTenantQuery('');
+      }
+      setMembershipModalTab(r.openMembership ? 'card' : null);
+      syncDocumentSeo(path);
+    }
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   function handleSaveMemberProfile(profile) {
     setMemberProfile(profile);
@@ -228,6 +267,8 @@ export default function App() {
     setMobileMenuOpen(false);
     if (opts.propertyId) {
       setSearchParams((p) => ({ ...p, propertyId: opts.propertyId }));
+    } else if (nextView === 'hospitality' && !opts.keepProperty) {
+      setSearchParams((p) => ({ ...p, propertyId: 'all' }));
     }
     if (opts.mallId) {
       setActiveMallId(opts.mallId);
@@ -235,6 +276,11 @@ export default function App() {
       setTenantCategory('ALL');
       setTenantQuery('');
     }
+    const targetPath = opts.route || routeForView(nextView, opts);
+    if (typeof window !== 'undefined' && window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+    }
+    syncDocumentSeo(targetPath);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -373,11 +419,11 @@ export default function App() {
 
   return (
     <div>
-      {/* Clean Single-Row Sticky Navigation (Swire / Emaar / CapitaLand Style) */}
+      {/* Clean Single-Row Sticky Navigation (Basko Padang Ecosystem) */}
       <header className="navbar">
         <div className="container navbar-inner">
           <a
-            href="#top"
+            href="/"
             className="brand-lockup"
             onClick={(e) => {
               e.preventDefault();
@@ -386,52 +432,52 @@ export default function App() {
           >
             <div className="brand-monogram">B</div>
             <div className="brand-text">
-              <span className="brand-name">BASKO GROUP</span>
-              <span className="brand-sub">Padang · Sumatera Barat</span>
+              <span className="brand-name">BASKO PADANG</span>
+              <span className="brand-sub">Basko Group · Sumatera Barat</span>
             </div>
           </a>
 
-          <nav className="unit-nav" aria-label="Unit Bisnis Basko Group">
-            <button
-              type="button"
+          <nav className="unit-nav" aria-label="Destinasi Basko Padang">
+            <a
+              href="/"
               id="nav-group"
               className={`unit-nav-link ${activeView === 'group' ? 'active' : ''}`}
-              onClick={() => switchView('group')}
+              onClick={(e) => { e.preventDefault(); switchView('group'); }}
             >
               Beranda
-            </button>
-            <button
-              type="button"
+            </a>
+            <a
+              href="/hotel-padang"
               id="nav-hospitality"
               className={`unit-nav-link ${activeView === 'hospitality' ? 'active' : ''}`}
-              onClick={() => switchView('hospitality')}
+              onClick={(e) => { e.preventDefault(); switchView('hospitality'); }}
             >
               Hotel &amp; Resort
-            </button>
-            <button
-              type="button"
+            </a>
+            <a
+              href="/basko-city-mall"
               id="nav-malls"
               className={`unit-nav-link ${activeView === 'malls' ? 'active' : ''}`}
-              onClick={() => switchView('malls')}
+              onClick={(e) => { e.preventDefault(); switchView('malls', { mallId: 'basko-city-mall' }); }}
             >
               Basko Malls
-            </button>
-            <button
-              type="button"
+            </a>
+            <a
+              href="/padel-padang"
               id="nav-padel"
               className={`unit-nav-link ${activeView === 'padel' ? 'active' : ''}`}
-              onClick={() => switchView('padel')}
+              onClick={(e) => { e.preventDefault(); switchView('padel'); }}
             >
               BPC Padel
-            </button>
-            <button
-              type="button"
+            </a>
+            <a
+              href="/wisata-sumatera-barat"
               id="nav-tourism"
               className={`unit-nav-link ${activeView === 'tourism' ? 'active' : ''}`}
-              onClick={() => switchView('tourism')}
+              onClick={(e) => { e.preventDefault(); switchView('tourism'); }}
             >
               Pariwisata Sumbar
-            </button>
+            </a>
           </nav>
 
           <div className="nav-actions">
@@ -480,9 +526,9 @@ export default function App() {
 
         {mobileMenuOpen && (
           <div style={{ padding: '14px 20px 20px', borderTop: '1px solid var(--border)', background: '#fff', display: 'grid', gap: 10 }}>
-            <button type="button" className="btn btn-outline" onClick={() => switchView('group')}>Beranda Grup &amp; Sinergi</button>
-            <button type="button" className="btn btn-outline" onClick={() => switchView('hospitality')}>Hotel &amp; Resort (Booking Online)</button>
-            <button type="button" className="btn btn-outline" onClick={() => switchView('malls')}>Basko City Mall &amp; Grand Mall</button>
+            <button type="button" className="btn btn-outline" onClick={() => switchView('group')}>Beranda Basko Padang</button>
+            <button type="button" className="btn btn-outline" onClick={() => switchView('hospitality')}>Hotel &amp; Resort Padang (Booking)</button>
+            <button type="button" className="btn btn-outline" onClick={() => switchView('malls', { mallId: 'basko-city-mall' })}>Basko City Mall &amp; Grand Mall</button>
             <button type="button" className="btn btn-outline" onClick={() => switchView('padel')}>BPC Padel Padang (Lt. 4 Full AC)</button>
             <button type="button" className="btn btn-outline" onClick={() => switchView('tourism')}>Pariwisata Sumatera Barat</button>
             <button
@@ -509,15 +555,15 @@ export default function App() {
         <div className="subportal-bar">
           <div className="container subportal-bar-inner">
             <button type="button" className="back-link" onClick={() => switchView('group')}>
-              <ArrowLeft size={14} /> Kembali ke Beranda Basko Group
+              <ArrowLeft size={14} /> Kembali ke Beranda Basko Padang
             </button>
             <span>
               Destinasi:{' '}
               <strong style={{ color: 'var(--ink)' }}>
                 {activeView === 'hospitality'
-                  ? 'Grand Basko Hotel & Basko City Resort'
+                  ? 'Grand Basko Hotel & Basko City Resort Padang'
                   : activeView === 'malls'
-                  ? 'Basko City Mall & Basko Grand Mall'
+                  ? 'Basko City Mall & Basko Grand Mall Padang'
                   : activeView === 'padel'
                   ? 'BPC Padang — Padel Indoor Full AC'
                   : 'Pariwisata Sumatera Barat'}
@@ -528,7 +574,7 @@ export default function App() {
       )}
 
       {/* ===================================================================== */}
-      {/* VIEW 1: BERANDA UTAMA GRUP (HOLDING & MULTI-UNIT SYNERGY PORTAL)      */}
+      {/* VIEW 1: BERANDA UTAMA BASKO PADANG (EKOSISTEM SUMATERA BARAT)         */}
       {/* ===================================================================== */}
       {activeView === 'group' && (
         <main id="top">
@@ -539,19 +585,21 @@ export default function App() {
                 <SmartImage
                   src={MEDIA.grandBaskoHero.primary}
                   fallback={MEDIA.grandBaskoHero.fallback}
-                  alt="Grand Basko Hotel & Basko Grand Mall Padang"
+                  alt="Grand Basko Hotel & Basko Grand Mall di Kota Padang, Sumatera Barat"
+                  loading="eager"
+                  fetchPriority="high"
                 />
                 <div className="hero-scrim" />
               </div>
 
               <div className="hero-content">
-                <p className="hero-eyebrow">Basko Group · Padang, Sumatera Barat</p>
+                <p className="hero-eyebrow">Basko Padang · Ekosistem Sumatera Barat</p>
                 <h1 className="hero-title">
-                  Satu Ekosistem Gaya Hidup <br />
-                  <em>Terbesar di Sumatera Barat.</em>
+                  Satu Ekosistem di Padang, <br />
+                  <em>Gerbang Wisata Sumatera Barat.</em>
                 </h1>
                 <p className="hero-subtitle">
-                  Hotel bintang lima, resort urban, dua mall utama, padel indoor Full AC, dan gerbang wisata Ranah Minang.
+                  Hotel bintang lima, urban resort baru, dua mall utama, padel indoor Full AC, dan satu kartu Basko Privilege — 30 menit dari Bandara Minangkabau.
                 </p>
                 <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 24 }}>
                   <a href="#unit-bisnis" className="btn btn-gold btn-lg">
@@ -693,9 +741,9 @@ export default function App() {
             <div className="container">
               <div className="section-header">
                 <div>
-                  <span className="section-kicker">Unit Bisnis &amp; Destinasi</span>
+                  <span className="section-kicker">Unit Bisnis &amp; Destinasi Padang</span>
                   <h2 className="section-title">
-                    Pilih Destinasi <span className="serif">Basko Group</span>
+                    Pilih Destinasi <span className="serif">Basko Padang</span>
                   </h2>
                 </div>
               </div>
@@ -997,6 +1045,75 @@ export default function App() {
                     <ArrowRight size={15} />
                   </div>
                 </div>
+              </div>
+            </div>
+          </section>
+
+          {/* 2 KORIDOR UTAMA EKOSISTEM BASKO DI KOTA PADANG */}
+          <section className="section-tight" id="kawasan-padang">
+            <div className="container">
+              <div className="section-header">
+                <div>
+                  <span className="section-kicker">Peta Kawasan Kota Padang</span>
+                  <h2 className="section-title">
+                    Dua Koridor Utama <span className="serif">Basko Padang</span>
+                  </h2>
+                </div>
+              </div>
+
+              <div className="corridor-grid">
+                {PADANG_CORRIDORS.map((cor) => (
+                  <article key={cor.id} className="corridor-card">
+                    <span className="corridor-badge">{cor.badge}</span>
+                    <h3>{cor.title}</h3>
+                    <p className="corridor-sub">{cor.subtitle}</p>
+                    <ul className="corridor-units">
+                      {cor.units.map((u) => (
+                        <li key={u}>
+                          <Check size={15} color="var(--emerald-ink)" style={{ flexShrink: 0, marginTop: 3 }} />
+                          <span>{u}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <a
+                      href={cor.targetRoute}
+                      className="corridor-link"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        if (cor.targetRoute === '/basko-city-mall') {
+                          switchView('malls', { mallId: 'basko-city-mall', route: '/basko-city-mall' });
+                        } else {
+                          switchView('hospitality', { propertyId: 'grand-basko-hotel', route: '/grand-basko-hotel' });
+                        }
+                      }}
+                    >
+                      {cor.ctaLabel} <ArrowRight size={14} />
+                    </a>
+                  </article>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          {/* FAQ LOKAL PADANG & SUMATERA BARAT (MINIMALIS COLLAPSIBLE + SEO FAQ SCHEMA) */}
+          <section className="section-tight" id="faq-padang">
+            <div className="container">
+              <div className="section-header">
+                <div>
+                  <span className="section-kicker">Informasi Pengunjung</span>
+                  <h2 className="section-title">
+                    Pertanyaan Seputar <span className="serif">Basko Padang</span>
+                  </h2>
+                </div>
+              </div>
+
+              <div className="faq-list">
+                {PADANG_FAQS.map((item) => (
+                  <details key={item.q} className="faq-item">
+                    <summary>{item.q}</summary>
+                    <p>{item.a}</p>
+                  </details>
+                ))}
               </div>
             </div>
           </section>
@@ -1417,6 +1534,11 @@ export default function App() {
                         setTenantFloor('ALL');
                         setTenantCategory('ALL');
                         setTenantQuery('');
+                        const nextPath = m.id === 'basko-grand-mall' ? '/basko-grand-mall' : '/basko-city-mall';
+                        if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
+                          window.history.pushState({}, '', nextPath);
+                        }
+                        syncDocumentSeo(nextPath);
                       }}
                     >
                       {m.name}
@@ -1799,36 +1921,36 @@ export default function App() {
               <div className="brand-lockup" style={{ marginBottom: 14 }}>
                 <div className="brand-monogram" style={{ background: 'rgba(255,255,255,0.1)' }}>B</div>
                 <div className="brand-text">
-                  <span className="brand-name" style={{ color: '#fff' }}>BASKO GROUP</span>
-                  <span className="brand-sub" style={{ color: 'rgba(255,255,255,0.55)' }}>PT Basko Minang Plaza · Padang</span>
+                  <span className="brand-name" style={{ color: '#fff' }}>BASKO PADANG</span>
+                  <span className="brand-sub" style={{ color: 'rgba(255,255,255,0.55)' }}>Basko Group · Sumatera Barat</span>
                 </div>
               </div>
               <p style={{ fontSize: 13.5, lineHeight: 1.7, maxWidth: 340, margin: 0 }}>
-                Ekosistem perhotelan bintang lima, resort urban, dua mall utama, padel indoor Full AC, dan gerbang pariwisata Sumatera Barat.
+                Ekosistem resmi Basko Group di Kota Padang: hotel bintang lima, urban resort, dua mall utama, padel indoor Full AC, dan gerbang pariwisata Sumatera Barat.
               </p>
             </div>
 
             <div>
               <h5>Hospitality &amp; Sports</h5>
               <ul>
-                <li><a href="#top" onClick={(e) => { e.preventDefault(); switchView('hospitality', { propertyId: 'grand-basko-hotel' }); }}>Grand Basko Hotel Padang</a></li>
-                <li><a href="#top" onClick={(e) => { e.preventDefault(); switchView('hospitality', { propertyId: 'basko-city-resort' }); }}>Basko City Resort (Baru)</a></li>
-                <li><a href="#top" onClick={(e) => { e.preventDefault(); switchView('padel'); }}>BPC Padang — Padel Full AC</a></li>
+                <li><a href="/grand-basko-hotel" onClick={(e) => { e.preventDefault(); switchView('hospitality', { propertyId: 'grand-basko-hotel' }); }}>Grand Basko Hotel Padang</a></li>
+                <li><a href="/basko-city-resort" onClick={(e) => { e.preventDefault(); switchView('hospitality', { propertyId: 'basko-city-resort' }); }}>Basko City Resort (Baru)</a></li>
+                <li><a href="/padel-padang" onClick={(e) => { e.preventDefault(); switchView('padel'); }}>BPC Padang — Padel Full AC</a></li>
               </ul>
             </div>
 
             <div>
               <h5>Malls, Wisata &amp; Member</h5>
               <ul>
-                <li><a href="#top" onClick={(e) => { e.preventDefault(); switchView('malls', { mallId: 'basko-city-mall' }); }}>Basko City Mall · Tenant &amp; Promo</a></li>
-                <li><a href="#top" onClick={(e) => { e.preventDefault(); switchView('malls', { mallId: 'basko-grand-mall' }); }}>Basko Grand Mall · Tenant &amp; Promo</a></li>
-                <li><a href="#top" onClick={(e) => { e.preventDefault(); switchView('tourism'); }}>Pariwisata Sumatera Barat</a></li>
-                <li><a href="#top" onClick={(e) => { e.preventDefault(); setMembershipModalTab('card'); }}>Daftar Member Basko Privilege</a></li>
+                <li><a href="/basko-city-mall" onClick={(e) => { e.preventDefault(); switchView('malls', { mallId: 'basko-city-mall' }); }}>Basko City Mall · 83 Tenant</a></li>
+                <li><a href="/basko-grand-mall" onClick={(e) => { e.preventDefault(); switchView('malls', { mallId: 'basko-grand-mall' }); }}>Basko Grand Mall · 39 Tenant</a></li>
+                <li><a href="/wisata-sumatera-barat" onClick={(e) => { e.preventDefault(); switchView('tourism'); }}>Pariwisata Sumatera Barat</a></li>
+                <li><a href="/basko-privilege" onClick={(e) => { e.preventDefault(); setMembershipModalTab('card'); }}>Daftar Member Basko Privilege</a></li>
               </ul>
             </div>
 
             <div>
-              <h5>Kontak Resmi</h5>
+              <h5>Kontak Resmi Padang</h5>
               <ul>
                 <li>Grand Basko Hotel: (0751) 448-8888</li>
                 <li>BPC Padel Padang: 0822-8513-4179</li>
@@ -1839,7 +1961,7 @@ export default function App() {
           </div>
 
           <div className="footer-bottom">
-            <span>© 2026 Basko Group · PT Basko Minang Plaza. Seluruh hak cipta dilindungi.</span>
+            <span>© 2026 Basko Padang · PT Basko Minang Plaza (Basko Group). Seluruh hak cipta dilindungi.</span>
             <span>Padang, Sumatera Barat, Indonesia</span>
           </div>
         </div>

@@ -6,6 +6,7 @@ import { initializeApp as initializeAdminApp, getApps } from 'firebase-admin/app
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
 import { SEED_ROOMS, SEED_TENANTS } from './src/data/seedData.js';
+import { SEO_ROUTES, SITE_ORIGIN, normalizePathname, buildJsonLd } from './src/data/seoRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -143,11 +144,97 @@ app.use(
   })
 );
 
-app.get('/{*splat}', (_req, res) => {
+function escapeAttr(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function getRequestOrigin(req) {
+  const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+  const hostHeader = (req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  if (!hostHeader || hostHeader.startsWith('127.0.0.1') || hostHeader.startsWith('localhost')) {
+    return SITE_ORIGIN;
+  }
+  return `${proto}://${hostHeader}`;
+}
+
+app.get('/robots.txt', (req, res) => {
+  const origin = getRequestOrigin(req);
+  res.type('text/plain').send(
+    `User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n`
+  );
+});
+
+app.get('/sitemap.xml', (req, res) => {
+  const origin = getRequestOrigin(req);
+  const today = new Date().toISOString().slice(0, 10);
+  const urls = Object.entries(SEO_ROUTES)
+    .map(([routePath, meta]) => {
+      const loc = `${origin}${routePath === '/' ? '' : routePath}`;
+      return `  <url>\n    <loc>${escapeAttr(loc)}</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>${meta.changefreq || 'weekly'}</changefreq>\n    <priority>${meta.priority || '0.8'}</priority>\n  </url>`;
+    })
+    .join('\n');
+  res.type('application/xml').send(
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`
+  );
+});
+
+let cachedHtmlTemplate = null;
+
+function renderSeoHtml(req) {
   const indexFile = path.join(distDir, 'index.html');
-  if (fs.existsSync(indexFile)) {
+  if (!fs.existsSync(indexFile)) return null;
+  if (!cachedHtmlTemplate) {
+    cachedHtmlTemplate = fs.readFileSync(indexFile, 'utf8');
+  }
+  const origin = getRequestOrigin(req);
+  const routePath = normalizePathname(req.path);
+  const meta = SEO_ROUTES[routePath] || SEO_ROUTES['/'];
+  const canonicalUrl = `${origin}${routePath === '/' ? '' : routePath}`;
+  const ogImage = `${origin}${meta.image}`;
+  const jsonLdScripts = buildJsonLd(routePath, origin)
+    .map((schema) => `<script type="application/ld+json">${JSON.stringify(schema)}</script>`)
+    .join('\n    ');
+
+  const seoHead = [
+    `<meta name="keywords" content="${escapeAttr(meta.keywords)}" />`,
+    `<meta name="robots" content="index, follow, max-image-preview:large" />`,
+    `<meta name="geo.region" content="ID-SB" />`,
+    `<meta name="geo.placename" content="Padang, Sumatera Barat" />`,
+    `<meta name="geo.position" content="-0.9022;100.3508" />`,
+    `<meta name="ICBM" content="-0.9022, 100.3508" />`,
+    `<link rel="canonical" href="${escapeAttr(canonicalUrl)}" />`,
+    `<meta property="og:type" content="website" />`,
+    `<meta property="og:locale" content="id_ID" />`,
+    `<meta property="og:site_name" content="Basko Padang" />`,
+    `<meta property="og:title" content="${escapeAttr(meta.title)}" />`,
+    `<meta property="og:description" content="${escapeAttr(meta.description)}" />`,
+    `<meta property="og:url" content="${escapeAttr(canonicalUrl)}" />`,
+    `<meta property="og:image" content="${escapeAttr(ogImage)}" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:title" content="${escapeAttr(meta.title)}" />`,
+    `<meta name="twitter:description" content="${escapeAttr(meta.description)}" />`,
+    `<meta name="twitter:image" content="${escapeAttr(ogImage)}" />`,
+    jsonLdScripts
+  ].join('\n    ');
+
+  return cachedHtmlTemplate
+    .replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeAttr(meta.title)}</title>`)
+    .replace(
+      /<meta\s+name="description"[\s\S]*?\/>/,
+      `<meta name="description" content="${escapeAttr(meta.description)}" />`
+    )
+    .replace('<!--SEO_HEAD-->', seoHead);
+}
+
+app.get('/{*splat}', (req, res) => {
+  const html = renderSeoHtml(req);
+  if (html) {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-    res.sendFile(indexFile);
+    res.type('text/html').send(html);
   } else {
     res.status(503).send('Application build not found. Run npm run build first.');
   }
@@ -157,6 +244,6 @@ const port = Number(process.env.PORT || 8080);
 const host = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
 
 app.listen(port, host, () => {
-  console.log(`Basko Group server listening at http://localhost:${port}`);
+  console.log(`Basko Padang server listening at http://localhost:${port}`);
   syncCatalogToFirestore();
 });

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 
-export default function SmartImage({ src, fallback, alt, className, style }) {
+export default function SmartImage({ src, fallback, alt, className, style, loading = 'lazy', fetchPriority }) {
   const [currentSrc, setCurrentSrc] = useState(src || fallback);
 
   useEffect(() => {
@@ -13,6 +13,9 @@ export default function SmartImage({ src, fallback, alt, className, style }) {
       alt={alt}
       className={className}
       style={style}
+      loading={loading}
+      decoding={loading === 'eager' ? 'sync' : 'async'}
+      fetchPriority={fetchPriority}
       referrerPolicy="no-referrer"
       onError={() => {
         if (fallback && currentSrc !== fallback) {
