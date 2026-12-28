@@ -178,6 +178,7 @@ app.get('/api/availability', async (req, res) => {
     nights,
     propertyId,
     availability,
+    rooms: availability,
     source: adminDb ? 'firestore' : 'fallback'
   });
 });

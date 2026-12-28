@@ -269,9 +269,10 @@ export default function App() {
     try {
       const params = new URLSearchParams({ checkIn: ci, checkOut: co, propertyId: pid });
       const data = await apiFetch(`/api/availability?${params.toString()}`);
-      if (Array.isArray(data?.rooms)) {
+      const list = Array.isArray(data?.availability) ? data.availability : Array.isArray(data?.rooms) ? data.rooms : [];
+      if (list.length) {
         const nextMap = {};
-        for (const r of data.rooms) {
+        for (const r of list) {
           nextMap[r.roomId] = r;
         }
         setAvailabilityMap(nextMap);
