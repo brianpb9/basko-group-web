@@ -3701,6 +3701,16 @@ textarea {
 }
 
 @media (max-width: 640px) {
+  .modal-body {
+    overflow-x: hidden;
+  }
+  .modal-body .btn-lg,
+  .modal-body .btn-gold {
+    white-space: normal;
+    text-align: center;
+    max-width: 100%;
+    line-height: 1.3;
+  }
   .payment-channel-grid {
     grid-template-columns: 1fr;
     gap: 8px;
