@@ -92,7 +92,7 @@ const SYNERGY_PROGRAMS = [
     desc: 'Grand Basko Hotel menyatu langsung dengan Basko Grand Mall, sementara Basko City Resort hadir di Lt. 3 & 4 Basko City Mall.',
     points: [
       'Paket Stay & Shop termasuk sarapan Bajamba & voucher belanja mall.',
-      'Akses langsung ke Uniqlo, Cinema XXI The Premiere & 81+ tenant.',
+      'Akses langsung ke Uniqlo, Cinema XXI The Premiere & 83 tenant.',
       'Member Basko Privilege dapat diskon s.d. 15% di resto & tenant mall.'
     ],
     ctaLabel: 'Buka Portal Hotel & Resort',
@@ -609,7 +609,14 @@ export default function App() {
                           <span className="pcard-tier">{user || memberProfile?.active ? 'CLASSIC · AKTIF' : 'ONE CARD · ALL UNITS'}</span>
                         </div>
                       </div>
-                      <span className="pcard-chip" aria-hidden="true" />
+                      <div className="pcard-chip-group" aria-hidden="true">
+                        <svg className="pcard-nfc" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+                          <path d="M7.5 6.8a4.8 4.8 0 0 1 0 6.4" />
+                          <path d="M10.5 4.6a7.8 7.8 0 0 1 0 10.8" />
+                          <path d="M13.6 2.5a10.8 10.8 0 0 1 0 15" />
+                        </svg>
+                        <span className="pcard-chip" />
+                      </div>
                     </div>
                     <div className="pcard-number tabular">BSK •••• •••• 2027</div>
                     <div className="pcard-bottom">
@@ -1029,7 +1036,7 @@ export default function App() {
                 </h1>
                 <p className="hero-subtitle">
                   {searchParams.propertyId === 'basko-city-resort'
-                    ? 'Resort urban bintang lima pertama di Pulau Sumatera di lantai 3 & 4 kawasan Basko City Mall — infinity pool rooftop dan akses langsung ke 81+ merek dunia.'
+                    ? 'Resort urban bintang lima pertama di Pulau Sumatera di lantai 3 & 4 kawasan Basko City Mall — infinity pool rooftop dan akses langsung ke 83 merek dunia.'
                     : '180 kamar elegan di Jl. Prof. Dr. Hamka No. 2A dengan Bajamba Restaurant, Grand Ballroom 1.200 tamu, hanya 45 m ke Basko Grand Mall & terhubung ke BPC Padel Lt. 4.'}
                 </p>
               </div>

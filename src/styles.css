@@ -2304,6 +2304,19 @@ textarea {
   margin-top: 1px;
 }
 
+.pcard-chip-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pcard-nfc {
+  width: 14px;
+  height: 14px;
+  color: rgba(244, 220, 160, 0.72);
+}
+
 .pcard-chip {
   width: 26px;
   height: 19px;
@@ -3077,15 +3090,17 @@ textarea {
     height: 190px;
   }
   .hero-media img {
-    object-position: 75% 75%;
+    object-position: 82% 85%;
   }
   .hero-scrim {
-    background: linear-gradient(
-      180deg,
-      rgba(11, 17, 30, 0.74) 0%,
-      rgba(11, 17, 30, 0.78) 55%,
-      rgba(11, 17, 30, 0.92) 100%
-    );
+    background:
+      radial-gradient(circle at 18% 18%, rgba(8, 13, 24, 0.88) 0%, transparent 60%),
+      linear-gradient(
+        180deg,
+        rgba(8, 13, 24, 0.78) 0%,
+        rgba(11, 17, 30, 0.74) 52%,
+        rgba(8, 13, 24, 0.94) 100%
+      );
   }
 }
 
