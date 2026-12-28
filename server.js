@@ -18,6 +18,16 @@ import {
   validateInquiryPayload,
   findRoomById
 } from './src/server/bookingService.js';
+import {
+  PAYMENT_CHANNELS,
+  resolvePaymentChannel,
+  getGatewayConfig,
+  createGatewayPayment,
+  verifyXenditWebhook,
+  verifyDuitkuWebhook,
+  buildPmsBookingPayload,
+  dispatchPmsWebhook
+} from './src/server/paymentGateway.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -85,6 +95,7 @@ async function requireAuth(req, res, next) {
 
 const app = express();
 app.use(express.json({ limit: '256kb' }));
+app.use(express.urlencoded({ extended: true, limit: '256kb' }));
 
 app.get('/api/health', (_req, res) => {
   res.json({
@@ -92,9 +103,24 @@ app.get('/api/health', (_req, res) => {
     service: 'basko-padang-web',
     firestoreReady: Boolean(adminDb),
     authReady: Boolean(adminAuth),
+    paymentGateway: getGatewayConfig(),
     roomsCount: SEED_ROOMS.length,
     tenantsCount: SEED_TENANTS.length,
     timestamp: new Date().toISOString()
+  });
+});
+
+app.get('/api/payment-methods', (_req, res) => {
+  res.json({
+    gateway: getGatewayConfig(),
+    channels: PAYMENT_CHANNELS.map(({ id, group, label, sub, badge, bookingMethod }) => ({
+      id,
+      group,
+      label,
+      sub,
+      badge,
+      bookingMethod
+    }))
   });
 });
 
@@ -237,6 +263,8 @@ app.get('/api/bookings/verify', async (req, res) => {
       return res.status(404).json({ error: 'Reservasi tidak ditemukan. Periksa kembali kode booking dan email Anda.' });
     }
     const b = matchDoc.data();
+    const paySnap = await adminDb.collection('payments').doc(matchDoc.id).get().catch(() => null);
+    const pay = paySnap && paySnap.exists ? paySnap.data() : null;
     return res.json({
       booking: {
         bookingCode: b.bookingCode,
@@ -253,6 +281,11 @@ app.get('/api/bookings/verify', async (req, res) => {
         addons: b.addons || [],
         guestName: b.guestName,
         paymentMethod: b.paymentMethod,
+        paymentStatus: pay?.status || (b.paymentMethod === 'pay_at_hotel' ? 'pay_at_hotel' : 'pending'),
+        paymentChannelLabel: pay?.channelLabel || null,
+        paymentProvider: pay?.provider || null,
+        paymentReference: pay?.reference || null,
+        paidAt: pay?.paidAt || null,
         totalPrice: b.totalPrice,
         createdAt: b.createdAt
       }
@@ -262,7 +295,32 @@ app.get('/api/bookings/verify', async (req, res) => {
   }
 });
 
-// Transactional authenticated hotel/resort room booking + Basko Privilege points accrual
+// Helper: persist normalized PMS outbox event & optionally push webhook
+async function syncBookingToPms(booking, payment, eventType) {
+  const payload = buildPmsBookingPayload(booking, payment, eventType);
+  const delivery = await dispatchPmsWebhook(payload);
+  if (adminDb && booking?.id) {
+    try {
+      await adminDb.collection('pms_outbox').doc(booking.id).set(
+        {
+          bookingId: booking.id,
+          bookingCode: booking.bookingCode,
+          propertyCode: payload.property.code,
+          lastEvent: eventType,
+          payload,
+          delivery,
+          updatedAt: new Date().toISOString()
+        },
+        { merge: true }
+      );
+    } catch (err) {
+      console.warn('PMS outbox write warning:', err?.message || err);
+    }
+  }
+  return delivery;
+}
+
+// Transactional authenticated hotel/resort room booking + Basko Privilege points + Payment Gateway + PMS Sync
 app.post('/api/bookings', requireAuth, async (req, res) => {
   if (!adminDb) {
     return res.status(503).json({ error: 'Database unavailable' });
@@ -279,11 +337,24 @@ app.post('/api/bookings', requireAuth, async (req, res) => {
     guestPhone,
     specialRequest = '',
     paymentMethod = 'pay_at_hotel',
+    paymentChannel,
+    preferredProvider,
     adults = 2,
     children = 0
   } = req.body || {};
 
-  const guest = validateGuestPayload({ guestName, guestEmail, guestPhone, specialRequest, paymentMethod, adults, children });
+  const resolvedChannel = resolvePaymentChannel(paymentChannel, paymentMethod);
+  const normalizedMethod = resolvedChannel.bookingMethod;
+
+  const guest = validateGuestPayload({
+    guestName,
+    guestEmail,
+    guestPhone,
+    specialRequest,
+    paymentMethod: normalizedMethod,
+    adults,
+    children
+  });
   if (guest.error) {
     return res.status(400).json({ error: guest.error });
   }
@@ -404,14 +475,41 @@ app.post('/api/bookings', requireAuth, async (req, res) => {
       };
     });
 
-    return res.status(201).json(result);
+    // Provision Payment Gateway invoice (Xendit / Duitku / Sandbox) & persist in backend-only `payments/{bookingId}`
+    let payment = null;
+    try {
+      payment = await createGatewayPayment({
+        booking: result.booking,
+        channel: resolvedChannel,
+        baseUrl: getRequestOrigin(req),
+        preferredProvider
+      });
+      await adminDb.collection('payments').doc(result.booking.id).set(payment);
+    } catch (payErr) {
+      console.warn('Payment gateway fallback:', payErr?.message || payErr);
+      payment = await createGatewayPayment({
+        booking: result.booking,
+        channel: resolvedChannel,
+        baseUrl: getRequestOrigin(req),
+        preferredProvider: 'sandbox'
+      });
+      await adminDb.collection('payments').doc(result.booking.id).set(payment).catch(() => {});
+    }
+
+    const pmsSync = await syncBookingToPms(result.booking, payment, 'reservation.created');
+
+    return res.status(201).json({
+      ...result,
+      payment,
+      pmsSync
+    });
   } catch (err) {
     const status = err?.httpStatus || 500;
     return res.status(status).json({ error: err?.message || 'Gagal memproses reservasi.' });
   }
 });
 
-// Transactional booking cancellation + inventory release & loyalty points adjustment
+// Transactional booking cancellation + inventory release & loyalty points adjustment + PMS sync
 app.post('/api/bookings/:id/cancel', requireAuth, async (req, res) => {
   if (!adminDb) {
     return res.status(503).json({ error: 'Database unavailable' });
@@ -424,6 +522,7 @@ app.post('/api/bookings/:id/cancel', requireAuth, async (req, res) => {
   try {
     const bookingRef = adminDb.collection('bookings').doc(bookingId);
     const memberRef = adminDb.collection('members').doc(req.user.uid);
+    const paymentRef = adminDb.collection('payments').doc(bookingId);
 
     const result = await adminDb.runTransaction(async (tx) => {
       const bookingSnap = await tx.get(bookingRef);
@@ -444,7 +543,7 @@ app.post('/api/bookings/:id/cancel', requireAuth, async (req, res) => {
         throw e;
       }
 
-      const memberSnap = await tx.get(memberRef);
+      const [memberSnap, paySnap] = await Promise.all([tx.get(memberRef), tx.get(paymentRef)]);
       let updatedMember = null;
       if (memberSnap.exists) {
         const m = memberSnap.data();
@@ -465,13 +564,21 @@ app.post('/api/bookings/:id/cancel', requireAuth, async (req, res) => {
         tx.set(memberRef, updatedMember, { merge: true });
       }
 
+      let updatedPayment = paySnap.exists ? paySnap.data() : null;
+      if (updatedPayment && updatedPayment.status !== 'paid') {
+        updatedPayment = { ...updatedPayment, status: 'cancelled', updatedAt: new Date().toISOString() };
+        tx.set(paymentRef, updatedPayment, { merge: true });
+      }
+
       tx.update(bookingRef, { status: 'cancelled' });
       return {
         booking: { id: bookingSnap.id, ...booking, status: 'cancelled' },
-        member: updatedMember
+        member: updatedMember,
+        payment: updatedPayment
       };
     });
 
+    await syncBookingToPms(result.booking, result.payment, 'reservation.cancelled');
     return res.json(result);
   } catch (err) {
     const status = err?.httpStatus || 500;
@@ -479,19 +586,204 @@ app.post('/api/bookings/:id/cancel', requireAuth, async (req, res) => {
   }
 });
 
-// Authenticated user dashboard: bookings + inquiries + membership
+// Poll payment status for a specific booking (owner-verified)
+app.get('/api/payments/:bookingId', requireAuth, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const bookingId = String(req.params.bookingId || '').trim();
+  try {
+    const paySnap = await adminDb.collection('payments').doc(bookingId).get();
+    if (!paySnap.exists) return res.status(404).json({ error: 'Data pembayaran tidak ditemukan.' });
+    const payment = paySnap.data();
+    if (payment.ownerId !== req.user.uid) return res.status(403).json({ error: 'Akses ditolak.' });
+    return res.json({ payment });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal memuat status pembayaran.' });
+  }
+});
+
+// Sandbox instant payment confirmation (ONLY permitted when payment.sandboxMode === true)
+app.post('/api/payments/:bookingId/simulate-paid', requireAuth, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const bookingId = String(req.params.bookingId || '').trim();
+  try {
+    const payRef = adminDb.collection('payments').doc(bookingId);
+    const bookingRef = adminDb.collection('bookings').doc(bookingId);
+    const [paySnap, bookingSnap] = await Promise.all([payRef.get(), bookingRef.get()]);
+    if (!paySnap.exists || !bookingSnap.exists) {
+      return res.status(404).json({ error: 'Invoice pembayaran tidak ditemukan.' });
+    }
+    const payment = paySnap.data();
+    const booking = { id: bookingSnap.id, ...bookingSnap.data() };
+    if (payment.ownerId !== req.user.uid) {
+      return res.status(403).json({ error: 'Anda tidak berwenang mengubah invoice ini.' });
+    }
+    if (!payment.sandboxMode) {
+      return res.status(403).json({ error: 'Simulasi pembayaran hanya tersedia pada mode sandbox.' });
+    }
+    if (booking.status === 'cancelled') {
+      return res.status(409).json({ error: 'Reservasi ini sudah dibatalkan.' });
+    }
+    const nowIso = new Date().toISOString();
+    const updatedPayment = {
+      ...payment,
+      status: 'paid',
+      paidAt: payment.paidAt || nowIso,
+      updatedAt: nowIso
+    };
+    await payRef.set(updatedPayment, { merge: true });
+    const pmsSync = await syncBookingToPms(booking, updatedPayment, 'payment.settled');
+    return res.json({ payment: updatedPayment, pmsSync });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal mengonfirmasi pembayaran sandbox.' });
+  }
+});
+
+// Production Xendit Invoice Webhook (`POST /api/webhooks/xendit`)
+app.post('/api/webhooks/xendit', async (req, res) => {
+  const verification = verifyXenditWebhook(req.headers['x-callback-token']);
+  if (!verification.ok) {
+    return res.status(401).json({ error: verification.reason || 'Invalid Xendit callback token' });
+  }
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const externalId = String(req.body?.external_id || '').trim().toUpperCase();
+  const rawStatus = String(req.body?.status || '').trim().toUpperCase();
+  if (!externalId) return res.status(400).json({ error: 'Missing external_id' });
+
+  try {
+    const snap = await adminDb.collection('payments').where('bookingCode', '==', externalId).limit(1).get();
+    if (snap.empty) return res.status(404).json({ error: 'Payment not found' });
+    const payDoc = snap.docs[0];
+    const current = payDoc.data();
+    const nextStatus = rawStatus === 'PAID' || rawStatus === 'SETTLED' ? 'paid' : rawStatus === 'EXPIRED' ? 'expired' : current.status;
+    const nowIso = new Date().toISOString();
+    const updated = {
+      ...current,
+      status: nextStatus,
+      paidAt: nextStatus === 'paid' ? req.body?.paid_at || nowIso : current.paidAt,
+      webhookEventId: req.body?.id || null,
+      updatedAt: nowIso
+    };
+    await payDoc.ref.set(updated, { merge: true });
+    const bookingSnap = await adminDb.collection('bookings').doc(payDoc.id).get();
+    if (bookingSnap.exists && nextStatus === 'paid') {
+      await syncBookingToPms({ id: bookingSnap.id, ...bookingSnap.data() }, updated, 'payment.settled');
+    }
+    return res.json({ received: true, bookingCode: externalId, status: nextStatus });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Webhook processing error' });
+  }
+});
+
+// Production Duitku Callback Webhook (`POST /api/webhooks/duitku`)
+app.post('/api/webhooks/duitku', async (req, res) => {
+  const { merchantCode, amount, merchantOrderId, signature, resultCode, reference } = req.body || {};
+  const verification = verifyDuitkuWebhook({ merchantCode, amount, merchantOrderId, signature });
+  if (!verification.ok) {
+    return res.status(401).json({ error: verification.reason || 'Invalid Duitku signature' });
+  }
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const code = String(merchantOrderId || '').trim().toUpperCase();
+  if (!code) return res.status(400).json({ error: 'Missing merchantOrderId' });
+
+  try {
+    const snap = await adminDb.collection('payments').where('bookingCode', '==', code).limit(1).get();
+    if (snap.empty) return res.status(404).json({ error: 'Payment not found' });
+    const payDoc = snap.docs[0];
+    const current = payDoc.data();
+    const nextStatus = String(resultCode) === '00' ? 'paid' : 'failed';
+    const nowIso = new Date().toISOString();
+    const updated = {
+      ...current,
+      status: nextStatus,
+      reference: reference || current.reference,
+      paidAt: nextStatus === 'paid' ? nowIso : current.paidAt,
+      updatedAt: nowIso
+    };
+    await payDoc.ref.set(updated, { merge: true });
+    const bookingSnap = await adminDb.collection('bookings').doc(payDoc.id).get();
+    if (bookingSnap.exists && nextStatus === 'paid') {
+      await syncBookingToPms({ id: bookingSnap.id, ...bookingSnap.data() }, updated, 'payment.settled');
+    }
+    return res.json({ received: true, bookingCode: code, status: nextStatus });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Duitku webhook processing error' });
+  }
+});
+
+// Hotel PMS / Accounting Export Endpoint (`GET /api/admin/bookings-export?format=json|csv`)
+app.get('/api/admin/bookings-export', async (req, res) => {
+  const configuredKey = process.env.ADMIN_API_KEY;
+  if (!configuredKey) {
+    return res.status(503).json({ error: 'ADMIN_API_KEY belum dikonfigurasi pada environment Cloud Run.' });
+  }
+  const providedKey = String(req.headers['x-admin-api-key'] || '');
+  if (!providedKey || providedKey !== configuredKey) {
+    return res.status(401).json({ error: 'Unauthorized admin API key' });
+  }
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+
+  try {
+    const [bookingsSnap, paymentsSnap] = await Promise.all([
+      adminDb.collection('bookings').get(),
+      adminDb.collection('payments').get()
+    ]);
+    const payMap = new Map(paymentsSnap.docs.map((d) => [d.id, d.data()]));
+    const rows = bookingsSnap.docs
+      .map((doc) => {
+        const b = { id: doc.id, ...doc.data() };
+        const p = payMap.get(doc.id) || null;
+        return {
+          bookingCode: b.bookingCode,
+          createdAt: b.createdAt,
+          status: b.status,
+          propertyName: b.propertyName,
+          roomName: b.roomName,
+          ratePlanLabel: b.ratePlanLabel,
+          checkIn: b.checkIn,
+          checkOut: b.checkOut,
+          nights: b.nights,
+          roomsCount: b.roomsCount,
+          guestName: b.guestName,
+          guestEmail: b.guestEmail,
+          guestPhone: b.guestPhone,
+          totalPrice: b.totalPrice,
+          paymentProvider: p?.provider || 'hotel_frontdesk',
+          paymentChannel: p?.channelLabel || b.paymentMethod,
+          paymentStatus: p?.status || (b.paymentMethod === 'pay_at_hotel' ? 'pay_at_hotel' : 'pending'),
+          paymentReference: p?.reference || ''
+        };
+      })
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+    if (String(req.query.format || '').toLowerCase() === 'csv') {
+      const headers = Object.keys(rows[0] || { bookingCode: '', status: '' });
+      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const csv = [headers.join(','), ...rows.map((r) => headers.map((h) => esc(r[h])).join(','))].join('\n');
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="basko-padang-bookings.csv"');
+      return res.send(csv);
+    }
+    return res.json({ count: rows.length, bookings: rows });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal mengekspor data booking.' });
+  }
+});
+
+// Authenticated user dashboard: bookings (joined with live payments) + inquiries + membership
 app.get('/api/my-bookings', requireAuth, async (req, res) => {
   if (!adminDb) {
     return res.status(503).json({ error: 'Database unavailable' });
   }
   try {
-    const [bookingsSnap, inquiriesSnap, memberSnap] = await Promise.all([
+    const [bookingsSnap, paymentsSnap, inquiriesSnap, memberSnap] = await Promise.all([
       adminDb.collection('bookings').where('ownerId', '==', req.user.uid).get(),
+      adminDb.collection('payments').where('ownerId', '==', req.user.uid).get(),
       adminDb.collection('inquiries').where('ownerId', '==', req.user.uid).get(),
       adminDb.collection('members').doc(req.user.uid).get()
     ]);
+    const payMap = new Map(paymentsSnap.docs.map((d) => [d.id, d.data()]));
     const bookings = bookingsSnap.docs
-      .map((doc) => ({ id: doc.id, ...doc.data() }))
+      .map((doc) => ({ id: doc.id, ...doc.data(), payment: payMap.get(doc.id) || null }))
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     const inquiries = inquiriesSnap.docs
       .map((doc) => ({ id: doc.id, ...doc.data() }))

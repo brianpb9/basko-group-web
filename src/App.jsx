@@ -1360,6 +1360,47 @@ export default function App() {
                 </div>
               </div>
 
+              {/* 1-Tap Smart Date Quick-Pills (Traveloka / Accor Express UX) */}
+              {(() => {
+                const todayIso = getDefaultDate(0);
+                const tomorrowIso = getDefaultDate(1);
+                const nowDay = new Date().getDay(); // 0=Sun..6=Sat
+                const daysToFri = nowDay <= 5 ? 5 - nowDay : 6;
+                const friIso = getDefaultDate(daysToFri === 0 ? 7 : daysToFri);
+                const sunIso = addDays(friIso, 2);
+
+                const presets = [
+                  { id: 'tonight', label: 'Malam Ini (1 Mlm)', checkIn: todayIso, checkOut: tomorrowIso },
+                  { id: 'tomorrow', label: 'Besok (1 Mlm)', checkIn: tomorrowIso, checkOut: addDays(tomorrowIso, 1) },
+                  { id: 'weekend', label: 'Akhir Pekan (Jum–Min)', checkIn: friIso, checkOut: sunIso }
+                ];
+
+                return (
+                  <div className="quick-date-pills" aria-label="Pilih tanggal cepat">
+                    <span className="quick-date-label">Pilih Cepat:</span>
+                    {presets.map((pr) => {
+                      const isActive = searchParams.checkIn === pr.checkIn && searchParams.checkOut === pr.checkOut;
+                      return (
+                        <button
+                          key={pr.id}
+                          type="button"
+                          className={`quick-date-chip ${isActive ? 'active' : ''}`}
+                          onClick={() =>
+                            setSearchParams((prev) => ({
+                              ...prev,
+                              checkIn: pr.checkIn,
+                              checkOut: pr.checkOut
+                            }))
+                          }
+                        >
+                          {pr.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+
               <div className="room-filter-bar">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <button type="button" className={`pill ${searchParams.propertyId === 'all' ? 'active' : ''}`} onClick={() => setSearchParams((p) => ({ ...p, propertyId: 'all' }))}>
@@ -2086,6 +2127,7 @@ export default function App() {
           searchParams={searchParams}
           nights={nights}
           user={user}
+          memberProfile={memberProfile}
           onClose={() => setBookingRoom(null)}
           onBookingCreated={(_booking, updatedMember) => {
             if (updatedMember) handleSaveMemberProfile(updatedMember);
