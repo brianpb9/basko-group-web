@@ -359,6 +359,40 @@ export default function App() {
     };
   }, []);
 
+  // Mall O2O Claimed Promo Vouchers map { [title]: voucherDoc }
+  const [claimedVouchers, setClaimedVouchers] = useState({});
+  const [claimingPromoTitle, setClaimingPromoTitle] = useState('');
+  const [copiedVoucherCode, setCopiedVoucherCode] = useState('');
+
+  async function handleClaimMallPromo(mall, promo) {
+    setClaimingPromoTitle(promo.title);
+    try {
+      let currentUser = auth.currentUser;
+      if (!currentUser) {
+        currentUser = await signInWithGoogle();
+        if (!currentUser) return;
+      }
+      const res = await apiFetch('/api/vouchers/claim', {
+        method: 'POST',
+        requireAuth: true,
+        body: {
+          mallId: mall.id,
+          mallName: mall.name,
+          title: promo.title,
+          tenant: promo.tenant,
+          period: promo.period
+        }
+      });
+      if (res?.voucher) {
+        setClaimedVouchers((prev) => ({ ...prev, [`${mall.id}::${promo.title}`]: res.voucher }));
+      }
+    } catch {
+      setMembershipModalTab('card');
+    } finally {
+      setClaimingPromoTitle('');
+    }
+  }
+
   useEffect(() => {
     let unsubBookings = null;
     let unsubInquiries = null;
@@ -373,17 +407,26 @@ export default function App() {
       if (!currentUser) {
         setBookings([]);
         setInquiries([]);
+        setClaimedVouchers({});
         return;
       }
 
-      // Sync persistent Basko Privilege profile from Firestore backend
+      // Sync persistent Basko Privilege profile & Mall Vouchers from Firestore backend
       apiFetch('/api/membership/me', { requireAuth: true })
         .then((res) => {
           if (res?.member) handleSaveMemberProfile(res.member);
         })
-        .catch(() => {
-          // keep local profile fallback if backend unreachable
-        });
+        .catch(() => {});
+
+      apiFetch('/api/vouchers/mine', { requireAuth: true })
+        .then((res) => {
+          const map = {};
+          for (const v of res?.vouchers || []) {
+            map[`${v.mallId}::${v.title}`] = v;
+          }
+          setClaimedVouchers(map);
+        })
+        .catch(() => {});
 
       unsubBookings = onSnapshot(
         query(collection(db, 'bookings'), where('ownerId', '==', currentUser.uid)),
@@ -1726,16 +1769,41 @@ export default function App() {
                 <span className="section-kicker">Promo &amp; Event Berlangsung</span>
                 <h3 style={{ margin: '0 0 20px', fontSize: 22, fontWeight: 800 }}>Highlight Promo · {activeMall.name}</h3>
                 <div className="promo-grid">
-                  {activeMall.promos.map((pr) => (
-                    <div key={pr.title} className="promo-card">
-                      <span className="promo-tag">{pr.tag} · {pr.tenant}</span>
-                      <h4>{pr.title}</h4>
-                      <p>{pr.desc}</p>
-                      <div className="promo-foot">
-                        <span>{pr.period}</span>
+                  {activeMall.promos.map((pr) => {
+                    const claimed = claimedVouchers[`${activeMall.id}::${pr.title}`];
+                    return (
+                      <div key={pr.title} className="promo-card">
+                        <span className="promo-tag">{pr.tag} · {pr.tenant}</span>
+                        <h4>{pr.title}</h4>
+                        <p>{pr.desc}</p>
+                        <div className="promo-foot" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span>{pr.period}</span>
+                          {claimed ? (
+                            <button
+                              type="button"
+                              className="btn btn-gold btn-sm"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(claimed.voucherCode).catch(() => {});
+                                setCopiedVoucherCode(claimed.voucherCode);
+                                setTimeout(() => setCopiedVoucherCode(''), 2000);
+                              }}
+                            >
+                              <Ticket size={12} /> {copiedVoucherCode === claimed.voucherCode ? 'Tersalin!' : claimed.voucherCode}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              disabled={claimingPromoTitle === pr.title}
+                              onClick={() => handleClaimMallPromo(activeMall, pr)}
+                            >
+                              <Ticket size={12} /> {claimingPromoTitle === pr.title ? 'Mengklaim...' : 'Klaim Voucher'}
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 

@@ -9,7 +9,11 @@ import {
   Search,
   Trash2,
   MessageCircle,
-  CreditCard
+  CreditCard,
+  Clock,
+  Trophy,
+  Ticket,
+  Copy
 } from 'lucide-react';
 import {
   signInWithGoogle,
@@ -38,7 +42,24 @@ export default function MyBookingsModal({ user, bookings, inquiries, onBookingCa
   const [authError, setAuthError] = useState('');
   const [actionError, setActionError] = useState('');
   const [popupFallback, setPopupFallback] = useState(false);
+
   const [paymentsById, setPaymentsById] = useState({});
+  const [checkinsById, setCheckinsById] = useState({});
+  const [padelBookings, setPadelBookings] = useState([]);
+  const [vouchers, setVouchers] = useState([]);
+  const [copiedVoucher, setCopiedVoucher] = useState('');
+
+  // Express Digital Pre-Check-In inline drawer state
+  const [openCheckInId, setOpenCheckInId] = useState(null);
+  const [checkInForm, setCheckInForm] = useState({
+    etaTime: '15:00 WIB',
+    bedPreference: 'Sesuai Ketersediaan',
+    floorPreference: 'Lantai Tinggi',
+    pillowType: 'Standar',
+    airportTransfer: false,
+    notes: ''
+  });
+  const [savingCheckIn, setSavingCheckIn] = useState(false);
 
   // Public E-Voucher verification state
   const [lookupCode, setLookupCode] = useState('');
@@ -51,16 +72,24 @@ export default function MyBookingsModal({ user, bookings, inquiries, onBookingCa
     let active = true;
     if (!user) {
       setPaymentsById({});
+      setCheckinsById({});
+      setPadelBookings([]);
+      setVouchers([]);
       return;
     }
     apiFetch('/api/my-bookings', { requireAuth: true })
       .then((res) => {
-        if (!active || !Array.isArray(res?.bookings)) return;
-        const map = {};
-        for (const b of res.bookings) {
-          if (b.payment) map[b.id] = b.payment;
+        if (!active) return;
+        const pMap = {};
+        const cMap = {};
+        for (const b of res?.bookings || []) {
+          if (b.payment) pMap[b.id] = b.payment;
+          if (b.preCheckIn) cMap[b.id] = b.preCheckIn;
         }
-        setPaymentsById(map);
+        setPaymentsById(pMap);
+        setCheckinsById(cMap);
+        setPadelBookings(Array.isArray(res?.padelBookings) ? res.padelBookings : []);
+        setVouchers(Array.isArray(res?.vouchers) ? res.vouchers : []);
       })
       .catch(() => {
         // fallback cleanly to Firestore bookings list
@@ -112,6 +141,22 @@ export default function MyBookingsModal({ user, bookings, inquiries, onBookingCa
     }
   }
 
+  async function handleCancelPadel(pb) {
+    setActionError('');
+    setBusyId(pb.id);
+    try {
+      await apiFetch(`/api/padel/bookings/${encodeURIComponent(pb.id)}/cancel`, {
+        method: 'POST',
+        requireAuth: true
+      });
+      setPadelBookings((prev) => prev.map((item) => (item.id === pb.id ? { ...item, status: 'cancelled' } : item)));
+    } catch (err) {
+      setActionError(err?.message || 'Gagal membatalkan booking BPC Padel.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function handleSimulatePaid(bookingId) {
     setActionError('');
     setPayingId(bookingId);
@@ -127,6 +172,44 @@ export default function MyBookingsModal({ user, bookings, inquiries, onBookingCa
       setActionError(err?.message || 'Gagal mengonfirmasi pembayaran.');
     } finally {
       setPayingId(null);
+    }
+  }
+
+  function handleToggleCheckIn(booking) {
+    if (openCheckInId === booking.id) {
+      setOpenCheckInId(null);
+      return;
+    }
+    const existing = checkinsById[booking.id];
+    setCheckInForm({
+      etaTime: existing?.etaTime || '15:00 WIB',
+      bedPreference: existing?.bedPreference || 'Sesuai Ketersediaan',
+      floorPreference: existing?.floorPreference || 'Lantai Tinggi',
+      pillowType: existing?.pillowType || 'Standar',
+      airportTransfer: Boolean(existing?.airportTransfer),
+      notes: existing?.notes || ''
+    });
+    setOpenCheckInId(booking.id);
+  }
+
+  async function handleSaveCheckIn(e, bookingId) {
+    e.preventDefault();
+    setActionError('');
+    setSavingCheckIn(true);
+    try {
+      const res = await apiFetch(`/api/bookings/${encodeURIComponent(bookingId)}/checkin`, {
+        method: 'POST',
+        requireAuth: true,
+        body: checkInForm
+      });
+      if (res?.preCheckIn) {
+        setCheckinsById((prev) => ({ ...prev, [bookingId]: res.preCheckIn }));
+      }
+      setOpenCheckInId(null);
+    } catch (err) {
+      setActionError(err?.message || 'Gagal menyimpan Express Pre-Check-In.');
+    } finally {
+      setSavingCheckIn(false);
     }
   }
 
@@ -173,9 +256,9 @@ export default function MyBookingsModal({ user, bookings, inquiries, onBookingCa
       <div className="modal-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         <div className="modal-header">
           <div>
-            <h3>Pesanan &amp; E-Voucher Basko Padang</h3>
+            <h3>Pesanan &amp; Dompet Digital Basko Padang</h3>
             <div style={{ fontSize: 13, color: 'var(--muted)' }}>
-              {user ? `Masuk sebagai ${user.email}` : 'Cek E-Voucher langsung atau masuk dengan akun Google'}
+              {user ? `Masuk sebagai ${user.email}` : 'Cek E-Voucher langsung atau masuk 1-klik dengan akun Google'}
             </div>
           </div>
           <button type="button" className="icon-close" onClick={onClose} aria-label="Tutup">
@@ -184,27 +267,43 @@ export default function MyBookingsModal({ user, bookings, inquiries, onBookingCa
         </div>
 
         <div className="modal-body">
-          <div style={{ display: 'flex', gap: 8, marginBottom: 18, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 6, marginBottom: 18, flexWrap: 'wrap' }}>
             <button
               type="button"
               className={`pill ${activeTab === 'bookings' ? 'active' : ''}`}
               onClick={() => setActiveTab('bookings')}
             >
-              Reservasi Kamar ({bookings.length})
+              Hotel ({bookings.length})
+            </button>
+            <button
+              type="button"
+              className={`pill ${activeTab === 'padel' ? 'active' : ''}`}
+              onClick={() => setActiveTab('padel')}
+            >
+              <Trophy size={12} style={{ display: 'inline', marginRight: 4 }} />
+              Padel ({padelBookings.length})
+            </button>
+            <button
+              type="button"
+              className={`pill ${activeTab === 'vouchers' ? 'active' : ''}`}
+              onClick={() => setActiveTab('vouchers')}
+            >
+              <Ticket size={12} style={{ display: 'inline', marginRight: 4 }} />
+              Voucher Mall ({vouchers.length})
             </button>
             <button
               type="button"
               className={`pill ${activeTab === 'inquiries' ? 'active' : ''}`}
               onClick={() => setActiveTab('inquiries')}
             >
-              Ballroom &amp; Leasing ({inquiries.length})
+              Acara ({inquiries.length})
             </button>
             <button
               type="button"
               className={`pill ${activeTab === 'verify' ? 'active' : ''}`}
               onClick={() => setActiveTab('verify')}
             >
-              <Search size={13} style={{ display: 'inline', marginRight: 5 }} />
+              <Search size={12} style={{ display: 'inline', marginRight: 4 }} />
               Cek E-Voucher
             </button>
           </div>
@@ -303,7 +402,7 @@ export default function MyBookingsModal({ user, bookings, inquiries, onBookingCa
             <div style={{ textAlign: 'center', padding: '22px 12px' }}>
               <h4 style={{ margin: '0 0 8px', fontSize: 18, fontWeight: 800 }}>Masuk 1-Klik untuk Riwayat Pesanan</h4>
               <p style={{ margin: '0 0 20px', color: 'var(--muted)', fontSize: 14 }}>
-                Gunakan akun Google Anda untuk melihat status pembayaran, E-Voucher kamar, pembatalan fleksibel, dan pengajuan Ballroom/Mall Leasing.
+                Gunakan akun Google Anda untuk melihat E-Voucher kamar, Express Pre-Check-In, slot BPC Padel, voucher Mall, dan pengajuan acara.
               </p>
               {authError && (
                 <div className="alert-box alert-error" role="alert">
@@ -337,6 +436,7 @@ export default function MyBookingsModal({ user, bookings, inquiries, onBookingCa
                 bookings.map((b) => {
                   const pay = paymentsById[b.id] || b.payment || null;
                   const payBadge = formatPaymentBadge(pay, b.paymentMethod);
+                  const preCheckIn = checkinsById[b.id] || b.preCheckIn || null;
 
                   return (
                     <div key={b.id} className="booking-list-item">
@@ -376,10 +476,90 @@ export default function MyBookingsModal({ user, bookings, inquiries, onBookingCa
                         </strong>
                       </div>
 
+                      {preCheckIn && b.status === 'confirmed' && (
+                        <div style={{ fontSize: 12, background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#065f46', borderRadius: 10, padding: '7px 11px', fontWeight: 600 }}>
+                          <Clock size={12} style={{ display: 'inline', marginRight: 5, verticalAlign: 'text-bottom' }} />
+                          Express Pre-Check-In Siap: Tiba {preCheckIn.etaTime} · {preCheckIn.bedPreference} · {preCheckIn.floorPreference}
+                          {preCheckIn.airportTransfer ? ' · Jemput Bandara BIM' : ''}
+                        </div>
+                      )}
+
                       {pay?.vaNumber && pay?.status === 'pending' && b.status === 'confirmed' && (
                         <div style={{ fontSize: 12.5, background: '#f8fafc', border: '1px dashed var(--border-strong)', borderRadius: 10, padding: '8px 12px' }}>
                           No. VA ({pay.channelLabel}): <strong className="tabular">{pay.vaNumber}</strong>
                         </div>
+                      )}
+
+                      {openCheckInId === b.id && b.status === 'confirmed' && (
+                        <form onSubmit={(e) => handleSaveCheckIn(e, b.id)} className="promo-collapse-panel" style={{ marginTop: 4 }}>
+                          <strong style={{ fontSize: 13 }}>Express Digital Pre-Check-In (Ambil Kunci 30 Detik di Lobi)</strong>
+                          <div className="form-grid" style={{ marginBottom: 0 }}>
+                            <div className="form-field">
+                              <label>Perkiraan Jam Tiba</label>
+                              <select
+                                value={checkInForm.etaTime}
+                                onChange={(e) => setCheckInForm((p) => ({ ...p, etaTime: e.target.value }))}
+                              >
+                                <option value="14:00 WIB">14:00 WIB</option>
+                                <option value="15:00 WIB">15:00 WIB</option>
+                                <option value="16:00 WIB">16:00 WIB</option>
+                                <option value="18:00 WIB">18:00 WIB</option>
+                                <option value="20:00+ WIB">20:00+ WIB</option>
+                              </select>
+                            </div>
+                            <div className="form-field">
+                              <label>Preferensi Tempat Tidur</label>
+                              <select
+                                value={checkInForm.bedPreference}
+                                onChange={(e) => setCheckInForm((p) => ({ ...p, bedPreference: e.target.value }))}
+                              >
+                                <option value="Sesuai Ketersediaan">Sesuai Ketersediaan</option>
+                                <option value="King Bed">King Bed</option>
+                                <option value="Twin Bed">Twin Bed</option>
+                              </select>
+                            </div>
+                            <div className="form-field">
+                              <label>Lokasi Lantai</label>
+                              <select
+                                value={checkInForm.floorPreference}
+                                onChange={(e) => setCheckInForm((p) => ({ ...p, floorPreference: e.target.value }))}
+                              >
+                                <option value="Lantai Tinggi">Lantai Tinggi</option>
+                                <option value="Dekat Lift">Dekat Lift</option>
+                                <option value="Tenang / Jauh dari Lift">Tenang / Jauh dari Lift</option>
+                              </select>
+                            </div>
+                            <div className="form-field">
+                              <label>Pilihan Bantal</label>
+                              <select
+                                value={checkInForm.pillowType}
+                                onChange={(e) => setCheckInForm((p) => ({ ...p, pillowType: e.target.value }))}
+                              >
+                                <option value="Standar">Standar</option>
+                                <option value="Soft Feather">Soft Feather</option>
+                                <option value="Firm Ergonomic">Firm Ergonomic</option>
+                              </select>
+                            </div>
+                            <div className="form-field full">
+                              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 12.5 }}>
+                                <input
+                                  type="checkbox"
+                                  checked={checkInForm.airportTransfer}
+                                  onChange={(e) => setCheckInForm((p) => ({ ...p, airportTransfer: e.target.checked }))}
+                                />
+                                Butuh koordinasi penjemputan Bandara Minangkabau (BIM)
+                              </label>
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                            <button type="button" className="btn btn-outline btn-sm" onClick={() => setOpenCheckInId(null)}>
+                              Tutup
+                            </button>
+                            <button type="submit" className="btn btn-primary btn-sm" disabled={savingCheckIn}>
+                              {savingCheckIn ? 'Menyimpan...' : 'Simpan Pre-Check-In'}
+                            </button>
+                          </div>
+                        </form>
                       )}
 
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, paddingTop: 10, borderTop: '1px solid var(--border)', fontSize: 12.5, color: 'var(--muted)' }}>
@@ -387,12 +567,7 @@ export default function MyBookingsModal({ user, bookings, inquiries, onBookingCa
                         {b.status === 'confirmed' && (
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                             {pay?.status === 'pending' && pay?.invoiceUrl && (
-                              <a
-                                href={pay.invoiceUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="btn btn-gold btn-sm"
-                              >
+                              <a href={pay.invoiceUrl} target="_blank" rel="noopener noreferrer" className="btn btn-gold btn-sm">
                                 Bayar Sekarang <ExternalLink size={12} />
                               </a>
                             )}
@@ -406,6 +581,13 @@ export default function MyBookingsModal({ user, bookings, inquiries, onBookingCa
                                 {payingId === b.id ? 'Memverifikasi...' : 'Simulasi Lunas'}
                               </button>
                             )}
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => handleToggleCheckIn(b)}
+                            >
+                              <Clock size={12} /> {preCheckIn ? 'Edit Check-In' : 'Pre-Check-In'}
+                            </button>
                             <button
                               type="button"
                               className="btn btn-outline btn-sm"
@@ -437,6 +619,84 @@ export default function MyBookingsModal({ user, bookings, inquiries, onBookingCa
                     </div>
                   );
                 })
+              )}
+            </div>
+          )}
+
+          {activeTab === 'padel' && user && (
+            <div style={{ display: 'grid', gap: 14 }}>
+              {padelBookings.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '32px 16px', color: 'var(--muted)' }}>
+                  Belum ada jadwal court BPC Padel. Buka menu BPC Padel untuk mengunci jam main Full AC Lt. 4.
+                </div>
+              ) : (
+                padelBookings.map((pb) => (
+                  <div key={pb.id} className="booking-list-item">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                      <div>
+                        <strong style={{ color: 'var(--brand)', fontSize: 15 }}>{pb.bookingCode}</strong>
+                        <div style={{ fontSize: 13, color: 'var(--muted)' }}>{pb.courtName}</div>
+                      </div>
+                      <span className={`status-pill ${pb.status === 'cancelled' ? 'status-cancelled' : 'status-confirmed'}`}>
+                        {pb.status === 'cancelled' ? 'Dibatalkan' : 'Slot Terkunci'}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, fontSize: 13.5 }}>
+                      <span>{pb.date} · {pb.timeLabel} WIB</span>
+                      <strong className="tabular">{formatIDR(pb.totalPrice)}</strong>
+                    </div>
+                    {pb.status === 'confirmed' && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 8, borderTop: '1px solid var(--border)', fontSize: 12 }}>
+                        <span style={{ color: 'var(--muted)' }}>{pb.paymentChannelLabel}</span>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          disabled={busyId === pb.id}
+                          onClick={() => handleCancelPadel(pb)}
+                        >
+                          {busyId === pb.id ? 'Membatalkan...' : 'Batalkan Slot'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {activeTab === 'vouchers' && user && (
+            <div style={{ display: 'grid', gap: 14 }}>
+              {vouchers.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '32px 16px', color: 'var(--muted)' }}>
+                  Belum ada voucher mall yang diklaim. Kunjungi Basko City Mall atau Basko Grand Mall untuk klaim promo aktif!
+                </div>
+              ) : (
+                vouchers.map((v) => (
+                  <div key={v.id} className="booking-list-item">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 8 }}>
+                      <div>
+                        <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--brand)', textTransform: 'uppercase' }}>
+                          {v.mallName} · {v.tenant}
+                        </span>
+                        <strong style={{ display: 'block', fontSize: 15, marginTop: 2 }}>{v.title}</strong>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-gold btn-sm"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(v.voucherCode).catch(() => {});
+                          setCopiedVoucher(v.voucherCode);
+                          setTimeout(() => setCopiedVoucher(''), 2000);
+                        }}
+                      >
+                        <Copy size={12} /> {copiedVoucher === v.voucherCode ? 'Tersalin!' : v.voucherCode}
+                      </button>
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                      Tunjukkan kode ini di kasir tenant · Berlaku hingga {v.expiresAt}
+                    </div>
+                  </div>
+                ))
               )}
             </div>
           )}

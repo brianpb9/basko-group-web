@@ -326,7 +326,7 @@ export default function AdminDashboard({ user, onBackHome, onCatalogUpdated }) {
             <span className="admin-kpi-label">Basko Privilege &amp; CRM</span>
             <strong className="admin-kpi-val">{stats.membersCount ?? 0} Member</strong>
             <span className="admin-kpi-sub">
-              {(stats.totalPointsIssued ?? 0).toLocaleString('id-ID')} poin · {stats.inquiriesCount ?? 0} inquiry
+              {(stats.totalPointsIssued ?? 0).toLocaleString('id-ID')} poin · {stats.inquiriesCount ?? 0} inquiry · {stats.vouchersClaimedCount ?? 0} voucher mall
             </span>
           </div>
         </div>
@@ -364,7 +364,7 @@ export default function AdminDashboard({ user, onBackHome, onCatalogUpdated }) {
                 />
               </div>
               <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-                Menampilkan {filteredBookings.length} reservasi
+                Menampilkan {filteredBookings.length} reservasi · {stats.preCheckInsCount ?? 0} Express Pre-Check-In
               </span>
             </div>
 
@@ -391,6 +391,12 @@ export default function AdminDashboard({ user, onBackHome, onCatalogUpdated }) {
                             {b.guestEmail} · {b.guestPhone}
                             {b.pmsSync && ` · PMS: ${b.pmsSync.status}`}
                           </div>
+                          {b.preCheckIn && (
+                            <div style={{ fontSize: 12, color: '#065f46', fontWeight: 700, marginTop: 4 }}>
+                              Express Check-In: Tiba {b.preCheckIn.etaTime} · {b.preCheckIn.bedPreference} · {b.preCheckIn.floorPreference}
+                              {b.preCheckIn.airportTransfer ? ' · Jemput BIM' : ''}
+                            </div>
+                          )}
                         </div>
 
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5 }}>

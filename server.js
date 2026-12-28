@@ -936,27 +936,32 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
   if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
   try {
     await syncCatalogToFirestore();
-    const [bookingsSnap, paymentsSnap, pmsSnap, padelSnap, membersSnap, inquiriesSnap, roomsSnap] = await Promise.all([
+    const [bookingsSnap, paymentsSnap, pmsSnap, checkinsSnap, padelSnap, membersSnap, inquiriesSnap, roomsSnap, vouchersSnap] = await Promise.all([
       adminDb.collection('bookings').get(),
       adminDb.collection('payments').get(),
       adminDb.collection('pms_outbox').get(),
+      adminDb.collection('checkins').get(),
       adminDb.collection('padel_bookings').get(),
       adminDb.collection('members').get(),
       adminDb.collection('inquiries').get(),
-      adminDb.collection('rooms').orderBy('sortOrder', 'asc').get()
+      adminDb.collection('rooms').orderBy('sortOrder', 'asc').get(),
+      adminDb.collection('vouchers').get()
     ]);
 
     const payMap = new Map(paymentsSnap.docs.map((d) => [d.id, d.data()]));
     const pmsMap = new Map(pmsSnap.docs.map((d) => [d.id, d.data()]));
+    const checkinMap = new Map(checkinsSnap.docs.map((d) => [d.id, d.data()]));
 
     const bookings = bookingsSnap.docs
       .map((doc) => {
         const b = { id: doc.id, ...doc.data() };
         const p = payMap.get(doc.id) || null;
         const pms = pmsMap.get(doc.id) || null;
+        const preCheckIn = checkinMap.get(doc.id) || null;
         return {
           ...b,
           payment: p,
+          preCheckIn,
           pmsSync: pms ? { lastEvent: pms.lastEvent, status: pms.delivery?.status || 'queued_for_pms', updatedAt: pms.updatedAt } : null
         };
       })
@@ -1012,7 +1017,9 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
         padelRevenue,
         membersCount: members.length,
         totalPointsIssued: members.reduce((sum, m) => sum + (Number(m.points) || 0), 0),
-        inquiriesCount: inquiries.length
+        inquiriesCount: inquiries.length,
+        vouchersClaimedCount: vouchersSnap.size,
+        preCheckInsCount: checkinsSnap.size
       },
       bookings,
       padelBookings,
@@ -1193,31 +1200,153 @@ app.get('/api/admin/bookings-export', requireAdmin, async (req, res) => {
   }
 });
 
-// Authenticated user dashboard: bookings (joined with live payments) + padelBookings + inquiries + membership
+// Digital Pre-Check-In & Express Arrival Preferences (Marriott Bonvoy / ALL Accor pattern)
+app.post('/api/bookings/:id/checkin', requireAuth, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const bookingId = String(req.params.id || '').trim();
+  if (!bookingId) return res.status(400).json({ error: 'ID reservasi tidak valid.' });
+
+  const ALLOWED_ETA = new Set(['14:00 WIB', '15:00 WIB', '16:00 WIB', '18:00 WIB', '20:00+ WIB']);
+  const ALLOWED_BED = new Set(['King Bed', 'Twin Bed', 'Sesuai Ketersediaan']);
+  const ALLOWED_FLOOR = new Set(['Lantai Tinggi', 'Dekat Lift', 'Tenang / Jauh dari Lift']);
+  const ALLOWED_PILLOW = new Set(['Soft Feather', 'Firm Ergonomic', 'Standar']);
+
+  const etaTime = ALLOWED_ETA.has(req.body?.etaTime) ? req.body.etaTime : '15:00 WIB';
+  const bedPreference = ALLOWED_BED.has(req.body?.bedPreference) ? req.body.bedPreference : 'Sesuai Ketersediaan';
+  const floorPreference = ALLOWED_FLOOR.has(req.body?.floorPreference) ? req.body.floorPreference : 'Lantai Tinggi';
+  const pillowType = ALLOWED_PILLOW.has(req.body?.pillowType) ? req.body.pillowType : 'Standar';
+  const airportTransfer = Boolean(req.body?.airportTransfer);
+  const notes = String(req.body?.notes || '').trim().slice(0, 300);
+
+  try {
+    const bookingSnap = await adminDb.collection('bookings').doc(bookingId).get();
+    if (!bookingSnap.exists) return res.status(404).json({ error: 'Reservasi tidak ditemukan.' });
+    const booking = bookingSnap.data();
+    if (booking.ownerId !== req.user.uid) {
+      return res.status(403).json({ error: 'Anda tidak memiliki akses ke reservasi ini.' });
+    }
+    if (booking.status === 'cancelled') {
+      return res.status(409).json({ error: 'Reservasi yang sudah dibatalkan tidak dapat Pre-Check-In.' });
+    }
+
+    const nowIso = new Date().toISOString();
+    const preCheckIn = {
+      bookingId,
+      bookingCode: booking.bookingCode,
+      ownerId: req.user.uid,
+      etaTime,
+      bedPreference,
+      floorPreference,
+      pillowType,
+      airportTransfer,
+      notes,
+      status: 'ready',
+      updatedAt: nowIso
+    };
+    await adminDb.collection('checkins').doc(bookingId).set(preCheckIn, { merge: true });
+    return res.json({ preCheckIn });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal menyimpan Digital Pre-Check-In.' });
+  }
+});
+
+// Basko Malls O2O Promo Voucher Wallet (`GET /api/vouchers/mine`, `POST /api/vouchers/claim`)
+app.get('/api/vouchers/mine', requireAuth, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  try {
+    const snap = await adminDb.collection('vouchers').where('ownerId', '==', req.user.uid).get();
+    const vouchers = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.claimedAt || '').localeCompare(a.claimedAt || ''));
+    return res.json({ vouchers });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal memuat voucher mall.' });
+  }
+});
+
+app.post('/api/vouchers/claim', requireAuth, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const mallId = String(req.body?.mallId || '').trim();
+  const mallName = String(req.body?.mallName || '').trim().slice(0, 80);
+  const title = String(req.body?.title || '').trim().slice(0, 120);
+  const tenant = String(req.body?.tenant || '').trim().slice(0, 80);
+  const period = String(req.body?.period || '').trim().slice(0, 80);
+
+  if (!['basko-city-mall', 'basko-grand-mall'].includes(mallId) || title.length < 3) {
+    return res.status(400).json({ error: 'Data promo mall tidak valid.' });
+  }
+
+  try {
+    const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 42);
+    const docId = `${req.user.uid}_${mallId}_${slug}`;
+    const ref = adminDb.collection('vouchers').doc(docId);
+    const existing = await ref.get();
+    if (existing.exists) {
+      return res.json({ voucher: { id: existing.id, ...existing.data() }, alreadyClaimed: true });
+    }
+    const prefix = mallId === 'basko-city-mall' ? 'BCM' : 'BGM';
+    const uidTail = String(req.user.uid || 'BSK').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(-3).padStart(3, '8');
+    const titleHash = String(title.split('').reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 900 + 100, 137));
+    const voucherCode = `VCH-${prefix}-${uidTail}${titleHash.slice(-2)}`;
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+    const voucherDoc = {
+      voucherCode,
+      ownerId: req.user.uid,
+      ownerEmail: req.user.email || '',
+      mallId,
+      mallName: mallName || (mallId === 'basko-city-mall' ? 'Basko City Mall Padang' : 'Basko Grand Mall Padang'),
+      title,
+      tenant,
+      period,
+      expiresAt,
+      status: 'active',
+      claimedAt: now.toISOString()
+    };
+    await ref.set(voucherDoc);
+    return res.status(201).json({ voucher: { id: docId, ...voucherDoc }, alreadyClaimed: false });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal mengklaim voucher mall.' });
+  }
+});
+
+// Authenticated user dashboard: bookings (joined with live payments & preCheckIn) + padelBookings + vouchers + inquiries + membership
 app.get('/api/my-bookings', requireAuth, async (req, res) => {
   if (!adminDb) {
     return res.status(503).json({ error: 'Database unavailable' });
   }
   try {
-    const [bookingsSnap, paymentsSnap, padelSnap, inquiriesSnap, memberSnap] = await Promise.all([
+    const [bookingsSnap, paymentsSnap, checkinsSnap, padelSnap, vouchersSnap, inquiriesSnap, memberSnap] = await Promise.all([
       adminDb.collection('bookings').where('ownerId', '==', req.user.uid).get(),
       adminDb.collection('payments').where('ownerId', '==', req.user.uid).get(),
+      adminDb.collection('checkins').where('ownerId', '==', req.user.uid).get(),
       adminDb.collection('padel_bookings').where('ownerId', '==', req.user.uid).get(),
+      adminDb.collection('vouchers').where('ownerId', '==', req.user.uid).get(),
       adminDb.collection('inquiries').where('ownerId', '==', req.user.uid).get(),
       adminDb.collection('members').doc(req.user.uid).get()
     ]);
     const payMap = new Map(paymentsSnap.docs.map((d) => [d.id, d.data()]));
+    const checkinMap = new Map(checkinsSnap.docs.map((d) => [d.id, d.data()]));
     const bookings = bookingsSnap.docs
-      .map((doc) => ({ id: doc.id, ...doc.data(), payment: payMap.get(doc.id) || null }))
+      .map((doc) => ({
+        id: doc.id,
+        ...doc.data(),
+        payment: payMap.get(doc.id) || null,
+        preCheckIn: checkinMap.get(doc.id) || null
+      }))
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     const padelBookings = padelSnap.docs
       .map((doc) => ({ id: doc.id, ...doc.data() }))
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    const vouchers = vouchersSnap.docs
+      .map((doc) => ({ id: doc.id, ...doc.data() }))
+      .sort((a, b) => (b.claimedAt || '').localeCompare(a.claimedAt || ''));
     const inquiries = inquiriesSnap.docs
       .map((doc) => ({ id: doc.id, ...doc.data() }))
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     const member = memberSnap.exists ? memberSnap.data() : null;
-    return res.json({ bookings, padelBookings, inquiries, member });
+    return res.json({ bookings, padelBookings, vouchers, inquiries, member });
   } catch (err) {
     return res.status(500).json({ error: err?.message || 'Failed to load bookings' });
   }
