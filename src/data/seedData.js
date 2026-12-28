@@ -18,16 +18,16 @@ export const MEDIA = {
     fallback: '/images/basko-resort.jpg'
   },
   baskoCityMall: {
-    primary: '/images/basko-city-mall.jpg',
-    fallback: '/images/basko-city-mall-alt.jpg'
+    primary: '/images/bcm-official-v9.jpg',
+    fallback: '/images/bcm-atrium-v9.jpg'
   },
   baskoCityMallAlt: {
-    primary: '/images/basko-city-mall-alt.jpg',
-    fallback: '/images/basko-city-mall.jpg'
+    primary: '/images/bcm-atrium-v9.jpg',
+    fallback: '/images/bcm-official-v9.jpg'
   },
   baskoGrandMall: {
-    primary: '/images/basko-grand-mall.jpg',
-    fallback: '/images/basko-grand-mall.jpg'
+    primary: '/images/bgm-official-v9.jpg',
+    fallback: '/images/bgm-official-v9.jpg'
   },
   superiorRoom: {
     primary: '/images/superior-room.jpg',
@@ -62,12 +62,12 @@ export const MEDIA = {
     fallback: '/images/grand-ballroom.jpg'
   },
   bpcPadel: {
-    primary: '/images/bpc-padel.jpg',
-    fallback: '/images/bpc-padel-alt.jpg'
+    primary: '/images/bpc-padel-indoor-v9.jpg',
+    fallback: '/images/bpc-padel-court-v9.jpg'
   },
   bpcPadelAlt: {
-    primary: '/images/bpc-padel-alt.jpg',
-    fallback: '/images/bpc-padel.jpg'
+    primary: '/images/bpc-padel-court-v9.jpg',
+    fallback: '/images/bpc-padel-indoor-v9.jpg'
   },
   sumbarHeritage: {
     primary: '/images/sumbar-heritage.jpg',
@@ -112,8 +112,8 @@ export const BPC_PADEL = {
   reviews: 'Kebersihan 5.0 · Kondisi Lapangan 5.0 · Komunikasi 5.0 (AYO)',
   bookingUrl: 'https://ayo.co.id/v/bpc-padang',
   hours: 'Setiap hari, 06.00 – 23.00 WIB',
-  image: '/images/bpc-padel.jpg',
-  fallbackImage: '/images/bpc-padel-alt.jpg',
+  image: '/images/bpc-padel-indoor-v9.jpg',
+  fallbackImage: '/images/bpc-padel-court-v9.jpg',
   metrics: [
     { value: '2 Courts', label: 'BPC 1 & BPC 2 Indoor Full AC' },
     { value: '5.0 ★', label: 'Rating Sempurna di AYO' },

@@ -2212,11 +2212,144 @@ textarea {
 }
 
 .privilege-strip-inner {
-  padding: 20px 28px;
+  padding: 22px 26px;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 24px;
+}
+
+/* Luxury Metallic Black & Champagne Gold Member Card Visual */
+.privilege-card-visual {
+  position: relative;
+  width: 222px;
+  aspect-ratio: 1.586 / 1;
+  border-radius: 14px;
+  padding: 13px 15px;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background:
+    radial-gradient(circle at 86% 14%, rgba(232, 198, 120, 0.28) 0%, transparent 52%),
+    linear-gradient(135deg, #1a2338 0%, #0d1322 52%, #1d1912 100%);
+  border: 1px solid rgba(226, 194, 122, 0.56);
+  box-shadow:
+    0 14px 28px -10px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 240, 196, 0.32);
+  color: #ffffff;
+  transition: transform 0.22s ease, box-shadow 0.22s ease;
+  flex-shrink: 0;
+}
+
+.privilege-card-visual:hover {
+  transform: translateY(-2px) rotate(-1deg);
+  box-shadow:
+    0 18px 34px -10px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 240, 196, 0.45);
+}
+
+.pcard-sheen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(118deg, transparent 22%, rgba(255, 236, 186, 0.14) 46%, transparent 66%);
+  pointer-events: none;
+}
+
+.pcard-top {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pcard-logo {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.pcard-monogram {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, #e7c97f 0%, #b58c38 100%);
+  color: #0b111f;
+  font-family: Georgia, serif;
+  font-weight: 800;
+  font-size: 13px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.pcard-brand {
+  display: block;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #f4dca0;
+  line-height: 1.15;
+}
+
+.pcard-tier {
+  display: block;
+  font-size: 7.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.65);
+  margin-top: 1px;
+}
+
+.pcard-chip {
+  width: 26px;
+  height: 19px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #f3dc9b 0%, #c69a45 55%, #f5e2ae 100%);
+  border: 1px solid rgba(255, 246, 214, 0.55);
+  box-shadow: inset 0 0 0 2px rgba(90, 62, 16, 0.22);
+  flex-shrink: 0;
+}
+
+.pcard-number {
+  position: relative;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: rgba(255, 255, 255, 0.9);
+  margin-top: 6px;
+}
+
+.pcard-bottom {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 8px;
+}
+
+.pcard-holder {
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pcard-badge {
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #0b111f;
+  background: linear-gradient(135deg, #ebd08c 0%, #c4973c 100%);
+  padding: 2px 6px;
+  border-radius: 4px;
 }
 
 .privilege-brand-col {
@@ -2263,10 +2396,18 @@ textarea {
   white-space: nowrap;
 }
 
+.privilege-actions-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .privilege-actions {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   flex-shrink: 0;
 }
 
@@ -2279,11 +2420,11 @@ textarea {
 }
 
 .privilege-cta-ghost {
-  background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.26);
   color: #ffffff;
   border-radius: 999px;
-  padding: 10px 16px;
+  padding: 10px 18px;
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
@@ -2296,7 +2437,27 @@ textarea {
 
 .privilege-cta-ghost:hover {
   border-color: var(--gold-bright);
-  background: rgba(223, 192, 116, 0.1);
+  background: rgba(223, 192, 116, 0.14);
+}
+
+.privilege-benefit-link {
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+  color: var(--gold-bright);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  opacity: 0.9;
+  transition: opacity 0.16s ease;
+}
+
+.privilege-benefit-link:hover {
+  opacity: 1;
+  text-decoration: underline;
 }
 
 /* ========================================================================= */
@@ -2831,6 +2992,14 @@ textarea {
   .padel-left-col {
     padding: 20px 20px 0;
   }
+  .privilege-strip-inner {
+    grid-template-columns: auto 1fr;
+    gap: 18px 22px;
+  }
+  .privilege-actions-wrap {
+    grid-column: 1 / -1;
+    align-items: flex-start;
+  }
 }
 
 @media (max-width: 768px) {
@@ -2840,10 +3009,32 @@ textarea {
     grid-template-columns: 1fr;
   }
   .privilege-strip-inner {
+    display: flex;
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
     padding: 18px 18px;
     gap: 14px;
+  }
+  .privilege-card-visual {
+    width: 100%;
+    max-width: 290px;
+    margin: 0 auto 2px;
+    padding: 15px 17px;
+  }
+  .pcard-brand {
+    font-size: 10px;
+  }
+  .pcard-tier {
+    font-size: 8px;
+  }
+  .pcard-number {
+    font-size: 12.5px;
+  }
+  .pcard-holder {
+    font-size: 9px;
+  }
+  .privilege-brand-col {
+    align-items: flex-start;
   }
   .privilege-pills {
     gap: 6px;
@@ -2851,6 +3042,11 @@ textarea {
   .privilege-pills span {
     font-size: 11px;
     padding: 3px 9px;
+  }
+  .privilege-actions-wrap {
+    width: 100%;
+    align-items: center;
+    gap: 10px;
   }
   .privilege-actions {
     width: 100%;
@@ -2881,14 +3077,14 @@ textarea {
     height: 190px;
   }
   .hero-media img {
-    object-position: 62% 28%;
+    object-position: 75% 75%;
   }
   .hero-scrim {
     background: linear-gradient(
       180deg,
-      rgba(11, 17, 30, 0.56) 0%,
-      rgba(11, 17, 30, 0.72) 55%,
-      rgba(11, 17, 30, 0.90) 100%
+      rgba(11, 17, 30, 0.74) 0%,
+      rgba(11, 17, 30, 0.78) 55%,
+      rgba(11, 17, 30, 0.92) 100%
     );
   }
 }

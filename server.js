@@ -130,7 +130,10 @@ app.use(
 app.use(
   '/images',
   express.static(path.join(distDir, 'images'), {
-    maxAge: '7d'
+    maxAge: '5m',
+    setHeaders: (res) => {
+      res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
+    }
   })
 );
 app.use(

@@ -590,9 +590,36 @@ export default function App() {
                 </div>
               </div>
 
-              {/* BASKO PRIVILEGE — ULTRA-CLEAN MINIMALIST MEMBERSHIP BAR */}
+              {/* BASKO PRIVILEGE — MINIMALIST BAR WITH LUXURY MEMBER CARD VISUAL */}
               <div className="privilege-strip" id="basko-privilege">
                 <div className="privilege-strip-inner">
+                  {/* Tactile Metallic Member Card Preview */}
+                  <button
+                    type="button"
+                    className="privilege-card-visual"
+                    onClick={() => setMembershipModalTab('card')}
+                    aria-label="Buka Kartu Digital Basko Privilege"
+                  >
+                    <div className="pcard-sheen" />
+                    <div className="pcard-top">
+                      <div className="pcard-logo">
+                        <span className="pcard-monogram">B</span>
+                        <div>
+                          <span className="pcard-brand">BASKO PRIVILEGE</span>
+                          <span className="pcard-tier">{user || memberProfile?.active ? 'CLASSIC · AKTIF' : 'ONE CARD · ALL UNITS'}</span>
+                        </div>
+                      </div>
+                      <span className="pcard-chip" aria-hidden="true" />
+                    </div>
+                    <div className="pcard-number tabular">BSK •••• •••• 2027</div>
+                    <div className="pcard-bottom">
+                      <span className="pcard-holder">
+                        {memberProfile?.name || user?.displayName || 'HOTEL · MALL · PADEL'}
+                      </span>
+                      <span className="pcard-badge">VIP</span>
+                    </div>
+                  </button>
+
                   <div className="privilege-brand-col">
                     <span className="privilege-kicker">
                       <Award size={12} /> BASKO PRIVILEGE
@@ -609,23 +636,45 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="privilege-actions">
-                    <button
-                      type="button"
-                      className="btn btn-gold privilege-cta-primary"
-                      onClick={() => setMembershipModalTab('card')}
-                    >
-                      {user || memberProfile?.active ? 'Kartu & QR' : 'Daftar Gratis'}
-                      <ArrowRight size={14} />
-                    </button>
+                  <div className="privilege-actions-wrap">
+                    <div className="privilege-actions">
+                      <button
+                        type="button"
+                        className="btn btn-gold privilege-cta-primary"
+                        onClick={() => setMembershipModalTab('card')}
+                      >
+                        {user || memberProfile?.active ? 'Kartu & QR' : 'Daftar Gratis'}
+                        <ArrowRight size={14} />
+                      </button>
 
-                    <button
-                      type="button"
-                      className="privilege-cta-ghost"
-                      onClick={() => setMembershipModalTab('discounts')}
-                    >
-                      Lihat Benefit <ArrowRight size={13} />
-                    </button>
+                      {user ? (
+                        <button
+                          type="button"
+                          className="privilege-cta-ghost"
+                          onClick={() => setMembershipModalTab('discounts')}
+                        >
+                          Lihat Benefit <ArrowRight size={13} />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="privilege-cta-ghost"
+                          onClick={() => setMembershipModalTab('card')}
+                        >
+                          Masuk Member
+                        </button>
+                      )}
+                    </div>
+
+                    {!user && (
+                      <button
+                        type="button"
+                        className="privilege-benefit-link"
+                        onClick={() => setMembershipModalTab('discounts')}
+                      >
+                        Lihat Diskon &amp; 4 Level Member <ArrowRight size={12} />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
