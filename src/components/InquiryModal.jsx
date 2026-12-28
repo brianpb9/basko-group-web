@@ -1,15 +1,12 @@
 import React, { useState } from 'react';
-import { addDoc, collection } from 'firebase/firestore';
 import { X, CheckCircle2, ExternalLink } from 'lucide-react';
 import {
   auth,
-  db,
-  OperationType,
-  handleFirestoreError,
   signInWithGoogle,
   getStandaloneUrl,
   isEmbeddedPreview
 } from '../firebase.js';
+import { apiFetch } from '../lib/api.js';
 
 export default function InquiryModal({ defaultType, defaultProperty, user, onClose }) {
   const [inquiryType, setInquiryType] = useState(defaultType || 'ballroom_wedding');
@@ -64,26 +61,21 @@ export default function InquiryModal({ defaultType, defaultProperty, user, onClo
         }
       }
 
-      const payload = {
-        ownerId: currentUser.uid,
-        inquiryType,
-        propertyName,
-        contactName: contactName.trim().slice(0, 120),
-        contactEmail: contactEmail.trim().slice(0, 160),
-        contactPhone: contactPhone.trim().slice(0, 32),
-        eventDate: eventDate || '',
-        estimatedGuests: Math.max(0, Math.min(5000, Math.trunc(Number(estimatedGuests) || 0))),
-        notes: notes.trim().slice(0, 800),
-        status: 'received',
-        createdAt: new Date().toISOString()
-      };
-
-      try {
-        await addDoc(collection(db, 'inquiries'), payload);
-        setSubmitted(true);
-      } catch (fsErr) {
-        handleFirestoreError(fsErr, OperationType.CREATE, 'inquiries');
-      }
+      await apiFetch('/api/inquiries', {
+        method: 'POST',
+        requireAuth: true,
+        body: {
+          inquiryType,
+          propertyName,
+          contactName: contactName.trim(),
+          contactEmail: contactEmail.trim(),
+          contactPhone: contactPhone.trim(),
+          eventDate: eventDate || '',
+          estimatedGuests: Math.max(0, Math.min(5000, Math.trunc(Number(estimatedGuests) || 0))),
+          notes: notes.trim()
+        }
+      });
+      setSubmitted(true);
     } catch (err) {
       setErrorMsg(err?.message || 'Gagal mengirim permintaan.');
     } finally {
@@ -150,6 +142,7 @@ export default function InquiryModal({ defaultType, defaultProperty, user, onClo
                   <label htmlFor="inq-prop">Properti Tujuan</label>
                   <select id="inq-prop" value={propertyName} onChange={(e) => setPropertyName(e.target.value)}>
                     <option value="Grand Basko Hotel — Grand Ballroom">Grand Basko Hotel — Grand Ballroom</option>
+                    <option value="Grand Basko Hotel — Bajamba Restaurant & Wellness">Grand Basko Hotel — Bajamba Restaurant &amp; Wellness</option>
                     <option value="Basko City Resort — Event & Sky Lounge">Basko City Resort — Event & Sky Lounge</option>
                     <option value="Basko City Mall — Leasing & Atrium Event">Basko City Mall — Leasing & Atrium Event</option>
                     <option value="Basko Grand Mall — Leasing & Atrium Event">Basko Grand Mall — Leasing & Atrium Event</option>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { collection, getDocs, onSnapshot, query, where, orderBy } from 'firebase/firestore';
 import {
@@ -54,6 +54,7 @@ import {
   normalizePathname,
   routeForView
 } from './data/seoRoutes.js';
+import { apiFetch } from './lib/api.js';
 import SmartImage from './components/SmartImage.jsx';
 import BookingModal from './components/BookingModal.jsx';
 import MyBookingsModal from './components/MyBookingsModal.jsx';
@@ -206,6 +207,10 @@ export default function App() {
   const [tenantCategory, setTenantCategory] = useState('ALL');
   const [showAllTenants, setShowAllTenants] = useState(false);
 
+  // Real-time Firestore room availability map { [roomId]: { remainingUnits, bookedUnits, totalUnits, available } }
+  const [availabilityMap, setAvailabilityMap] = useState({});
+  const [availabilityLoading, setAvailabilityLoading] = useState(false);
+
   // Modals
   const [bookingRoom, setBookingRoom] = useState(null);
   const [showMyBookings, setShowMyBookings] = useState(false);
@@ -242,14 +247,47 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  function handleSaveMemberProfile(profile) {
+  const handleSaveMemberProfile = useCallback((profile) => {
     setMemberProfile(profile);
     try {
-      localStorage.setItem('basko_privilege_profile', JSON.stringify(profile));
+      if (profile) {
+        localStorage.setItem('basko_privilege_profile', JSON.stringify(profile));
+      } else {
+        localStorage.removeItem('basko_privilege_profile');
+      }
     } catch {
       // ignore storage errors
     }
-  }
+  }, []);
+
+  const refreshAvailability = useCallback(async (checkInArg, checkOutArg, propArg) => {
+    const ci = checkInArg || searchParams.checkIn;
+    const co = checkOutArg || searchParams.checkOut;
+    const pid = propArg || searchParams.propertyId || 'all';
+    if (!ci || !co || co <= ci) return;
+    setAvailabilityLoading(true);
+    try {
+      const params = new URLSearchParams({ checkIn: ci, checkOut: co, propertyId: pid });
+      const data = await apiFetch(`/api/availability?${params.toString()}`);
+      if (Array.isArray(data?.rooms)) {
+        const nextMap = {};
+        for (const r of data.rooms) {
+          nextMap[r.roomId] = r;
+        }
+        setAvailabilityMap(nextMap);
+      }
+    } catch (err) {
+      console.warn('Availability fetch fallback:', err?.message || err);
+    } finally {
+      setAvailabilityLoading(false);
+    }
+  }, [searchParams.checkIn, searchParams.checkOut, searchParams.propertyId]);
+
+  useEffect(() => {
+    if (activeView === 'hospitality') {
+      refreshAvailability();
+    }
+  }, [activeView, refreshAvailability]);
 
   const nights = useMemo(
     () => calcNights(searchParams.checkIn, searchParams.checkOut),
@@ -334,6 +372,15 @@ export default function App() {
         return;
       }
 
+      // Sync persistent Basko Privilege profile from Firestore backend
+      apiFetch('/api/membership/me', { requireAuth: true })
+        .then((res) => {
+          if (res?.member) handleSaveMemberProfile(res.member);
+        })
+        .catch(() => {
+          // keep local profile fallback if backend unreachable
+        });
+
       unsubBookings = onSnapshot(
         query(collection(db, 'bookings'), where('ownerId', '==', currentUser.uid)),
         (snap) => {
@@ -362,7 +409,7 @@ export default function App() {
       unsubBookings?.();
       unsubInquiries?.();
     };
-  }, []);
+  }, [handleSaveMemberProfile]);
 
   const filteredRooms = useMemo(() => {
     let list = rooms.filter((r) => searchParams.propertyId === 'all' || r.propertyId === searchParams.propertyId);
@@ -399,6 +446,7 @@ export default function App() {
   function handleSearchSubmit(e) {
     e.preventDefault();
     setGuestMenuOpen(false);
+    refreshAvailability();
     roomListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
@@ -660,7 +708,11 @@ export default function App() {
                         <span className="pcard-monogram">B</span>
                         <div>
                           <span className="pcard-brand">BASKO PRIVILEGE</span>
-                          <span className="pcard-tier">{user || memberProfile?.active ? 'CLASSIC · AKTIF' : 'ONE CARD · ALL UNITS'}</span>
+                          <span className="pcard-tier">
+                            {user || memberProfile?.active
+                              ? `${(memberProfile?.tier || 'Classic').toUpperCase()} · ${(memberProfile?.points ?? 250).toLocaleString('id-ID')} POIN`
+                              : 'ONE CARD · ALL UNITS'}
+                          </span>
                         </div>
                       </div>
                       <div className="pcard-chip-group" aria-hidden="true">
@@ -672,7 +724,9 @@ export default function App() {
                         <span className="pcard-chip" />
                       </div>
                     </div>
-                    <div className="pcard-number tabular">BSK •••• •••• 2027</div>
+                    <div className="pcard-number tabular">
+                      {memberProfile?.code || 'BSK •••• •••• 2027'}
+                    </div>
                     <div className="pcard-bottom">
                       <span className="pcard-holder">
                         {memberProfile?.name || user?.displayName || 'HOTEL · MALL · PADEL'}
@@ -1342,6 +1396,13 @@ export default function App() {
                   const selectedRateKey = getRoomSelectedRate(room.id);
                   const nightly = getRoomRatePrice(room, selectedRateKey);
                   const totalStay = nightly * nights * searchParams.roomsCount;
+                  const liveAvail = availabilityMap[room.id];
+                  const remainingUnits =
+                    typeof liveAvail?.remainingUnits === 'number'
+                      ? liveAvail.remainingUnits
+                      : room.availableUnits;
+                  const canBook = remainingUnits >= searchParams.roomsCount;
+                  const isLowStock = canBook && remainingUnits <= 2;
 
                   const rateRows = [
                     { id: 'room_only', label: 'Room Only', sub: 'Batal gratis H-1', price: room.basePrice },
@@ -1394,7 +1455,26 @@ export default function App() {
                         <div className="room-price-summary">
                           <div className="price-label">
                             <span>Per malam</span>
-                            <span className="avail-tag">Tersedia {room.availableUnits}</span>
+                            <span
+                              className="avail-tag"
+                              style={
+                                !canBook
+                                  ? { background: '#fef2f2', color: '#b91c1c', borderColor: '#fecaca' }
+                                  : isLowStock
+                                  ? { background: '#fffbeb', color: '#b45309', borderColor: '#fde68a' }
+                                  : undefined
+                              }
+                            >
+                              {availabilityLoading && !liveAvail
+                                ? 'Mengecek stok...'
+                                : !canBook
+                                ? remainingUnits === 0
+                                  ? 'Penuh di tanggal ini'
+                                  : `Hanya tersisa ${remainingUnits} kamar`
+                                : isLowStock
+                                ? `Sisa ${remainingUnits} kamar terakhir`
+                                : `Tersedia ${remainingUnits} kamar`}
+                            </span>
                           </div>
                           <div className="price-main tabular">{formatIDR(nightly)}</div>
                           <div className="price-total tabular">
@@ -1403,10 +1483,17 @@ export default function App() {
                           <button
                             type="button"
                             className="btn btn-gold"
-                            style={{ width: '100%', padding: '12px 16px' }}
+                            style={{ width: '100%', padding: '12px 16px', opacity: canBook ? 1 : 0.55 }}
+                            disabled={!canBook}
                             onClick={() => setBookingRoom({ room, ratePlan: selectedRateKey })}
                           >
-                            Pesan Kamar Ini <ArrowRight size={15} />
+                            {canBook ? (
+                              <>
+                                Pesan Kamar Ini <ArrowRight size={15} />
+                              </>
+                            ) : (
+                              'Penuh pada Tanggal Ini'
+                            )}
                           </button>
                         </div>
                       </div>
@@ -1460,7 +1547,7 @@ export default function App() {
                       style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', borderColor: 'rgba(255,255,255,0.3)' }}
                       onClick={() =>
                         setInquiryModalState({
-                          type: 'corporate_event',
+                          type: 'corporate_mice',
                           property: 'Grand Basko Hotel — Bajamba Restaurant & Wellness'
                         })
                       }
@@ -1999,12 +2086,24 @@ export default function App() {
           nights={nights}
           user={user}
           onClose={() => setBookingRoom(null)}
-          onBookingCreated={() => {}}
+          onBookingCreated={(_booking, updatedMember) => {
+            if (updatedMember) handleSaveMemberProfile(updatedMember);
+            refreshAvailability();
+          }}
         />
       )}
 
       {showMyBookings && (
-        <MyBookingsModal user={user} bookings={bookings} inquiries={inquiries} onClose={() => setShowMyBookings(false)} />
+        <MyBookingsModal
+          user={user}
+          bookings={bookings}
+          inquiries={inquiries}
+          onBookingCancelled={(_booking, updatedMember) => {
+            if (updatedMember) handleSaveMemberProfile(updatedMember);
+            refreshAvailability();
+          }}
+          onClose={() => setShowMyBookings(false)}
+        />
       )}
 
       {inquiryModalState && (

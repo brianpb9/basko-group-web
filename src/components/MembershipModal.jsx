@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { BASKO_PRIVILEGE, MEDIA } from '../data/seedData.js';
 import { signInWithGoogle, getStandaloneUrl, isEmbeddedPreview } from '../firebase.js';
+import { apiFetch } from '../lib/api.js';
 
 function makeMemberCode(uid, phone) {
   const seed = (uid || phone || 'BASKO2026').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
@@ -44,13 +45,15 @@ export default function MembershipModal({
   const isActiveMember = Boolean(user || memberProfile?.active);
 
   const activeName = memberProfile?.name || user?.displayName || fullName || 'Member Basko';
+  const activeTier = memberProfile?.tier || 'Classic';
   const memberCode = useMemo(
     () => memberProfile?.code || makeMemberCode(user?.uid, whatsapp),
     [memberProfile?.code, user?.uid, whatsapp]
   );
 
-  const referralCode = useMemo(() => `BASKO-${memberCode.slice(-4)}`, [memberCode]);
-  const currentPoints = 250 + bookingsCount * 150; // Welcome bonus 250 poin + poin reservasi
+  const referralCode = useMemo(() => memberProfile?.referralCode || `BASKO-${memberCode.slice(-4)}`, [memberProfile?.referralCode, memberCode]);
+  const currentPoints = memberProfile?.points ?? (250 + bookingsCount * 150);
+  const totalNights = memberProfile?.totalNights ?? bookingsCount;
 
   const filteredDiscounts = useMemo(() => {
     if (discountFilter === 'ALL') return BASKO_PRIVILEGE.discounts;
@@ -68,16 +71,31 @@ export default function MembershipModal({
         signedUser = await signInWithGoogle();
       }
       if (signedUser) {
-        const saved = {
-          active: true,
-          name: fullName.trim() || signedUser.displayName || 'Member Basko',
-          whatsapp: whatsapp.trim(),
-          email: signedUser.email || '',
-          tier: 'Classic',
-          code: makeMemberCode(signedUser.uid, whatsapp),
-          rsvpResort
-        };
-        onSaveProfile?.(saved);
+        try {
+          const res = await apiFetch('/api/membership/register', {
+            method: 'POST',
+            requireAuth: true,
+            body: {
+              name: fullName.trim() || signedUser.displayName || 'Member Basko',
+              whatsapp: whatsapp.trim(),
+              rsvpResort
+            }
+          });
+          onSaveProfile?.(res.member);
+        } catch {
+          const saved = {
+            active: true,
+            name: fullName.trim() || signedUser.displayName || 'Member Basko',
+            whatsapp: whatsapp.trim(),
+            email: signedUser.email || '',
+            tier: 'Classic',
+            points: 250,
+            totalNights: 0,
+            code: makeMemberCode(signedUser.uid, whatsapp),
+            rsvpResort
+          };
+          onSaveProfile?.(saved);
+        }
       }
     } catch (err) {
       const code = err?.code || '';
@@ -106,9 +124,26 @@ export default function MembershipModal({
     setTimeout(() => setCopiedRef(false), 2000);
   }
 
-  function handleToggleRsvp() {
+  async function handleToggleRsvp() {
     const next = !rsvpResort;
     setRsvpResort(next);
+    if (user) {
+      try {
+        const res = await apiFetch('/api/membership/register', {
+          method: 'POST',
+          requireAuth: true,
+          body: {
+            name: activeName,
+            whatsapp: memberProfile?.whatsapp || whatsapp,
+            rsvpResort: next
+          }
+        });
+        onSaveProfile?.(res.member);
+        return;
+      } catch {
+        // fallback to local profile update
+      }
+    }
     if (memberProfile) {
       onSaveProfile?.({ ...memberProfile, rsvpResort: next });
     }
@@ -242,60 +277,78 @@ export default function MembershipModal({
               ) : (
                 <div style={{ display: 'grid', gap: 18 }}>
                   {/* Active Metallic Digital Member Card */}
-                  <div className="digital-member-card">
-                    <div className="digital-card-top">
-                      <div>
-                        <span className="digital-card-brand">BASKO PRIVILEGE</span>
-                        <span className="digital-card-name">{activeName}</span>
-                      </div>
-                      <span className="digital-tier-pill">CLASSIC</span>
-                    </div>
+                  {(() => {
+                    const tierMeta =
+                      activeTier === 'Platinum'
+                        ? { nextLabel: 'Level Tertinggi Basko Privilege Aktif', targetNights: 20, targetSpend: 'VIP' }
+                        : activeTier === 'Gold'
+                        ? { nextLabel: 'Menuju Level Platinum (Diskon Kamar 15%)', targetNights: 20, targetSpend: 'Rp 45 jt' }
+                        : activeTier === 'Silver'
+                        ? { nextLabel: 'Menuju Level Gold (Diskon Kamar 12%)', targetNights: 10, targetSpend: 'Rp 20 jt' }
+                        : { nextLabel: 'Menuju Level Silver (Diskon Kamar 8%)', targetNights: 4, targetSpend: 'Rp 7,5 jt' };
+                    const progressPct =
+                      activeTier === 'Platinum'
+                        ? 100
+                        : Math.min(100, Math.max(8, Math.round((totalNights / tierMeta.targetNights) * 100)));
 
-                    <div className="digital-points-row tabular">
-                      <div>
-                        <div className="digital-points-val">{currentPoints.toLocaleString('id-ID')} poin</div>
-                        <div className="digital-points-sub">
-                          Setara Rp {(currentPoints * 200).toLocaleString('id-ID')} · ID {memberCode}
+                    return (
+                      <div className="digital-member-card">
+                        <div className="digital-card-top">
+                          <div>
+                            <span className="digital-card-brand">BASKO PRIVILEGE</span>
+                            <span className="digital-card-name">{activeName}</span>
+                          </div>
+                          <span className="digital-tier-pill">{activeTier.toUpperCase()}</span>
+                        </div>
+
+                        <div className="digital-points-row tabular">
+                          <div>
+                            <div className="digital-points-val">{currentPoints.toLocaleString('id-ID')} poin</div>
+                            <div className="digital-points-sub">
+                              Setara Rp {(currentPoints * 200).toLocaleString('id-ID')} · ID {memberCode}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-gold btn-sm"
+                            onClick={() => setShowQr((v) => !v)}
+                          >
+                            <QrCode size={14} /> {showQr ? 'Tutup Kode' : 'Kode Kasir'}
+                          </button>
+                        </div>
+
+                        {showQr && (
+                          <div className="cashier-code-box">
+                            <div className="cashier-qr-mock" aria-hidden="true">
+                              <QrCode size={54} color="#0b111e" />
+                            </div>
+                            <div>
+                              <strong style={{ display: 'block', fontSize: 16, color: '#0b111e', letterSpacing: '0.08em' }}>
+                                {memberCode}
+                              </strong>
+                              <span style={{ fontSize: 12, color: '#475569' }}>
+                                Tunjukkan di resepsionis hotel, kasir Bajamba, tenant Basko Malls, atau BPC Padel.
+                              </span>
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="digital-progress-wrap">
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'rgba(255,255,255,0.75)' }}>
+                            <span>{tierMeta.nextLabel}</span>
+                            <span>
+                              {activeTier === 'Platinum'
+                                ? `${totalNights} malam terkumpul`
+                                : `${totalNights}/${tierMeta.targetNights} malam · ${tierMeta.targetSpend}`}
+                            </span>
+                          </div>
+                          <div className="digital-progress-track">
+                            <div className="digital-progress-fill" style={{ width: `${progressPct}%` }} />
+                          </div>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        className="btn btn-gold btn-sm"
-                        onClick={() => setShowQr((v) => !v)}
-                      >
-                        <QrCode size={14} /> {showQr ? 'Tutup Kode' : 'Kode Kasir'}
-                      </button>
-                    </div>
-
-                    {showQr && (
-                      <div className="cashier-code-box">
-                        <div className="cashier-qr-mock" aria-hidden="true">
-                          <QrCode size={54} color="#0b111e" />
-                        </div>
-                        <div>
-                          <strong style={{ display: 'block', fontSize: 16, color: '#0b111e', letterSpacing: '0.08em' }}>
-                            {memberCode}
-                          </strong>
-                          <span style={{ fontSize: 12, color: '#475569' }}>
-                            Tunjukkan di resepsionis hotel, kasir Bajamba, tenant Basko Malls, atau BPC Padel.
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="digital-progress-wrap">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'rgba(255,255,255,0.75)' }}>
-                        <span>Menuju Level Silver (Diskon Kamar 8%)</span>
-                        <span>{bookingsCount}/4 malam · Rp 7,5 jt</span>
-                      </div>
-                      <div className="digital-progress-track">
-                        <div
-                          className="digital-progress-fill"
-                          style={{ width: `${Math.min(100, Math.max(12, bookingsCount * 25))}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
+                    );
+                  })()}
 
                   {/* Quick 2x2 Member Actions (Mirrors PDF Beranda Screen) */}
                   <div className="member-quick-grid">

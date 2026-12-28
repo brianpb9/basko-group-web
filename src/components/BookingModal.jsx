@@ -1,16 +1,13 @@
 import React, { useState, useMemo } from 'react';
-import { addDoc, collection } from 'firebase/firestore';
-import { X, Check, ShieldCheck, Calendar, Users, Sparkles, ExternalLink } from 'lucide-react';
+import { X, Check, ShieldCheck, Calendar, Users, Sparkles, ExternalLink, Copy } from 'lucide-react';
 import {
   auth,
-  db,
-  OperationType,
-  handleFirestoreError,
   signInWithGoogle,
   getStandaloneUrl,
   isEmbeddedPreview
 } from '../firebase.js';
 import { BOOKING_ADDONS } from '../data/seedData.js';
+import { apiFetch } from '../lib/api.js';
 
 const RATE_PLANS = [
   { id: 'room_only', label: 'Room Only · Tarif Fleksibel', desc: 'Pembatalan gratis hingga H-1 check-in', key: 'basePrice' },
@@ -25,14 +22,6 @@ function formatIDR(num) {
     currency: 'IDR',
     maximumFractionDigits: 0
   }).format(num || 0);
-}
-
-function generateBookingCode() {
-  const d = new Date();
-  const yy = String(d.getFullYear()).slice(-2);
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const rand = Math.floor(1000 + Math.random() * 9000);
-  return `BSK-${yy}${mm}-${rand}`;
 }
 
 export default function BookingModal({
@@ -56,6 +45,8 @@ export default function BookingModal({
   const [errorMsg, setErrorMsg] = useState('');
   const [popupFallback, setPopupFallback] = useState(false);
   const [confirmedBooking, setConfirmedBooking] = useState(null);
+  const [earnedPoints, setEarnedPoints] = useState(0);
+  const [copiedCode, setCopiedCode] = useState(false);
 
   const selectedPlanObj = RATE_PLANS.find((r) => r.id === ratePlan) || RATE_PLANS[0];
   const nightlyRate = Math.round(Number(room[selectedPlanObj.key] || room.basePrice));
@@ -73,11 +64,19 @@ export default function BookingModal({
         : 0;
     const taxAndService = Math.round(subtotal * 0.11);
     const totalPrice = subtotal + taxAndService;
-    return { roomSubtotal, addonsTotal, subtotal, discount, taxAndService, totalPrice };
+    const estPoints = Math.floor(totalPrice / 10000);
+    return { roomSubtotal, addonsTotal, subtotal, discount, taxAndService, totalPrice, estPoints };
   }, [nightlyRate, nights, searchParams.roomsCount, selectedAddons, ratePlan, room.basePrice]);
 
   function toggleAddon(id) {
     setSelectedAddons((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  }
+
+  function handleCopyCode() {
+    if (!confirmedBooking?.bookingCode) return;
+    navigator.clipboard?.writeText(confirmedBooking.bookingCode).catch(() => {});
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 2000);
   }
 
   async function handleConfirmBooking(e) {
@@ -124,49 +123,30 @@ export default function BookingModal({
         }
       }
 
-      const bookingCode = generateBookingCode();
-      const addonLabels = selectedAddons
-        .map((id) => BOOKING_ADDONS.find((a) => a.id === id)?.label)
-        .filter(Boolean);
+      const res = await apiFetch('/api/bookings', {
+        method: 'POST',
+        requireAuth: true,
+        body: {
+          roomId: room.id,
+          ratePlan,
+          checkIn: searchParams.checkIn,
+          checkOut: searchParams.checkOut,
+          roomsCount: Math.trunc(searchParams.roomsCount),
+          adults: Math.trunc(searchParams.adults),
+          children: Math.trunc(searchParams.children),
+          addons: selectedAddons,
+          guestName: guestName.trim(),
+          guestEmail: guestEmail.trim(),
+          guestPhone: guestPhone.trim(),
+          specialRequest: specialRequest.trim(),
+          paymentMethod
+        }
+      });
 
-      const bookingDoc = {
-        bookingCode,
-        ownerId: currentUser.uid,
-        propertyId: room.propertyId,
-        propertyName: room.propertyName,
-        roomId: room.id,
-        roomName: room.name,
-        ratePlan,
-        ratePlanLabel: selectedPlanObj.label,
-        checkIn: searchParams.checkIn,
-        checkOut: searchParams.checkOut,
-        nights: Math.trunc(nights),
-        roomsCount: Math.trunc(searchParams.roomsCount),
-        adults: Math.trunc(searchParams.adults),
-        children: Math.trunc(searchParams.children),
-        addons: addonLabels,
-        guestName: guestName.trim().slice(0, 120),
-        guestEmail: guestEmail.trim().slice(0, 160),
-        guestPhone: guestPhone.trim().slice(0, 32),
-        specialRequest: specialRequest.trim().slice(0, 500),
-        paymentMethod,
-        subtotal: Math.trunc(pricing.subtotal),
-        taxAndService: Math.trunc(pricing.taxAndService),
-        discount: Math.trunc(pricing.discount),
-        totalPrice: Math.trunc(pricing.totalPrice),
-        status: 'confirmed',
-        createdAt: new Date().toISOString()
-      };
-
-      try {
-        const docRef = await addDoc(collection(db, 'bookings'), bookingDoc);
-        const saved = { id: docRef.id, ...bookingDoc };
-        setConfirmedBooking(saved);
-        setStep(3);
-        onBookingCreated?.(saved);
-      } catch (fsErr) {
-        handleFirestoreError(fsErr, OperationType.CREATE, 'bookings');
-      }
+      setConfirmedBooking(res.booking);
+      setEarnedPoints(res.pointsEarned || pricing.estPoints);
+      setStep(3);
+      onBookingCreated?.(res.booking, res.member);
     } catch (err) {
       setErrorMsg(err?.message || 'Terjadi kendala saat menyimpan reservasi.');
     } finally {
@@ -280,6 +260,12 @@ export default function BookingModal({
                   <span>Total Pembayaran</span>
                   <span>{formatIDR(pricing.totalPrice)}</span>
                 </div>
+                <div style={{ fontSize: 12, color: 'var(--emerald-ink)', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <Sparkles size={13} /> Estimasi Poin Basko Privilege
+                  </span>
+                  <strong>+{pricing.estPoints.toLocaleString('id-ID')} poin</strong>
+                </div>
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 22 }}>
@@ -365,6 +351,12 @@ export default function BookingModal({
                   <span>Total Reservasi ({nights} Malam)</span>
                   <span>{formatIDR(pricing.totalPrice)}</span>
                 </div>
+                <div style={{ fontSize: 12, color: 'var(--emerald-ink)', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <Sparkles size={13} /> Poin Basko Privilege yang akan diterima
+                  </span>
+                  <strong>+{pricing.estPoints.toLocaleString('id-ID')} poin</strong>
+                </div>
                 <div style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
                   <ShieldCheck size={15} color="var(--emerald-ink)" />
                   Jaminan Harga Terbaik Resmi Basko Group · Pembatalan fleksibel hingga H-1
@@ -390,11 +382,39 @@ export default function BookingModal({
                     <div style={{ fontSize: 11.5, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold-bright)', fontWeight: 700 }}>
                       E-Voucher Resmi Basko Group
                     </div>
-                    <div className="voucher-code">{confirmedBooking.bookingCode}</div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <div className="voucher-code">{confirmedBooking.bookingCode}</div>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', borderColor: 'rgba(255,255,255,0.24)' }}
+                        onClick={handleCopyCode}
+                      >
+                        <Copy size={13} /> {copiedCode ? 'Tersalin!' : 'Salin Kode'}
+                      </button>
+                    </div>
                   </div>
-                  <span className="status-pill status-confirmed">
-                    <Check size={13} /> Terkonfirmasi
-                  </span>
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+                    <span className="status-pill status-confirmed">
+                      <Check size={13} /> Terkonfirmasi
+                    </span>
+                    {earnedPoints > 0 && (
+                      <span
+                        className="tabular"
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          color: 'var(--gold-bright)',
+                          background: 'rgba(212, 169, 78, 0.16)',
+                          border: '1px solid rgba(212, 169, 78, 0.4)',
+                          borderRadius: 999,
+                          padding: '3px 10px'
+                        }}
+                      >
+                        +{earnedPoints.toLocaleString('id-ID')} Poin Basko Privilege
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="voucher-grid">
@@ -403,7 +423,7 @@ export default function BookingModal({
                     <strong>{confirmedBooking.propertyName}</strong>
                   </div>
                   <div>
-                    <span>Tipe Kamar & Tarif</span>
+                    <span>Tipe Kamar &amp; Tarif</span>
                     <strong>{confirmedBooking.roomName} · {confirmedBooking.ratePlanLabel}</strong>
                   </div>
                   <div>
@@ -414,7 +434,7 @@ export default function BookingModal({
                     </strong>
                   </div>
                   <div>
-                    <span>Tamu & Kamar</span>
+                    <span>Tamu &amp; Kamar</span>
                     <strong>
                       <Users size={12} style={{ display: 'inline', marginRight: 5 }} />
                       {confirmedBooking.roomsCount} Kamar · {confirmedBooking.adults} Dewasa
@@ -439,7 +459,7 @@ export default function BookingModal({
                   <Sparkles size={15} color="var(--gold)" /> Tunjukkan kode booking ini di resepsionis saat check-in.
                 </span>
                 <button type="button" className="btn btn-primary" onClick={onClose}>
-                  Selesai & Lihat Portal
+                  Selesai &amp; Lihat Portal
                 </button>
               </div>
             </div>
