@@ -1,0 +1,164 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Hotel & Resort Room",
+      "description": "Bookable room or suite at Grand Basko Hotel Padang or The Basko City Resort.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "propertyId": { "type": "string", "maxLength": 40 },
+        "propertyName": { "type": "string", "maxLength": 100 },
+        "name": { "type": "string", "maxLength": 100 },
+        "category": { "type": "string", "maxLength": 40 },
+        "sizeSqm": { "type": "number" },
+        "maxGuests": { "type": "number" },
+        "bedType": { "type": "string", "maxLength": 80 },
+        "viewType": { "type": "string", "maxLength": 80 },
+        "basePrice": { "type": "number" },
+        "memberPrice": { "type": "number" },
+        "breakfastPrice": { "type": "number" },
+        "stayShopPrice": { "type": "number" },
+        "image": { "type": "string", "maxLength": 200 },
+        "badge": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 500 },
+        "amenities": { "type": "array" },
+        "availableUnits": { "type": "number" },
+        "sortOrder": { "type": "number" }
+      },
+      "required": [
+        "id",
+        "propertyId",
+        "propertyName",
+        "name",
+        "sizeSqm",
+        "maxGuests",
+        "basePrice",
+        "availableUnits"
+      ]
+    },
+    "Tenant": {
+      "title": "Mall Tenant Directory Entry",
+      "description": "Retail, dining, cinema, or lifestyle tenant at Basko City Mall or Basko Grand Mall.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "mallId": { "type": "string", "maxLength": 40 },
+        "mallName": { "type": "string", "maxLength": 100 },
+        "name": { "type": "string", "maxLength": 100 },
+        "category": { "type": "string", "maxLength": 60 },
+        "floor": { "type": "string", "maxLength": 40 },
+        "unit": { "type": "string", "maxLength": 40 },
+        "hours": { "type": "string", "maxLength": 40 },
+        "highlight": { "type": "string", "maxLength": 180 },
+        "isAnchor": { "type": "boolean" }
+      },
+      "required": ["id", "mallId", "mallName", "name", "category", "floor", "hours"]
+    },
+    "Booking": {
+      "title": "Online Hotel & Resort Reservation",
+      "description": "Guest room reservation created through the Basko Group online booking engine.",
+      "type": "object",
+      "properties": {
+        "bookingCode": { "type": "string", "maxLength": 32, "pattern": "^BSK-[0-9A-Z-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "propertyId": { "type": "string", "maxLength": 40 },
+        "propertyName": { "type": "string", "maxLength": 100 },
+        "roomId": { "type": "string", "maxLength": 64 },
+        "roomName": { "type": "string", "maxLength": 100 },
+        "ratePlan": { "type": "string", "maxLength": 40 },
+        "ratePlanLabel": { "type": "string", "maxLength": 100 },
+        "checkIn": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "checkOut": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "nights": { "type": "number" },
+        "roomsCount": { "type": "number" },
+        "adults": { "type": "number" },
+        "children": { "type": "number" },
+        "addons": { "type": "array" },
+        "guestName": { "type": "string", "maxLength": 120 },
+        "guestEmail": { "type": "string", "maxLength": 160 },
+        "guestPhone": { "type": "string", "maxLength": 32 },
+        "specialRequest": { "type": "string", "maxLength": 500 },
+        "paymentMethod": { "type": "string", "maxLength": 40 },
+        "subtotal": { "type": "number" },
+        "taxAndService": { "type": "number" },
+        "discount": { "type": "number" },
+        "totalPrice": { "type": "number" },
+        "status": { "type": "string", "maxLength": 24 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": [
+        "bookingCode",
+        "ownerId",
+        "propertyId",
+        "propertyName",
+        "roomId",
+        "roomName",
+        "ratePlan",
+        "ratePlanLabel",
+        "checkIn",
+        "checkOut",
+        "nights",
+        "roomsCount",
+        "adults",
+        "children",
+        "guestName",
+        "guestEmail",
+        "guestPhone",
+        "paymentMethod",
+        "subtotal",
+        "taxAndService",
+        "discount",
+        "totalPrice",
+        "status",
+        "createdAt"
+      ]
+    },
+    "Inquiry": {
+      "title": "MICE, Ballroom & Mall Leasing Inquiry",
+      "description": "Event, wedding ballroom, corporate meeting, or mall retail leasing inquiry submitted by a signed-in user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "inquiryType": { "type": "string", "maxLength": 40 },
+        "propertyName": { "type": "string", "maxLength": 100 },
+        "contactName": { "type": "string", "maxLength": 120 },
+        "contactEmail": { "type": "string", "maxLength": 160 },
+        "contactPhone": { "type": "string", "maxLength": 32 },
+        "eventDate": { "type": "string", "maxLength": 20 },
+        "estimatedGuests": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 800 },
+        "status": { "type": "string", "maxLength": 24 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": [
+        "ownerId",
+        "inquiryType",
+        "propertyName",
+        "contactName",
+        "contactEmail",
+        "contactPhone",
+        "notes",
+        "status",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomId}": {
+      "schema": "Room",
+      "description": "Public catalog of bookable hotel and resort rooms across Grand Basko Hotel Padang and The Basko City Resort."
+    },
+    "/tenants/{tenantId}": {
+      "schema": "Tenant",
+      "description": "Public directory of retail, dining, cinema, and lifestyle tenants across Basko City Mall and Basko Grand Mall."
+    },
+    "/bookings/{bookingId}": {
+      "schema": "Booking",
+      "description": "Authenticated guest hotel and resort reservations, strictly scoped to ownerId."
+    },
+    "/inquiries/{inquiryId}": {
+      "schema": "Inquiry",
+      "description": "Authenticated ballroom, MICE, wedding, and mall tenant leasing inquiries, strictly scoped to ownerId."
+    }
+  }
+}
