@@ -204,6 +204,7 @@ export default function App() {
   const [tenantQuery, setTenantQuery] = useState('');
   const [tenantFloor, setTenantFloor] = useState('ALL');
   const [tenantCategory, setTenantCategory] = useState('ALL');
+  const [showAllTenants, setShowAllTenants] = useState(false);
 
   // Modals
   const [bookingRoom, setBookingRoom] = useState(null);
@@ -381,14 +382,19 @@ export default function App() {
 
   const filteredTenants = useMemo(() => {
     const q = tenantQuery.trim().toLowerCase();
-    return tenants.filter((t) => {
-      if (t.mallId !== activeMallId) return false;
-      if (tenantFloor !== 'ALL' && t.floor !== tenantFloor) return false;
-      if (tenantCategory !== 'ALL' && t.category !== tenantCategory) return false;
-      if (q && !t.name.toLowerCase().includes(q) && !t.highlight.toLowerCase().includes(q)) return false;
-      return true;
-    });
+    return tenants
+      .filter((t) => {
+        if (t.mallId !== activeMallId) return false;
+        if (tenantFloor !== 'ALL' && t.floor !== tenantFloor) return false;
+        if (tenantCategory !== 'ALL' && t.category !== tenantCategory) return false;
+        if (q && !t.name.toLowerCase().includes(q) && !t.highlight.toLowerCase().includes(q)) return false;
+        return true;
+      })
+      .sort((a, b) => Number(Boolean(b.isAnchor)) - Number(Boolean(a.isAnchor)) || a.name.localeCompare(b.name));
   }, [tenants, activeMallId, tenantFloor, tenantCategory, tenantQuery]);
+
+  const isTenantFiltered = Boolean(tenantQuery.trim() || tenantFloor !== 'ALL' || tenantCategory !== 'ALL');
+  const visibleTenants = showAllTenants || isTenantFiltered ? filteredTenants : filteredTenants.slice(0, 12);
 
   function handleSearchSubmit(e) {
     e.preventDefault();
@@ -1294,7 +1300,7 @@ export default function App() {
                     Pilih Kamar &amp; <span className="serif">Paket Tarif</span>
                   </h2>
                   <p className="section-desc">
-                    Spesifikasi kamar &amp; kebijakan terkalibrasi dengan Traveloka dan Tiket.com — dengan pilihan paket Room Only, Member -12%, Sarapan Bajamba, dan Stay &amp; Shop Mall.
+                    Jaminan tarif terbaik langsung dari Grand Basko Hotel &amp; Basko City Resort — dengan pilihan paket Room Only, Member -12%, Sarapan Bajamba, dan Stay &amp; Shop Mall.
                   </p>
                 </div>
               </div>
@@ -1534,6 +1540,7 @@ export default function App() {
                         setTenantFloor('ALL');
                         setTenantCategory('ALL');
                         setTenantQuery('');
+                        setShowAllTenants(false);
                         const nextPath = m.id === 'basko-grand-mall' ? '/basko-grand-mall' : '/basko-city-mall';
                         if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
                           window.history.pushState({}, '', nextPath);
@@ -1545,15 +1552,15 @@ export default function App() {
                     </button>
                   ))}
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 18, fontSize: 13, color: 'var(--muted)', fontWeight: 600 }}>
-                  <span><Clock size={14} style={{ display: 'inline', marginRight: 5 }} /> {activeMall.hours}</span>
-                  <span><Mail size={14} style={{ display: 'inline', marginRight: 5 }} /> {activeMall.email}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', fontSize: 13, color: 'var(--muted)', fontWeight: 600 }}>
+                  <span style={{ whiteSpace: 'nowrap' }}><Clock size={14} style={{ display: 'inline', marginRight: 5 }} /> {activeMall.hours}</span>
+                  <span style={{ whiteSpace: 'nowrap' }}><Mail size={14} style={{ display: 'inline', marginRight: 5 }} /> {activeMall.email}</span>
                 </div>
               </div>
 
               <div className="mall-hero-grid">
                 <div className="mall-photo-card">
-                  <SmartImage src={activeMall.image} fallback={activeMall.fallbackImage} alt={activeMall.name} />
+                  <SmartImage src={activeMall.image} fallback={activeMall.fallbackImage} alt={activeMall.name} loading="eager" fetchPriority="high" />
                 </div>
 
                 <div>
@@ -1675,23 +1682,39 @@ export default function App() {
                     </button>
                   </div>
                 ) : (
-                  <div className="tenant-grid">
-                    {filteredTenants.map((tenant) => (
-                      <div key={tenant.id} className="tenant-card">
-                        <div className="tenant-top">
-                          <span className="tenant-name">{tenant.name}</span>
-                          <span className="tenant-floor">{tenant.floor} · {tenant.unit}</span>
-                        </div>
-                        <span className="tenant-cat">{tenant.category}</span>
-                        <p className="tenant-desc">{tenant.highlight}</p>
-                        {tenant.isAnchor && (
-                          <div className="tenant-meta">
-                            <strong style={{ color: 'var(--brand)' }}>Anchor Tenant</strong>
+                  <>
+                    <div className="tenant-grid">
+                      {visibleTenants.map((tenant) => (
+                        <div key={tenant.id} className="tenant-card">
+                          <div className="tenant-top">
+                            <span className="tenant-name">{tenant.name}</span>
+                            <span className="tenant-floor">{tenant.floor} · {tenant.unit}</span>
                           </div>
-                        )}
+                          <span className="tenant-cat">{tenant.category}</span>
+                          <p className="tenant-desc">{tenant.highlight}</p>
+                          {tenant.isAnchor && (
+                            <div className="tenant-meta">
+                              <strong style={{ color: 'var(--brand)' }}>Anchor Tenant</strong>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    {!isTenantFiltered && filteredTenants.length > 12 && (
+                      <div className="directory-load-more">
+                        <button
+                          type="button"
+                          className="btn btn-outline"
+                          onClick={() => setShowAllTenants((v) => !v)}
+                        >
+                          {showAllTenants
+                            ? 'Tampilkan Lebih Ringkas (12 Gerai Utama)'
+                            : `Tampilkan Semua ${filteredTenants.length} Gerai Resmi`}
+                        </button>
                       </div>
-                    ))}
-                  </div>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -1723,7 +1746,7 @@ export default function App() {
             <div className="padel-showcase">
               <div className="padel-left-col">
                 <div className="padel-media">
-                  <SmartImage src={BPC_PADEL.image} fallback={BPC_PADEL.fallbackImage} alt={BPC_PADEL.name} />
+                  <SmartImage src={BPC_PADEL.image} fallback={BPC_PADEL.fallbackImage} alt={BPC_PADEL.name} loading="eager" fetchPriority="high" />
                 </div>
 
                 <div className="padel-quick-bar">
@@ -1858,7 +1881,7 @@ export default function App() {
               {SUMBAR_TOURISM.destinations.map((dest) => (
                 <article key={dest.id} className="tourism-card">
                   <div className="tourism-media">
-                    <SmartImage src={dest.image} fallback={MEDIA.sumbarHeritage.primary} alt={dest.name} />
+                    <SmartImage src={dest.image} fallback={MEDIA.sumbarHeritage.primary} alt={dest.name} loading="eager" />
                     <div className="tourism-hover-tip">
                       <span className="unit-hover-hint">Tips Concierge Basko</span>
                       <p>{dest.desc}</p>
@@ -2000,7 +2023,13 @@ export default function App() {
           initialTab={membershipModalTab}
           memberProfile={memberProfile}
           onSaveProfile={handleSaveMemberProfile}
-          onClose={() => setMembershipModalTab(null)}
+          onClose={() => {
+            setMembershipModalTab(null);
+            if (typeof window !== 'undefined' && window.location.pathname === '/basko-privilege') {
+              window.history.replaceState({}, '', '/');
+              syncDocumentSeo('/');
+            }
+          }}
         />
       )}
     </div>

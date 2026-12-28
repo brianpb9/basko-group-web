@@ -3256,4 +3256,175 @@ textarea {
   }
 }
 
+/* ========================================================================= */
+/* REV 12: FULL-PORTAL & MODAL 10/10 POLISH (DESKTOP & 390PX MOBILE)         */
+/* ========================================================================= */
+.hyatt-auth-card,
+.hyatt-auth-inner,
+.hyatt-auth-form,
+.hyatt-field {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.hyatt-field input {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.hyatt-auth-form .btn {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.3;
+}
+
+.discount-row {
+  align-items: flex-start;
+}
+
+.tenant-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.tenant-meta {
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.directory-load-more {
+  margin-top: 22px;
+  display: flex;
+  justify-content: center;
+}
+
+.addon-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.addon-row-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.addon-row-left input {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+
+.addon-row-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.addon-row-price {
+  font-size: 13.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.mall-tab-btn {
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .modal-backdrop {
+    padding: 10px;
+  }
+  .modal-card {
+    max-width: 100%;
+    border-radius: 20px;
+  }
+  .modal-header {
+    padding: 16px 16px 14px;
+  }
+  .modal-body {
+    padding: 16px 14px;
+  }
+  .modal-footer {
+    padding: 14px 16px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    text-align: center;
+  }
+  .modal-footer .btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .hyatt-auth-inner {
+    padding: 20px 14px 18px;
+  }
+  .hyatt-crest-kicker {
+    font-size: 17px;
+    letter-spacing: 0.16em;
+  }
+  .hyatt-dual-tiles {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .member-tab-btn {
+    padding: 11px 6px;
+    font-size: 12px;
+  }
+  .step-indicator {
+    gap: 6px;
+  }
+  .step-pill {
+    font-size: 11px;
+    padding: 7px 6px;
+    white-space: nowrap;
+    text-align: center;
+  }
+  .addon-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 12px 13px;
+  }
+  .addon-row-price {
+    padding-left: 24px;
+    font-size: 13px;
+    color: var(--brand);
+  }
+  .mall-top-tabs {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .mall-tab-group {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .mall-tab-btn {
+    padding: 9px 10px;
+    font-size: 12.5px;
+    text-align: center;
+    justify-content: center;
+  }
+  .subportal-bar-inner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    font-size: 12px;
+    padding: 8px 0;
+  }
+}
+
 

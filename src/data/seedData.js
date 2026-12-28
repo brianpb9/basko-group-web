@@ -46,8 +46,8 @@ export const MEDIA = {
     fallback: '/images/suite-vip.jpg'
   },
   presidentialSuite: {
-    primary: '/images/hotel-lobby.jpg',
-    fallback: '/images/suite-vip.jpg'
+    primary: '/images/suite-vip.jpg',
+    fallback: '/images/junior-suite.jpg'
   },
   hotelPool: {
     primary: '/images/hotel-pool.jpg',
@@ -311,7 +311,7 @@ export const SEED_ROOMS = [
     propertyId: 'grand-basko-hotel',
     propertyName: 'Grand Basko Hotel Padang',
     name: 'Superior Room',
-    category: 'Kamar Eksekutif · Data Traveloka & Tiket.com',
+    category: 'Kamar Eksekutif · Jaminan Tarif Resmi',
     sizeSqm: 26,
     maxGuests: 2,
     bedType: '1 King Bed atau 2 Twin Bed',
@@ -430,7 +430,7 @@ export const SEED_ROOMS = [
     memberPrice: 1135200,
     breakfastPrice: 1460000,
     stayShopPrice: 1580000,
-    image: MEDIA.baskoCityResort.primary,
+    image: MEDIA.juniorSuite.primary,
     fallbackImage: MEDIA.baskoCityResort.fallback,
     badge: 'Pre-Opening Resort Rate',
     description: 'Kamar resort kontemporer di lantai 3 kawasan Basko City Mall dengan teras tropis pribadi, sentuhan lengkung Maroko, dan akses lift eksklusif ke mall.',
@@ -552,7 +552,7 @@ export const SUMBAR_TOURISM = {
       category: 'Bahari & Legenda',
       distance: '~25 Menit dari Hotel',
       badge: 'Batu Malin Kundang',
-      image: '/images/sumbar-padang.jpg',
+      image: '/images/sumbar-airmanis-v12.jpg',
       desc: 'Pantai landai berombak tenang dengan situs legenda Batu Malin Kundang dan panorama Pulau Pisang.',
       baskoTip: 'Cocok wisata setengah hari sebelum Cinema XXI di Basko City Mall.'
     },
@@ -563,7 +563,7 @@ export const SUMBAR_TOURISM = {
       category: 'Surfing Dunia',
       distance: '15 Menit ke Dermaga',
       badge: 'Akses Kapal Cepat',
-      image: '/images/sumbar-mandeh.jpg',
+      image: '/images/sumbar-mentawai-v12.jpg',
       desc: 'Gerbang ombak kelas dunia & ekowisata Mentawai melalui Mentawai Fast dari Pelabuhan Muaro Padang.',
       baskoTip: 'Transit bintang 5 ternyaman sebelum & sesudah pelayaran.'
     }

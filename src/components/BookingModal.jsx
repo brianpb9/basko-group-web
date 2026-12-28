@@ -191,9 +191,9 @@ export default function BookingModal({
 
         <div className="modal-body">
           <div className="step-indicator">
-            <div className={`step-pill ${step === 1 ? 'active' : 'done'}`}>1. Pilih Tarif & Layanan</div>
+            <div className={`step-pill ${step === 1 ? 'active' : 'done'}`}>1. Tarif</div>
             <div className={`step-pill ${step === 2 ? 'active' : step > 2 ? 'done' : ''}`}>2. Data Tamu</div>
-            <div className={`step-pill ${step === 3 ? 'active' : ''}`}>3. E-Voucher Resmi</div>
+            <div className={`step-pill ${step === 3 ? 'active' : ''}`}>3. E-Voucher</div>
           </div>
 
           {errorMsg && (
@@ -243,11 +243,11 @@ export default function BookingModal({
                       className={`addon-row ${checked ? 'checked' : ''}`}
                       onClick={() => toggleAddon(addon.id)}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                      <div className="addon-row-left">
                         <input type="checkbox" checked={checked} onChange={() => {}} />
-                        <span style={{ fontSize: 13.5, fontWeight: 600 }}>{addon.label}</span>
+                        <span className="addon-row-label">{addon.label}</span>
                       </div>
-                      <strong className="tabular" style={{ fontSize: 13.5 }}>+{formatIDR(addon.price)}</strong>
+                      <strong className="tabular addon-row-price">+{formatIDR(addon.price)}</strong>
                     </div>
                   );
                 })}
