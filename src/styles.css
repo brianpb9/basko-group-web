@@ -3831,15 +3831,20 @@ textarea {
   transition: all 0.15s ease;
 }
 
-.padel-slot-btn:hover:not(:disabled) {
+.padel-slot-btn:hover:not(:disabled):not(.selected) {
   border-color: var(--brand);
   background: var(--brand-soft);
 }
 
-.padel-slot-btn.selected {
+.padel-slot-btn.selected,
+.padel-slot-btn.selected:hover {
   background: var(--night);
   border-color: var(--night);
-  color: #fff;
+  color: #ffffff;
+}
+
+.padel-slot-btn.selected .padel-slot-time {
+  color: #ffffff;
 }
 
 .padel-slot-btn.selected .padel-slot-price {

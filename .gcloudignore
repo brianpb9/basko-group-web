@@ -11,4 +11,6 @@ coverage/
 .gemini/
 .android/
 .gradle/
+.bun-cache-backup/
+brianpb9/
 public/
