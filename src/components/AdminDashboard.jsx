@@ -1,0 +1,643 @@
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  ShieldCheck,
+  RefreshCw,
+  Download,
+  Building2,
+  CreditCard,
+  Trophy,
+  Award,
+  Megaphone,
+  CheckCircle2,
+  Ban,
+  Search,
+  ExternalLink,
+  Sliders,
+  ArrowLeft
+} from 'lucide-react';
+import {
+  auth,
+  signInWithGoogle,
+  getStandaloneUrl,
+  isEmbeddedPreview
+} from '../firebase.js';
+import { apiFetch } from '../lib/api.js';
+import { formatPaymentBadge } from '../lib/voucherUtils.js';
+
+function formatIDR(num) {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0
+  }).format(num || 0);
+}
+
+export default function AdminDashboard({ user, onBackHome, onCatalogUpdated }) {
+  const [tab, setTab] = useState('bookings');
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [forbidden, setForbidden] = useState(false);
+  const [popupFallback, setPopupFallback] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [busyId, setBusyId] = useState('');
+  const [toast, setToast] = useState('');
+  const [roomEdits, setRoomEdits] = useState({});
+
+  const showToast = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(''), 3500);
+  };
+
+  const loadOverview = useCallback(async () => {
+    if (!auth.currentUser) return;
+    setLoading(true);
+    setErrorMsg('');
+    setForbidden(false);
+    try {
+      const res = await apiFetch('/api/admin/overview', { requireAuth: true });
+      setData(res);
+      const initialEdits = {};
+      for (const r of res.rooms || []) {
+        initialEdits[r.id] = { availableUnits: r.availableUnits, basePrice: r.basePrice };
+      }
+      setRoomEdits(initialEdits);
+    } catch (err) {
+      if (err?.status === 403) {
+        setForbidden(true);
+      }
+      setErrorMsg(err?.message || 'Gagal memuat data operasional.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user) {
+      loadOverview();
+    } else {
+      setData(null);
+      setForbidden(false);
+    }
+  }, [user, loadOverview]);
+
+  async function handleAdminSignIn() {
+    setErrorMsg('');
+    setPopupFallback(false);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      const code = err?.code || '';
+      if (
+        isEmbeddedPreview() ||
+        code === 'auth/popup-blocked' ||
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/unauthorized-domain'
+      ) {
+        setPopupFallback(true);
+        setErrorMsg('Pop-up login diblokir. Buka halaman ini di tab browser baru untuk masuk.');
+      } else {
+        setErrorMsg('Gagal masuk dengan akun Google.');
+      }
+    }
+  }
+
+  async function handleExportCsv() {
+    if (!auth.currentUser) return;
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const resp = await fetch('/api/admin/bookings-export?format=csv', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!resp.ok) throw new Error('Gagal mengekspor CSV.');
+      const text = await resp.text();
+      const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `basko-padang-bookings-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Laporan CSV berhasil diunduh untuk Excel / PMS.');
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal mengunduh CSV.');
+    }
+  }
+
+  async function handleMarkPaid(bookingId) {
+    setBusyId(bookingId);
+    try {
+      await apiFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/mark-paid`, {
+        method: 'POST',
+        requireAuth: true
+      });
+      showToast('Pembayaran ditandai LUNAS & tersinkronisasi ke PMS Outbox.');
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal menandai lunas.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function handleAdminCancel(bookingId) {
+    setBusyId(bookingId);
+    try {
+      await apiFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/cancel`, {
+        method: 'POST',
+        requireAuth: true
+      });
+      showToast('Reservasi dibatalkan & kuota kamar dilepas kembali.');
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal membatalkan reservasi.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function handleSaveRoom(roomId) {
+    const ed = roomEdits[roomId];
+    if (!ed) return;
+    setBusyId(roomId);
+    try {
+      await apiFetch(`/api/admin/rooms/${encodeURIComponent(roomId)}`, {
+        method: 'PATCH',
+        requireAuth: true,
+        body: {
+          availableUnits: Number(ed.availableUnits),
+          basePrice: Number(ed.basePrice)
+        }
+      });
+      showToast('Kuota & tarif kamar diperbarui real-time di Firestore.');
+      onCatalogUpdated?.();
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal memperbarui kamar.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function handleInquiryStatus(inqId, nextStatus) {
+    setBusyId(inqId);
+    try {
+      await apiFetch(`/api/admin/inquiries/${encodeURIComponent(inqId)}`, {
+        method: 'PATCH',
+        requireAuth: true,
+        body: { status: nextStatus }
+      });
+      showToast('Status inquiry CRM berhasil diperbarui.');
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal memperbarui status inquiry.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  const filteredBookings = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = data?.bookings || [];
+    if (!q) return list;
+    return list.filter(
+      (b) =>
+        (b.bookingCode || '').toLowerCase().includes(q) ||
+        (b.guestName || '').toLowerCase().includes(q) ||
+        (b.guestEmail || '').toLowerCase().includes(q) ||
+        (b.roomName || '').toLowerCase().includes(q)
+    );
+  }, [data?.bookings, searchQuery]);
+
+  // Unauthenticated or Non-Admin Gate
+  if (!user || forbidden) {
+    return (
+      <main className="section">
+        <div className="container" style={{ maxWidth: 560 }}>
+          <div className="admin-gate-card">
+            <div className="admin-gate-icon">
+              <ShieldCheck size={28} />
+            </div>
+            <span className="section-kicker">Basko Padang Operations Console</span>
+            <h1 style={{ margin: '6px 0 10px', fontSize: 26, fontWeight: 800 }}>
+              Dashboard Backend &amp; Reservasi
+            </h1>
+            <p style={{ margin: '0 0 20px', fontSize: 14, color: 'var(--muted)', lineHeight: 1.65 }}>
+              {forbidden
+                ? `Akun ${user?.email} tidak terdaftar dalam daftar staf/manajemen Basko Padang. Hubungi administrator untuk menambahkan email Anda ke ADMIN_EMAILS.`
+                : 'Masuk dengan akun Google manajemen/staf resmi Basko Padang untuk mengelola reservasi kamar, pelunasan Xendit/Duitku, slot BPC Padel, member, dan kuota kamar.'}
+            </p>
+            {errorMsg && (
+              <div className="alert-box alert-error" role="alert" style={{ textAlign: 'left', marginBottom: 16 }}>
+                <div>{errorMsg}</div>
+                {popupFallback && (
+                  <a href={getStandaloneUrl()} target="_blank" rel="noopener noreferrer" className="btn btn-outline btn-sm" style={{ marginTop: 10 }}>
+                    <ExternalLink size={14} /> Buka di Tab Baru
+                  </a>
+                )}
+              </div>
+            )}
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+              {!user && (
+                <button type="button" className="btn btn-primary btn-lg" onClick={handleAdminSignIn}>
+                  Masuk Google (Admin / Staf)
+                </button>
+              )}
+              <button type="button" className="btn btn-outline" onClick={onBackHome}>
+                <ArrowLeft size={14} /> Kembali ke Beranda
+              </button>
+            </div>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  const stats = data?.stats || {};
+  const gw = data?.gateway || {};
+
+  return (
+    <main className="section-tight">
+      <div className="container">
+        <div className="admin-header">
+          <div>
+            <span className="section-kicker">Basko Padang · Operations Backend</span>
+            <h1 style={{ margin: '4px 0 6px', fontSize: 'clamp(24px, 3vw, 34px)', fontWeight: 800, letterSpacing: '-0.02em' }}>
+              Dashboard Reservasi &amp; Pembayaran
+            </h1>
+            <div style={{ fontSize: 13, color: 'var(--muted)', display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span>Admin: <strong>{data?.adminEmail || user.email}</strong></span>
+              <span className="gateway-pill">
+                Gateway: {gw.activeProvider === 'xendit' ? 'Xendit Live' : gw.activeProvider === 'duitku' ? 'Duitku Live' : 'Sandbox (Xendit/Duitku Ready)'}
+              </span>
+              <span className="gateway-pill">
+                PMS Sync: {gw.pmsWebhookConfigured ? 'Webhook Aktif' : 'Firestore Outbox Ready'}
+              </span>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-outline btn-sm" onClick={loadOverview} disabled={loading}>
+              <RefreshCw size={14} /> {loading ? 'Memuat...' : 'Segarkan'}
+            </button>
+            <button type="button" className="btn btn-gold btn-sm" onClick={handleExportCsv}>
+              <Download size={14} /> Export CSV (Excel/PMS)
+            </button>
+          </div>
+        </div>
+
+        {toast && (
+          <div className="alert-box" style={{ background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46', marginBottom: 16 }}>
+            <CheckCircle2 size={15} style={{ display: 'inline', marginRight: 6, verticalAlign: 'text-bottom' }} />
+            {toast}
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="alert-box alert-error" role="alert" style={{ marginBottom: 16 }}>
+            {errorMsg}
+          </div>
+        )}
+
+        {/* Executive KPI Cards */}
+        <div className="admin-kpi-grid tabular">
+          <div className="admin-kpi-card">
+            <span className="admin-kpi-label">Omzet Hotel Terkonfirmasi</span>
+            <strong className="admin-kpi-val">{formatIDR(stats.grossHotelVolume)}</strong>
+            <span className="admin-kpi-sub">
+              Lunas: {formatIDR(stats.paidRevenue)} · Menunggu: {formatIDR(stats.pendingRevenue)}
+            </span>
+          </div>
+          <div className="admin-kpi-card">
+            <span className="admin-kpi-label">Reservasi Kamar</span>
+            <strong className="admin-kpi-val">{stats.confirmedBookings ?? 0} Aktif</strong>
+            <span className="admin-kpi-sub">
+              Total {stats.totalBookings ?? 0} · Dibatalkan {stats.cancelledBookings ?? 0}
+            </span>
+          </div>
+          <div className="admin-kpi-card">
+            <span className="admin-kpi-label">BPC Padel Indoor Lt. 4</span>
+            <strong className="admin-kpi-val">{stats.padelBookingsCount ?? 0} Sesi</strong>
+            <span className="admin-kpi-sub">Omzet Padel: {formatIDR(stats.padelRevenue)}</span>
+          </div>
+          <div className="admin-kpi-card">
+            <span className="admin-kpi-label">Basko Privilege &amp; CRM</span>
+            <strong className="admin-kpi-val">{stats.membersCount ?? 0} Member</strong>
+            <span className="admin-kpi-sub">
+              {(stats.totalPointsIssued ?? 0).toLocaleString('id-ID')} poin · {stats.inquiriesCount ?? 0} inquiry
+            </span>
+          </div>
+        </div>
+
+        {/* Navigation Tabs */}
+        <div className="admin-tabs">
+          <button type="button" className={`pill ${tab === 'bookings' ? 'active' : ''}`} onClick={() => setTab('bookings')}>
+            <Building2 size={13} /> Reservasi Hotel ({data?.bookings?.length || 0})
+          </button>
+          <button type="button" className={`pill ${tab === 'rooms' ? 'active' : ''}`} onClick={() => setTab('rooms')}>
+            <Sliders size={13} /> Kuota &amp; Tarif Kamar ({data?.rooms?.length || 0})
+          </button>
+          <button type="button" className={`pill ${tab === 'padel' ? 'active' : ''}`} onClick={() => setTab('padel')}>
+            <Trophy size={13} /> Slot BPC Padel ({data?.padelBookings?.length || 0})
+          </button>
+          <button type="button" className={`pill ${tab === 'members' ? 'active' : ''}`} onClick={() => setTab('members')}>
+            <Award size={13} /> Member Privilege ({data?.members?.length || 0})
+          </button>
+          <button type="button" className={`pill ${tab === 'inquiries' ? 'active' : ''}`} onClick={() => setTab('inquiries')}>
+            <Megaphone size={13} /> Inquiry &amp; Integrasi ({data?.inquiries?.length || 0})
+          </button>
+        </div>
+
+        {/* TAB 1: HOTEL RESERVATIONS & PAYMENTS */}
+        {tab === 'bookings' && (
+          <div className="admin-panel">
+            <div className="admin-panel-toolbar">
+              <div className="search-box" style={{ maxWidth: 380 }}>
+                <Search size={15} color="var(--muted)" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Cari kode BSK, nama tamu, email, kamar..."
+                />
+              </div>
+              <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                Menampilkan {filteredBookings.length} reservasi
+              </span>
+            </div>
+
+            {filteredBookings.length === 0 ? (
+              <div className="admin-empty">Belum ada reservasi kamar masuk di Firestore.</div>
+            ) : (
+              <div className="admin-list">
+                {filteredBookings.map((b) => {
+                  const payBadge = formatPaymentBadge(b.payment, b.paymentMethod);
+                  return (
+                    <div key={b.id} className="admin-row-card">
+                      <div className="admin-row-top">
+                        <div>
+                          <strong style={{ fontSize: 15.5, color: 'var(--brand)', letterSpacing: '0.03em' }}>
+                            {b.bookingCode}
+                          </strong>
+                          <span style={{ marginLeft: 8, fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>
+                            {b.guestName}
+                          </span>
+                          <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>
+                            {b.propertyName} · {b.roomName} ({b.ratePlanLabel}) · {b.checkIn} → {b.checkOut} ({b.nights} mlm, {b.roomsCount} kmr)
+                          </div>
+                          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
+                            {b.guestEmail} · {b.guestPhone}
+                            {b.pmsSync && ` · PMS: ${b.pmsSync.status}`}
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5 }}>
+                          <strong className="tabular" style={{ fontSize: 16 }}>{formatIDR(b.totalPrice)}</strong>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                            <span className={`status-pill ${b.status === 'cancelled' ? 'status-cancelled' : 'status-confirmed'}`}>
+                              {b.status === 'cancelled' ? <Ban size={11} /> : <CheckCircle2 size={11} />}
+                              {b.status === 'cancelled' ? 'Dibatalkan' : 'Aktif'}
+                            </span>
+                            {b.status !== 'cancelled' && (
+                              <span
+                                className={`pay-status-chip tone-${payBadge.tone}`}
+                                style={payBadge.tone === 'hotel' ? { background: '#eef2ff', color: '#1e3a8a' } : undefined}
+                              >
+                                <CreditCard size={11} /> {payBadge.label}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {b.status === 'confirmed' && (
+                        <div className="admin-row-actions">
+                          {payBadge.status !== 'paid' && (
+                            <button
+                              type="button"
+                              className="btn btn-gold btn-sm"
+                              disabled={busyId === b.id}
+                              onClick={() => handleMarkPaid(b.id)}
+                            >
+                              <CheckCircle2 size={13} /> {busyId === b.id ? 'Menyimpan...' : 'Tandai Lunas'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            disabled={busyId === b.id}
+                            onClick={() => handleAdminCancel(b.id)}
+                          >
+                            Batalkan Reservasi
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 2: ROOM QUOTA & RATE MANAGER */}
+        {tab === 'rooms' && (
+          <div className="admin-panel">
+            <p style={{ margin: '0 0 16px', fontSize: 13.5, color: 'var(--muted)' }}>
+              Atur kuota kamar harian (misalnya untuk musim liburan/Lebaran) dan tarif dasar — perubahan langsung aktif di halaman booking publik &amp; Firestore.
+            </p>
+            <div className="admin-list">
+              {(data?.rooms || []).map((room) => {
+                const ed = roomEdits[room.id] || { availableUnits: room.availableUnits, basePrice: room.basePrice };
+                return (
+                  <div key={room.id} className="admin-row-card">
+                    <div className="admin-room-edit-grid">
+                      <div>
+                        <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--brand)', textTransform: 'uppercase' }}>
+                          {room.propertyName}
+                        </span>
+                        <h4 style={{ margin: '2px 0', fontSize: 16, fontWeight: 800 }}>{room.name}</h4>
+                        <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                          Member -12%: {formatIDR(Math.round(Number(ed.basePrice || 0) * 0.88))} · Sarapan: {formatIDR(Number(ed.basePrice || 0) + 135000)}
+                        </span>
+                      </div>
+
+                      <div className="form-field">
+                        <label>Kuota Kamar</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={200}
+                          value={ed.availableUnits}
+                          onChange={(e) =>
+                            setRoomEdits((prev) => ({
+                              ...prev,
+                              [room.id]: { ...ed, availableUnits: e.target.value }
+                            }))
+                          }
+                        />
+                      </div>
+
+                      <div className="form-field">
+                        <label>Tarif Dasar (Rp / Malam)</label>
+                        <input
+                          type="number"
+                          min={200000}
+                          step={10000}
+                          value={ed.basePrice}
+                          onChange={(e) =>
+                            setRoomEdits((prev) => ({
+                              ...prev,
+                              [room.id]: { ...ed, basePrice: e.target.value }
+                            }))
+                          }
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        style={{ alignSelf: 'end', height: 42 }}
+                        disabled={busyId === room.id}
+                        onClick={() => handleSaveRoom(room.id)}
+                      >
+                        {busyId === room.id ? 'Menyimpan...' : 'Simpan'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: BPC PADEL SLOT BOOKINGS */}
+        {tab === 'padel' && (
+          <div className="admin-panel">
+            {(data?.padelBookings || []).length === 0 ? (
+              <div className="admin-empty">Belum ada booking slot BPC Padel Lt. 4 yang masuk.</div>
+            ) : (
+              <div className="admin-list">
+                {(data?.padelBookings || []).map((p) => (
+                  <div key={p.id} className="admin-row-card">
+                    <div className="admin-row-top">
+                      <div>
+                        <strong style={{ color: 'var(--brand)' }}>{p.bookingCode}</strong> · <strong>{p.playerName}</strong>
+                        <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
+                          {p.courtName} · {p.date} ({p.timeLabel} WIB) · {p.playerPhone}
+                        </div>
+                      </div>
+                      <div style={{ textAlign: 'right' }}>
+                        <strong className="tabular">{formatIDR(p.totalPrice)}</strong>
+                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                          {p.paymentChannelLabel} · {p.status === 'cancelled' ? 'Dibatalkan' : 'Terkonfirmasi'}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 4: BASKO PRIVILEGE MEMBERS */}
+        {tab === 'members' && (
+          <div className="admin-panel">
+            {(data?.members || []).length === 0 ? (
+              <div className="admin-empty">Belum ada member Basko Privilege terdaftar.</div>
+            ) : (
+              <div className="admin-list">
+                {(data?.members || []).map((m) => (
+                  <div key={m.uid || m.id} className="admin-row-card">
+                    <div className="admin-row-top">
+                      <div>
+                        <strong style={{ fontSize: 15 }}>{m.name || 'Member Basko'}</strong>
+                        <span className="gateway-pill" style={{ marginLeft: 8 }}>{(m.tier || 'Classic').toUpperCase()}</span>
+                        <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>
+                          ID: {m.code} · {m.email} {m.whatsapp ? `· ${m.whatsapp}` : ''}
+                        </div>
+                      </div>
+                      <div style={{ textAlign: 'right' }} className="tabular">
+                        <strong style={{ color: 'var(--brand)', fontSize: 15 }}>
+                          {(Number(m.points) || 0).toLocaleString('id-ID')} poin
+                        </strong>
+                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                          {m.totalNights || 0} malam · {m.rsvpResort ? 'RSVP Resort Mei 2027 ✓' : 'Belum RSVP Resort'}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 5: INQUIRIES CRM & GATEWAY INTEGRATION */}
+        {tab === 'inquiries' && (
+          <div style={{ display: 'grid', gap: 18 }}>
+            <div className="admin-panel">
+              <h3 style={{ margin: '0 0 12px', fontSize: 17, fontWeight: 800 }}>Pengajuan Ballroom, MICE &amp; Leasing Mall</h3>
+              {(data?.inquiries || []).length === 0 ? (
+                <div className="admin-empty">Belum ada pengajuan inquiry masuk.</div>
+              ) : (
+                <div className="admin-list">
+                  {(data?.inquiries || []).map((inq) => (
+                    <div key={inq.id} className="admin-row-card">
+                      <div className="admin-row-top">
+                        <div>
+                          <strong>{inq.propertyName}</strong>
+                          <div style={{ fontSize: 13, color: 'var(--ink-2)', marginTop: 4 }}>{inq.notes}</div>
+                          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
+                            PIC: {inq.contactName} · {inq.contactPhone} · {inq.contactEmail}
+                            {inq.eventDate ? ` · Rencana: ${inq.eventDate}` : ''}
+                          </div>
+                        </div>
+                        <select
+                          aria-label="Status inquiry"
+                          value={inq.status || 'received'}
+                          disabled={busyId === inq.id}
+                          onChange={(e) => handleInquiryStatus(inq.id, e.target.value)}
+                          style={{ border: '1px solid var(--border-strong)', borderRadius: 10, padding: '8px 10px', fontSize: 12.5, fontWeight: 700, background: '#fff' }}
+                        >
+                          <option value="received">Baru Masuk</option>
+                          <option value="contacted">Sudah Dihubungi</option>
+                          <option value="proposal_sent">Proposal Terkirim</option>
+                          <option value="closed">Selesai / Deal</option>
+                        </select>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="admin-panel">
+              <h3 style={{ margin: '0 0 10px', fontSize: 17, fontWeight: 800 }}>Kesiapan Integrasi Payment Gateway &amp; PMS Hotel</h3>
+              <div className="admin-integration-grid">
+                <div className="admin-int-item">
+                  <strong>Xendit Invoice v2</strong>
+                  <span>Status: {gw.xenditConfigured ? 'Aktif (Production)' : 'Siap Diaktifkan (Sandbox)'}</span>
+                  <code>Webhook: /api/webhooks/xendit</code>
+                </div>
+                <div className="admin-int-item">
+                  <strong>Duitku Payment v2</strong>
+                  <span>Status: {gw.duitkuConfigured ? `Aktif (${gw.duitkuEnv})` : 'Siap Diaktifkan (Sandbox)'}</span>
+                  <code>Callback: /api/webhooks/duitku</code>
+                </div>
+                <div className="admin-int-item">
+                  <strong>PMS / ERP Hotel Sync</strong>
+                  <span>Status: {gw.pmsWebhookConfigured ? 'Push Webhook Aktif' : 'Firestore pms_outbox + CSV Export'}</span>
+                  <code>Export: /api/admin/bookings-export?format=csv</code>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}

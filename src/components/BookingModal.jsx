@@ -141,6 +141,11 @@ export default function BookingModal({
   const [guestPhone, setGuestPhone] = useState(memberProfile?.whatsapp || '');
   const [specialRequest, setSpecialRequest] = useState('');
   const [paymentChannel, setPaymentChannel] = useState('qris');
+  const [promoOpen, setPromoOpen] = useState(false);
+  const [promoInput, setPromoInput] = useState('');
+  const [appliedPromo, setAppliedPromo] = useState(null);
+  const [promoError, setPromoError] = useState('');
+  const [promoBusy, setPromoBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [simulatingPay, setSimulatingPay] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -161,7 +166,15 @@ export default function BookingModal({
       const found = BOOKING_ADDONS.find((a) => a.id === id);
       return acc + (found ? Math.round(found.price) : 0);
     }, 0);
-    const subtotal = Math.round(roomSubtotal + addonsTotal);
+    let promoDiscount = 0;
+    if (appliedPromo?.promo && nights >= (appliedPromo.promo.minNights || 1)) {
+      const raw =
+        appliedPromo.promo.type === 'percent'
+          ? Math.round((roomSubtotal * appliedPromo.promo.value) / 100)
+          : Math.trunc(appliedPromo.promo.value);
+      promoDiscount = Math.min(raw, appliedPromo.promo.maxDiscount || raw, Math.max(0, roomSubtotal - 50000));
+    }
+    const subtotal = Math.max(50000, Math.round(roomSubtotal + addonsTotal - promoDiscount));
     const discount =
       ratePlan === 'member_rate'
         ? Math.round(Math.round(Number(room.basePrice)) * nights * searchParams.roomsCount * 0.12)
@@ -169,8 +182,32 @@ export default function BookingModal({
     const taxAndService = Math.round(subtotal * 0.11);
     const totalPrice = subtotal + taxAndService;
     const estPoints = Math.floor(totalPrice / 10000);
-    return { roomSubtotal, addonsTotal, subtotal, discount, taxAndService, totalPrice, estPoints };
-  }, [nightlyRate, nights, searchParams.roomsCount, selectedAddons, ratePlan, room.basePrice]);
+    return { roomSubtotal, addonsTotal, promoDiscount, subtotal, discount, taxAndService, totalPrice, estPoints };
+  }, [nightlyRate, nights, searchParams.roomsCount, selectedAddons, ratePlan, room.basePrice, appliedPromo]);
+
+  async function handleApplyPromo(codeArg) {
+    const codeToTry = String(codeArg ?? promoInput).trim().toUpperCase();
+    setPromoError('');
+    if (!codeToTry) {
+      setAppliedPromo(null);
+      return;
+    }
+    setPromoInput(codeToTry);
+    setPromoBusy(true);
+    try {
+      const roomSubtotal = Math.round(nightlyRate * nights * searchParams.roomsCount);
+      const res = await apiFetch('/api/promo/validate', {
+        method: 'POST',
+        body: { code: codeToTry, roomSubtotal, nights }
+      });
+      setAppliedPromo(res);
+    } catch (err) {
+      setAppliedPromo(null);
+      setPromoError(err?.message || 'Kode promo tidak valid.');
+    } finally {
+      setPromoBusy(false);
+    }
+  }
 
   function toggleAddon(id) {
     setSelectedAddons((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
@@ -266,6 +303,7 @@ export default function BookingModal({
           adults: Math.trunc(searchParams.adults),
           children: Math.trunc(searchParams.children),
           addons: selectedAddons,
+          promoCode: appliedPromo?.promo?.code || '',
           guestName: guestName.trim(),
           guestEmail: guestEmail.trim(),
           guestPhone: guestPhone.trim(),
@@ -396,6 +434,76 @@ export default function BookingModal({
                 })}
               </div>
 
+              {/* Discreet Collapsible Promo / Corporate Code (Clean by default) */}
+              <div className="promo-collapse-wrap">
+                <button
+                  type="button"
+                  className="promo-collapse-trigger"
+                  onClick={() => setPromoOpen((v) => !v)}
+                >
+                  <Sparkles size={13} />
+                  {appliedPromo?.promo
+                    ? `Promo Aktif: ${appliedPromo.promo.code} (-${formatIDR(pricing.promoDiscount)})`
+                    : promoOpen
+                    ? 'Tutup Kode Promo / Instansi'
+                    : 'Punya kode promo atau tarif instansi?'}
+                </button>
+
+                {promoOpen && (
+                  <div className="promo-collapse-panel">
+                    <div className="promo-input-row">
+                      <input
+                        type="text"
+                        value={promoInput}
+                        onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                        placeholder="Masukkan kode (cth: PADANG10)"
+                        aria-label="Kode promo"
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={promoBusy}
+                        onClick={() => handleApplyPromo()}
+                      >
+                        {promoBusy ? 'Cek...' : 'Pakai'}
+                      </button>
+                    </div>
+                    <div className="promo-chip-row">
+                      {['PADANG10', 'BASKOWEEKEND', 'CORPSUMBAR', 'PADELSTAY'].map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          className="promo-mini-chip"
+                          onClick={() => handleApplyPromo(c)}
+                        >
+                          {c}
+                        </button>
+                      ))}
+                      {appliedPromo && (
+                        <button
+                          type="button"
+                          className="promo-mini-chip"
+                          style={{ color: '#b91c1c', borderColor: '#fecaca' }}
+                          onClick={() => {
+                            setAppliedPromo(null);
+                            setPromoInput('');
+                            setPromoError('');
+                          }}
+                        >
+                          Hapus
+                        </button>
+                      )}
+                    </div>
+                    {promoError && <div style={{ fontSize: 12, color: '#b91c1c', fontWeight: 600 }}>{promoError}</div>}
+                    {appliedPromo?.promo && (
+                      <div style={{ fontSize: 12, color: 'var(--emerald-ink)', fontWeight: 700 }}>
+                        ✓ {appliedPromo.promo.label} — hemat {formatIDR(pricing.promoDiscount)}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <div className="price-box tabular">
                 <div className="price-row">
                   <span>
@@ -407,6 +515,12 @@ export default function BookingModal({
                   <div className="price-row">
                     <span>Tambahan Opsional ({selectedAddons.length})</span>
                     <strong>{formatIDR(pricing.addonsTotal)}</strong>
+                  </div>
+                )}
+                {pricing.promoDiscount > 0 && (
+                  <div className="price-row" style={{ color: 'var(--emerald-ink)' }}>
+                    <span>Diskon Promo ({appliedPromo?.promo?.code})</span>
+                    <strong>-{formatIDR(pricing.promoDiscount)}</strong>
                   </div>
                 )}
                 {pricing.discount > 0 && (

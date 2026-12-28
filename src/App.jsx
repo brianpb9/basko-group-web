@@ -60,6 +60,8 @@ import BookingModal from './components/BookingModal.jsx';
 import MyBookingsModal from './components/MyBookingsModal.jsx';
 import InquiryModal from './components/InquiryModal.jsx';
 import MembershipModal from './components/MembershipModal.jsx';
+import PadelBookingModal from './components/PadelBookingModal.jsx';
+import AdminDashboard from './components/AdminDashboard.jsx';
 
 function formatIDR(num) {
   return new Intl.NumberFormat('id-ID', {
@@ -214,6 +216,7 @@ export default function App() {
   // Modals
   const [bookingRoom, setBookingRoom] = useState(null);
   const [showMyBookings, setShowMyBookings] = useState(false);
+  const [showPadelBooking, setShowPadelBooking] = useState(false);
   const [inquiryModalState, setInquiryModalState] = useState(null);
 
   const roomListRef = useRef(null);
@@ -621,6 +624,8 @@ export default function App() {
                   ? 'Basko City Mall & Basko Grand Mall Padang'
                   : activeView === 'padel'
                   ? 'BPC Padang — Padel Indoor Full AC'
+                  : activeView === 'admin'
+                  ? 'Dashboard Operasional & Backend Basko Padang'
                   : 'Pariwisata Sumatera Barat'}
               </strong>
             </span>
@@ -1867,9 +1872,14 @@ export default function App() {
                   Lapangan padel indoor Full AC pertama di atas hotel &amp; mall di Padang (Lt. 4 Grand Basko) — rating 5.0 di AYO.
                 </p>
               </div>
-              <a href={BPC_PADEL.bookingUrl} target="_blank" rel="noopener noreferrer" className="btn btn-gold btn-lg">
-                Booking Lapangan di AYO <ExternalLink size={16} />
-              </a>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn-gold btn-lg" onClick={() => setShowPadelBooking(true)}>
+                  Booking Slot Online <ArrowRight size={16} />
+                </button>
+                <a href={BPC_PADEL.bookingUrl} target="_blank" rel="noopener noreferrer" className="btn btn-outline">
+                  AYO <ExternalLink size={14} />
+                </a>
+              </div>
             </div>
 
             <div className="padel-showcase">
@@ -1941,9 +1951,9 @@ export default function App() {
                 </div>
 
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 'auto' }}>
-                  <a href={BPC_PADEL.bookingUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary" style={{ flex: 1 }}>
-                    Booking Instan di AYO <ExternalLink size={15} />
-                  </a>
+                  <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={() => setShowPadelBooking(true)}>
+                    Pilih Jam &amp; Booking Court <ArrowRight size={15} />
+                  </button>
                   <button type="button" className="btn btn-outline" onClick={() => switchView('hospitality', { propertyId: 'grand-basko-hotel' })}>
                     Paket Stay &amp; Padel
                   </button>
@@ -2065,6 +2075,24 @@ export default function App() {
         </main>
       )}
 
+      {/* ===================================================================== */}
+      {/* VIEW 6: DASHBOARD OPERASIONAL & BACKEND (`/admin`)                    */}
+      {/* ===================================================================== */}
+      {activeView === 'admin' && (
+        <AdminDashboard
+          user={user}
+          onBackHome={() => switchView('group')}
+          onCatalogUpdated={() => {
+            fetch('/api/catalog')
+              .then((r) => (r.ok ? r.json() : null))
+              .then((d) => {
+                if (Array.isArray(d?.rooms) && d.rooms.length) setRooms(d.rooms);
+              })
+              .catch(() => {});
+          }}
+        />
+      )}
+
       {/* FOOTER */}
       <footer className="footer">
         <div className="container">
@@ -2114,7 +2142,19 @@ export default function App() {
 
           <div className="footer-bottom">
             <span>© 2026 Basko Padang · PT Basko Minang Plaza (Basko Group). Seluruh hak cipta dilindungi.</span>
-            <span>Padang, Sumatera Barat, Indonesia</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+              <span>Padang, Sumatera Barat, Indonesia</span>
+              <a
+                href="/admin"
+                onClick={(e) => {
+                  e.preventDefault();
+                  switchView('admin', { route: '/admin' });
+                }}
+                style={{ color: 'rgba(255,255,255,0.52)', fontSize: 12 }}
+              >
+                Portal Staf / Admin
+              </a>
+            </span>
           </div>
         </div>
       </footer>
@@ -2133,6 +2173,17 @@ export default function App() {
             if (updatedMember) handleSaveMemberProfile(updatedMember);
             refreshAvailability();
           }}
+        />
+      )}
+
+      {showPadelBooking && (
+        <PadelBookingModal
+          user={user}
+          memberProfile={memberProfile}
+          onBooked={(_booking, updatedMember) => {
+            if (updatedMember) handleSaveMemberProfile(updatedMember);
+          }}
+          onClose={() => setShowPadelBooking(false)}
         />
       )}
 

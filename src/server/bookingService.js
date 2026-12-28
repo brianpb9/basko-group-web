@@ -70,7 +70,68 @@ export function makeMemberCode(uid, seedFallback = '') {
   return `BSK-CL-${tail}`;
 }
 
-export function computeAuthoritativeQuote({ room, ratePlan, checkIn, checkOut, roomsCount = 1, addonIds = [] }) {
+export const PROMO_CODES = [
+  {
+    code: 'PADANG10',
+    label: 'Staycation Padang -10%',
+    type: 'percent',
+    value: 10,
+    maxDiscount: 250000,
+    minNights: 1,
+    desc: 'Diskon 10% (maks. Rp 250 rb) semua kamar'
+  },
+  {
+    code: 'BASKOWEEKEND',
+    label: 'Promo Akhir Pekan -Rp 150 rb',
+    type: 'fixed',
+    value: 150000,
+    maxDiscount: 150000,
+    minNights: 2,
+    desc: 'Potongan Rp 150 rb untuk menginap min. 2 malam'
+  },
+  {
+    code: 'CORPSUMBAR',
+    label: 'Tarif Instansi / BUMN Sumbar -15%',
+    type: 'percent',
+    value: 15,
+    maxDiscount: 400000,
+    minNights: 1,
+    desc: 'Diskon 15% (maks. Rp 400 rb) untuk perjalanan dinas'
+  },
+  {
+    code: 'PADELSTAY',
+    label: 'Sinergi Hotel × BPC Padel -8%',
+    type: 'percent',
+    value: 8,
+    maxDiscount: 200000,
+    minNights: 1,
+    desc: 'Hemat 8% kamar + prioritas slot BPC Padel Lt. 4'
+  }
+];
+
+export function evaluatePromoCode(rawCode, { roomSubtotal = 0, nights = 1 } = {}) {
+  const clean = String(rawCode || '').trim().toUpperCase();
+  if (!clean) return { applied: false, promo: null, promoDiscount: 0 };
+  const found = PROMO_CODES.find((p) => p.code === clean);
+  if (!found) {
+    return { applied: false, error: `Kode promo "${clean}" tidak ditemukan atau sudah berakhir.` };
+  }
+  if (nights < found.minNights) {
+    return { applied: false, error: `Kode ${found.code} membutuhkan minimal menginap ${found.minNights} malam.` };
+  }
+  let promoDiscount =
+    found.type === 'percent'
+      ? Math.round((roomSubtotal * found.value) / 100)
+      : Math.trunc(found.value);
+  promoDiscount = Math.min(promoDiscount, found.maxDiscount, Math.max(0, roomSubtotal - 50000));
+  return {
+    applied: true,
+    promo: found,
+    promoDiscount: Math.max(0, promoDiscount)
+  };
+}
+
+export function computeAuthoritativeQuote({ room, ratePlan, checkIn, checkOut, roomsCount = 1, addonIds = [], promoCode = '' }) {
   if (!room) {
     return { error: 'Tipe kamar tidak ditemukan.' };
   }
@@ -102,8 +163,16 @@ export function computeAuthoritativeQuote({ room, ratePlan, checkIn, checkOut, r
   const basePrice = Math.trunc(Number(room.basePrice));
   const roomSubtotal = nightlyRate * nights * roomsNum;
   const addonsTotal = uniqueAddons.reduce((sum, a) => sum + Math.trunc(a.price), 0);
-  const subtotal = roomSubtotal + addonsTotal;
-  const discount = ratePlan === 'member_rate' ? Math.round(basePrice * nights * roomsNum * 0.12) : 0;
+
+  const promoResult = evaluatePromoCode(promoCode, { roomSubtotal, nights });
+  if (promoResult.error) {
+    return { error: promoResult.error };
+  }
+  const promoDiscount = promoResult.promoDiscount || 0;
+
+  const subtotal = Math.max(50000, roomSubtotal + addonsTotal - promoDiscount);
+  const memberSavings = ratePlan === 'member_rate' ? Math.round(basePrice * nights * roomsNum * 0.12) : 0;
+  const discount = memberSavings + promoDiscount;
   const taxAndService = Math.round(subtotal * 0.11);
   const totalPrice = subtotal + taxAndService;
   // Basko Privilege Board PDF rule: Rp 10.000 = 1 poin (worth Rp 200)
@@ -118,6 +187,9 @@ export function computeAuthoritativeQuote({ room, ratePlan, checkIn, checkOut, r
     roomSubtotal,
     addons: uniqueAddons.map((a) => a.label),
     addonsTotal,
+    promoCode: promoResult.promo?.code || '',
+    promoLabel: promoResult.promo?.label || '',
+    promoDiscount,
     subtotal,
     discount,
     taxAndService,
@@ -180,6 +252,29 @@ export function validateInquiryPayload(body) {
     estimatedGuests,
     notes
   };
+}
+
+// BPC Padel Padang (Lt. 4 Indoor Full AC) Slot Engine
+export const PADEL_COURTS = [
+  { id: 'court-1', name: 'Court 1 · Panoramic Indoor Full AC', surface: 'Karpet Sintetis Pro WPT' },
+  { id: 'court-2', name: 'Court 2 · Panoramic Indoor Full AC', surface: 'Karpet Sintetis Pro WPT' }
+];
+
+export const PADEL_HOURS = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];
+
+export function getPadelHourPrice(hour) {
+  const h = Number(hour);
+  if (h >= 6 && h < 12) return { tier: 'Morning', price: 280000 };
+  if (h >= 12 && h < 16) return { tier: 'Midday', price: 290000 };
+  return { tier: 'Prime Night', price: 350000 };
+}
+
+export function generatePadelCode() {
+  const d = new Date();
+  const yy = String(d.getUTCFullYear()).slice(-2);
+  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const rand = crypto.randomInt(1000, 9999);
+  return `BPC-${yy}${mm}-${rand}`;
 }
 
 export function findRoomById(roomId, roomsList = SEED_ROOMS) {

@@ -8,14 +8,21 @@ import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
 import { SEED_ROOMS, SEED_TENANTS } from './src/data/seedData.js';
 import { SEO_ROUTES, SITE_ORIGIN, normalizePathname, buildJsonLd } from './src/data/seoRoutes.js';
 import {
+  parseIsoDateUTC,
   calcExactNights,
   datesOverlap,
   generateBookingCode,
   computeMemberTier,
   makeMemberCode,
+  PROMO_CODES,
+  evaluatePromoCode,
   computeAuthoritativeQuote,
   validateGuestPayload,
   validateInquiryPayload,
+  PADEL_COURTS,
+  PADEL_HOURS,
+  getPadelHourPrice,
+  generatePadelCode,
   findRoomById
 } from './src/server/bookingService.js';
 import {
@@ -90,6 +97,47 @@ async function requireAuth(req, res, next) {
     return next();
   } catch {
     return res.status(401).json({ error: 'Invalid or expired token' });
+  }
+}
+
+const DEFAULT_ADMIN_EMAILS = ['brianpb9@gmail.com'];
+
+function getAllowedAdminEmails() {
+  const raw = String(process.env.ADMIN_EMAILS || '').trim();
+  const list = raw
+    ? raw.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
+    : DEFAULT_ADMIN_EMAILS;
+  return new Set(list);
+}
+
+async function requireAdmin(req, res, next) {
+  // Support automated PMS/ERP API Key if configured
+  const configuredKey = process.env.ADMIN_API_KEY;
+  const providedKey = String(req.headers['x-admin-api-key'] || '');
+  if (configuredKey && providedKey && providedKey === configuredKey) {
+    req.isAdminApiKey = true;
+    return next();
+  }
+
+  // Otherwise verify Firebase Google Sign-In ID Token against Admin Email Allowlist
+  if (!adminAuth) {
+    return res.status(503).json({ error: 'Authentication service unavailable' });
+  }
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Login akun Admin Basko diperlukan.' });
+  }
+  try {
+    const idToken = authHeader.slice(7).trim();
+    const decoded = await adminAuth.verifyIdToken(idToken);
+    const email = String(decoded.email || '').trim().toLowerCase();
+    if (!email || !getAllowedAdminEmails().has(email)) {
+      return res.status(403).json({ error: 'Akses khusus staf & manajemen Basko Padang.' });
+    }
+    req.user = decoded;
+    return next();
+  } catch {
+    return res.status(401).json({ error: 'Sesi admin tidak valid atau kedaluwarsa.' });
   }
 }
 
@@ -209,9 +257,26 @@ app.get('/api/availability', async (req, res) => {
   });
 });
 
+// Public Promo & Corporate Rate catalog
+app.get('/api/promos', (_req, res) => {
+  res.json({ promos: PROMO_CODES });
+});
+
+app.post('/api/promo/validate', (req, res) => {
+  const { code = '', roomSubtotal = 0, nights = 1 } = req.body || {};
+  const result = evaluatePromoCode(code, {
+    roomSubtotal: Math.max(0, Math.trunc(Number(roomSubtotal) || 0)),
+    nights: Math.max(1, Math.trunc(Number(nights) || 1))
+  });
+  if (result.error) {
+    return res.status(400).json({ error: result.error });
+  }
+  return res.json(result);
+});
+
 // Server-authoritative booking price quote
 app.post('/api/bookings/quote', async (req, res) => {
-  const { roomId, ratePlan = 'breakfast', checkIn, checkOut, roomsCount = 1, addons = [] } = req.body || {};
+  const { roomId, ratePlan = 'breakfast', checkIn, checkOut, roomsCount = 1, addons = [], promoCode = '' } = req.body || {};
   let room = findRoomById(roomId);
   if (adminDb && roomId) {
     try {
@@ -221,7 +286,7 @@ app.post('/api/bookings/quote', async (req, res) => {
       // use seed fallback
     }
   }
-  const quote = computeAuthoritativeQuote({ room, ratePlan, checkIn, checkOut, roomsCount, addonIds: addons });
+  const quote = computeAuthoritativeQuote({ room, ratePlan, checkIn, checkOut, roomsCount, addonIds: addons, promoCode });
   if (quote.error) {
     return res.status(400).json({ error: quote.error });
   }
@@ -238,6 +303,9 @@ app.post('/api/bookings/quote', async (req, res) => {
     roomSubtotal: quote.roomSubtotal,
     addons: quote.addons,
     addonsTotal: quote.addonsTotal,
+    promoCode: quote.promoCode,
+    promoLabel: quote.promoLabel,
+    promoDiscount: quote.promoDiscount,
     subtotal: quote.subtotal,
     discount: quote.discount,
     taxAndService: quote.taxAndService,
@@ -332,6 +400,7 @@ app.post('/api/bookings', requireAuth, async (req, res) => {
     checkOut,
     roomsCount = 1,
     addons = [],
+    promoCode = '',
     guestName,
     guestEmail,
     guestPhone,
@@ -368,7 +437,7 @@ app.post('/api/bookings', requireAuth, async (req, res) => {
     const result = await adminDb.runTransaction(async (tx) => {
       const roomSnap = await tx.get(roomRef);
       const room = roomSnap.exists ? { id: roomSnap.id, ...roomSnap.data() } : findRoomById(roomId);
-      const quote = computeAuthoritativeQuote({ room, ratePlan, checkIn, checkOut, roomsCount, addonIds: addons });
+      const quote = computeAuthoritativeQuote({ room, ratePlan, checkIn, checkOut, roomsCount, addonIds: addons, promoCode });
       if (quote.error) {
         const e = new Error(quote.error);
         e.httpStatus = 400;
@@ -710,16 +779,371 @@ app.post('/api/webhooks/duitku', async (req, res) => {
   }
 });
 
+// =========================================================================
+// BPC PADEL PADANG (LT. 4 INDOOR FULL AC) REAL-TIME COURT SLOT BOOKING
+// =========================================================================
+app.get('/api/padel/slots', async (req, res) => {
+  const date = String(req.query.date || new Date().toISOString().slice(0, 10)).trim();
+  if (!parseIsoDateUTC(date)) {
+    return res.status(400).json({ error: 'Format tanggal wajib YYYY-MM-DD.' });
+  }
+  const taken = new Set();
+  if (adminDb) {
+    try {
+      const snap = await adminDb
+        .collection('padel_bookings')
+        .where('date', '==', date)
+        .where('status', '==', 'confirmed')
+        .get();
+      for (const doc of snap.docs) {
+        const d = doc.data();
+        taken.add(`${d.courtId}:${d.hour}`);
+      }
+    } catch (err) {
+      console.warn('Padel slots fallback:', err?.message || err);
+    }
+  }
+  const courts = PADEL_COURTS.map((court) => ({
+    ...court,
+    slots: PADEL_HOURS.map((hour) => {
+      const { tier, price } = getPadelHourPrice(hour);
+      const startLabel = `${String(hour).padStart(2, '0')}:00`;
+      const endLabel = `${String(hour + 1).padStart(2, '0')}:00`;
+      return {
+        hour,
+        timeLabel: `${startLabel}–${endLabel}`,
+        tier,
+        price,
+        memberPrice: Math.round(price * 0.9),
+        available: !taken.has(`${court.id}:${hour}`)
+      };
+    })
+  }));
+  return res.json({ date, courts, source: adminDb ? 'firestore' : 'fallback' });
+});
+
+app.post('/api/padel/bookings', requireAuth, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const { date, courtId, hour, playerName, playerPhone, paymentChannel = 'qris', notes = '' } = req.body || {};
+  const court = PADEL_COURTS.find((c) => c.id === courtId);
+  const hourNum = Math.trunc(Number(hour));
+  if (!parseIsoDateUTC(date)) return res.status(400).json({ error: 'Tanggal main tidak valid (YYYY-MM-DD).' });
+  if (!court) return res.status(400).json({ error: 'Lapangan BPC Padel tidak valid.' });
+  if (!PADEL_HOURS.includes(hourNum)) return res.status(400).json({ error: 'Jam main harus antara 06:00 hingga 22:00 WIB.' });
+  const cleanName = String(playerName || req.user.name || '').trim().slice(0, 120);
+  const cleanPhone = String(playerPhone || '').trim().slice(0, 32);
+  if (cleanName.length < 2) return res.status(400).json({ error: 'Nama pemain wajib diisi.' });
+  if (cleanPhone.length < 6) return res.status(400).json({ error: 'Nomor WhatsApp aktif wajib diisi.' });
+
+  try {
+    const slotKey = `${date}_${court.id}_${String(hourNum).padStart(2, '0')}`;
+    const slotRef = adminDb.collection('padel_bookings').doc(slotKey);
+    const memberRef = adminDb.collection('members').doc(req.user.uid);
+    const channel = resolvePaymentChannel(paymentChannel, 'pay_at_hotel');
+
+    const result = await adminDb.runTransaction(async (tx) => {
+      const [slotSnap, memberSnap] = await Promise.all([tx.get(slotRef), tx.get(memberRef)]);
+      if (slotSnap.exists && slotSnap.data()?.status === 'confirmed') {
+        const e = new Error(`Slot ${court.name} pukul ${String(hourNum).padStart(2, '0')}:00 sudah terpesan. Pilih jam atau court lain.`);
+        e.httpStatus = 409;
+        throw e;
+      }
+      const existingMember = memberSnap.exists ? memberSnap.data() : null;
+      const isMember = Boolean(existingMember?.active);
+      const { tier, price } = getPadelHourPrice(hourNum);
+      const memberDiscount = isMember ? Math.round(price * 0.1) : 0;
+      const totalPrice = price - memberDiscount;
+      const pointsEarned = Math.floor(totalPrice / 10000);
+      const nowIso = new Date().toISOString();
+      const bookingCode = generatePadelCode();
+      const timeLabel = `${String(hourNum).padStart(2, '0')}:00–${String(hourNum + 1).padStart(2, '0')}:00`;
+
+      const docData = {
+        bookingCode,
+        ownerId: req.user.uid,
+        date,
+        courtId: court.id,
+        courtName: court.name,
+        hour: hourNum,
+        timeLabel,
+        sessionTier: tier,
+        basePrice: price,
+        memberDiscount,
+        totalPrice,
+        playerName: cleanName,
+        playerEmail: req.user.email || '',
+        playerPhone: cleanPhone,
+        paymentChannel: channel.id,
+        paymentChannelLabel: channel.label,
+        paymentStatus: channel.id === 'pay_at_hotel' ? 'pay_at_venue' : 'pending',
+        notes: String(notes || '').trim().slice(0, 300),
+        status: 'confirmed',
+        createdAt: nowIso
+      };
+
+      const prevPoints = existingMember ? Number(existingMember.points) || 250 : 250;
+      const memberCode = existingMember?.code || makeMemberCode(req.user.uid, cleanPhone);
+      const updatedMember = {
+        uid: req.user.uid,
+        active: true,
+        name: existingMember?.name || cleanName,
+        email: existingMember?.email || req.user.email || '',
+        whatsapp: existingMember?.whatsapp || cleanPhone,
+        code: memberCode,
+        referralCode: existingMember?.referralCode || `BASKO-${memberCode.slice(-4)}`,
+        tier: computeMemberTier(Number(existingMember?.totalNights) || 0, (Number(existingMember?.totalSpend) || 0) + totalPrice),
+        points: prevPoints + pointsEarned,
+        totalNights: Number(existingMember?.totalNights) || 0,
+        totalSpend: (Number(existingMember?.totalSpend) || 0) + totalPrice,
+        bookingsCount: Number(existingMember?.bookingsCount) || 0,
+        rsvpResort: Boolean(existingMember?.rsvpResort),
+        joinedAt: existingMember?.joinedAt || nowIso,
+        updatedAt: nowIso
+      };
+
+      tx.set(slotRef, docData);
+      tx.set(memberRef, updatedMember, { merge: true });
+      return { booking: { id: slotKey, ...docData }, pointsEarned, member: updatedMember };
+    });
+
+    return res.status(201).json(result);
+  } catch (err) {
+    return res.status(err?.httpStatus || 500).json({ error: err?.message || 'Gagal memesan slot BPC Padel.' });
+  }
+});
+
+app.post('/api/padel/bookings/:id/cancel', requireAuth, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const id = String(req.params.id || '').trim();
+  try {
+    const ref = adminDb.collection('padel_bookings').doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'Booking BPC Padel tidak ditemukan.' });
+    const data = snap.data();
+    if (data.ownerId !== req.user.uid) return res.status(403).json({ error: 'Akses ditolak.' });
+    if (data.status === 'cancelled') return res.status(409).json({ error: 'Booking ini sudah dibatalkan.' });
+    await ref.set({ status: 'cancelled', updatedAt: new Date().toISOString() }, { merge: true });
+    return res.json({ booking: { id, ...data, status: 'cancelled' } });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal membatalkan booking BPC Padel.' });
+  }
+});
+
+// =========================================================================
+// BASKO PADANG OPERATIONS & FRONT-OFFICE ADMIN DASHBOARD API (`/api/admin/*`)
+// =========================================================================
+app.get('/api/admin/overview', requireAdmin, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  try {
+    await syncCatalogToFirestore();
+    const [bookingsSnap, paymentsSnap, pmsSnap, padelSnap, membersSnap, inquiriesSnap, roomsSnap] = await Promise.all([
+      adminDb.collection('bookings').get(),
+      adminDb.collection('payments').get(),
+      adminDb.collection('pms_outbox').get(),
+      adminDb.collection('padel_bookings').get(),
+      adminDb.collection('members').get(),
+      adminDb.collection('inquiries').get(),
+      adminDb.collection('rooms').orderBy('sortOrder', 'asc').get()
+    ]);
+
+    const payMap = new Map(paymentsSnap.docs.map((d) => [d.id, d.data()]));
+    const pmsMap = new Map(pmsSnap.docs.map((d) => [d.id, d.data()]));
+
+    const bookings = bookingsSnap.docs
+      .map((doc) => {
+        const b = { id: doc.id, ...doc.data() };
+        const p = payMap.get(doc.id) || null;
+        const pms = pmsMap.get(doc.id) || null;
+        return {
+          ...b,
+          payment: p,
+          pmsSync: pms ? { lastEvent: pms.lastEvent, status: pms.delivery?.status || 'queued_for_pms', updatedAt: pms.updatedAt } : null
+        };
+      })
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+    const padelBookings = padelSnap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+    const members = membersSnap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+
+    const inquiries = inquiriesSnap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+    const rooms = roomsSnap.empty ? SEED_ROOMS : roomsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+    let confirmedCount = 0;
+    let cancelledCount = 0;
+    let paidRevenue = 0;
+    let pendingRevenue = 0;
+    let payAtHotelRevenue = 0;
+
+    for (const b of bookings) {
+      if (b.status === 'cancelled') {
+        cancelledCount += 1;
+        continue;
+      }
+      confirmedCount += 1;
+      const st = b.payment?.status || (b.paymentMethod === 'pay_at_hotel' ? 'pay_at_hotel' : 'pending');
+      if (st === 'paid') paidRevenue += Number(b.totalPrice) || 0;
+      else if (st === 'pay_at_hotel') payAtHotelRevenue += Number(b.totalPrice) || 0;
+      else pendingRevenue += Number(b.totalPrice) || 0;
+    }
+
+    const activePadel = padelBookings.filter((p) => p.status === 'confirmed');
+    const padelRevenue = activePadel.reduce((sum, p) => sum + (Number(p.totalPrice) || 0), 0);
+
+    return res.json({
+      adminEmail: req.user?.email || 'API-KEY',
+      gateway: getGatewayConfig(),
+      stats: {
+        totalBookings: bookings.length,
+        confirmedBookings: confirmedCount,
+        cancelledBookings: cancelledCount,
+        paidRevenue,
+        pendingRevenue,
+        payAtHotelRevenue,
+        grossHotelVolume: paidRevenue + pendingRevenue + payAtHotelRevenue,
+        padelBookingsCount: activePadel.length,
+        padelRevenue,
+        membersCount: members.length,
+        totalPointsIssued: members.reduce((sum, m) => sum + (Number(m.points) || 0), 0),
+        inquiriesCount: inquiries.length
+      },
+      bookings,
+      padelBookings,
+      members,
+      inquiries,
+      rooms,
+      promos: PROMO_CODES
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal memuat dashboard operasional.' });
+  }
+});
+
+// Admin Front Office: Mark Booking as Settled / Paid (with PMS sync)
+app.post('/api/admin/bookings/:id/mark-paid', requireAdmin, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const bookingId = String(req.params.id || '').trim();
+  try {
+    const bookingRef = adminDb.collection('bookings').doc(bookingId);
+    const payRef = adminDb.collection('payments').doc(bookingId);
+    const [bSnap, pSnap] = await Promise.all([bookingRef.get(), payRef.get()]);
+    if (!bSnap.exists) return res.status(404).json({ error: 'Reservasi tidak ditemukan.' });
+    const booking = { id: bSnap.id, ...bSnap.data() };
+    const nowIso = new Date().toISOString();
+    const existingPay = pSnap.exists ? pSnap.data() : null;
+    const updatedPayment = {
+      paymentId: bookingId,
+      bookingId,
+      bookingCode: booking.bookingCode,
+      ownerId: booking.ownerId,
+      provider: existingPay?.provider || 'front_office_manual',
+      sandboxMode: Boolean(existingPay?.sandboxMode),
+      channelId: existingPay?.channelId || booking.paymentMethod || 'pay_at_hotel',
+      channelLabel: existingPay?.channelLabel || 'Lunas Front Office',
+      amount: booking.totalPrice,
+      currency: 'IDR',
+      reference: existingPay?.reference || `FO-PAID-${booking.bookingCode}`,
+      ...existingPay,
+      status: 'paid',
+      paidAt: existingPay?.paidAt || nowIso,
+      verifiedBy: req.user?.email || 'admin-api',
+      updatedAt: nowIso
+    };
+    await payRef.set(updatedPayment, { merge: true });
+    const pmsSync = await syncBookingToPms(booking, updatedPayment, 'payment.settled');
+    return res.json({ payment: updatedPayment, pmsSync });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal menandai lunas.' });
+  }
+});
+
+// Admin Front Office: Cancel Booking & release inventory
+app.post('/api/admin/bookings/:id/cancel', requireAdmin, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const bookingId = String(req.params.id || '').trim();
+  try {
+    const bookingRef = adminDb.collection('bookings').doc(bookingId);
+    const payRef = adminDb.collection('payments').doc(bookingId);
+    const [bSnap, pSnap] = await Promise.all([bookingRef.get(), payRef.get()]);
+    if (!bSnap.exists) return res.status(404).json({ error: 'Reservasi tidak ditemukan.' });
+    const booking = { id: bSnap.id, ...bSnap.data(), status: 'cancelled' };
+    await bookingRef.update({ status: 'cancelled' });
+    let updatedPay = pSnap.exists ? pSnap.data() : null;
+    if (updatedPay && updatedPay.status !== 'paid') {
+      updatedPay = { ...updatedPay, status: 'cancelled', updatedAt: new Date().toISOString() };
+      await payRef.set(updatedPay, { merge: true });
+    }
+    await syncBookingToPms(booking, updatedPay, 'reservation.cancelled');
+    return res.json({ booking, payment: updatedPay });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal membatalkan reservasi.' });
+  }
+});
+
+// Admin Room Inventory Quota & Base Price Manager
+app.patch('/api/admin/rooms/:roomId', requireAdmin, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const roomId = String(req.params.roomId || '').trim();
+  const { availableUnits, basePrice } = req.body || {};
+  const updates = {};
+  if (availableUnits !== undefined) {
+    const u = Math.trunc(Number(availableUnits));
+    if (!Number.isInteger(u) || u < 0 || u > 200) {
+      return res.status(400).json({ error: 'Kuota kamar harus antara 0 hingga 200.' });
+    }
+    updates.availableUnits = u;
+  }
+  if (basePrice !== undefined) {
+    const bp = Math.trunc(Number(basePrice));
+    if (!Number.isInteger(bp) || bp < 200000 || bp > 50000000) {
+      return res.status(400).json({ error: 'Tarif dasar kamar tidak valid.' });
+    }
+    updates.basePrice = bp;
+    updates.memberPrice = Math.round(bp * 0.88);
+    updates.breakfastPrice = bp + 135000;
+    updates.stayShopPrice = bp + 250000;
+  }
+  if (Object.keys(updates).length === 0) {
+    return res.status(400).json({ error: 'Tidak ada perubahan yang dikirim.' });
+  }
+  try {
+    const ref = adminDb.collection('rooms').doc(roomId);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'Tipe kamar tidak ditemukan.' });
+    await ref.set(updates, { merge: true });
+    return res.json({ room: { id: snap.id, ...snap.data(), ...updates } });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal memperbarui kuota kamar.' });
+  }
+});
+
+// Admin Inquiry CRM Status Manager
+app.patch('/api/admin/inquiries/:id', requireAdmin, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const id = String(req.params.id || '').trim();
+  const status = String(req.body?.status || '').trim();
+  const allowed = new Set(['received', 'contacted', 'proposal_sent', 'closed']);
+  if (!allowed.has(status)) return res.status(400).json({ error: 'Status inquiry tidak valid.' });
+  try {
+    const ref = adminDb.collection('inquiries').doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'Inquiry tidak ditemukan.' });
+    await ref.set({ status, updatedAt: new Date().toISOString() }, { merge: true });
+    return res.json({ inquiry: { id: snap.id, ...snap.data(), status } });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal mengubah status inquiry.' });
+  }
+});
+
 // Hotel PMS / Accounting Export Endpoint (`GET /api/admin/bookings-export?format=json|csv`)
-app.get('/api/admin/bookings-export', async (req, res) => {
-  const configuredKey = process.env.ADMIN_API_KEY;
-  if (!configuredKey) {
-    return res.status(503).json({ error: 'ADMIN_API_KEY belum dikonfigurasi pada environment Cloud Run.' });
-  }
-  const providedKey = String(req.headers['x-admin-api-key'] || '');
-  if (!providedKey || providedKey !== configuredKey) {
-    return res.status(401).json({ error: 'Unauthorized admin API key' });
-  }
+app.get('/api/admin/bookings-export', requireAdmin, async (req, res) => {
   if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
 
   try {
@@ -769,15 +1193,16 @@ app.get('/api/admin/bookings-export', async (req, res) => {
   }
 });
 
-// Authenticated user dashboard: bookings (joined with live payments) + inquiries + membership
+// Authenticated user dashboard: bookings (joined with live payments) + padelBookings + inquiries + membership
 app.get('/api/my-bookings', requireAuth, async (req, res) => {
   if (!adminDb) {
     return res.status(503).json({ error: 'Database unavailable' });
   }
   try {
-    const [bookingsSnap, paymentsSnap, inquiriesSnap, memberSnap] = await Promise.all([
+    const [bookingsSnap, paymentsSnap, padelSnap, inquiriesSnap, memberSnap] = await Promise.all([
       adminDb.collection('bookings').where('ownerId', '==', req.user.uid).get(),
       adminDb.collection('payments').where('ownerId', '==', req.user.uid).get(),
+      adminDb.collection('padel_bookings').where('ownerId', '==', req.user.uid).get(),
       adminDb.collection('inquiries').where('ownerId', '==', req.user.uid).get(),
       adminDb.collection('members').doc(req.user.uid).get()
     ]);
@@ -785,11 +1210,14 @@ app.get('/api/my-bookings', requireAuth, async (req, res) => {
     const bookings = bookingsSnap.docs
       .map((doc) => ({ id: doc.id, ...doc.data(), payment: payMap.get(doc.id) || null }))
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    const padelBookings = padelSnap.docs
+      .map((doc) => ({ id: doc.id, ...doc.data() }))
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     const inquiries = inquiriesSnap.docs
       .map((doc) => ({ id: doc.id, ...doc.data() }))
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     const member = memberSnap.exists ? memberSnap.data() : null;
-    return res.json({ bookings, inquiries, member });
+    return res.json({ bookings, padelBookings, inquiries, member });
   } catch (err) {
     return res.status(500).json({ error: err?.message || 'Failed to load bookings' });
   }
@@ -972,7 +1400,7 @@ function getRequestOrigin(req) {
 app.get('/robots.txt', (req, res) => {
   const origin = getRequestOrigin(req);
   res.type('text/plain').send(
-    `User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n`
+    `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\n\nSitemap: ${origin}/sitemap.xml\n`
   );
 });
 
@@ -980,6 +1408,7 @@ app.get('/sitemap.xml', (req, res) => {
   const origin = getRequestOrigin(req);
   const today = new Date().toISOString().slice(0, 10);
   const urls = Object.entries(SEO_ROUTES)
+    .filter(([, meta]) => !meta.noindex)
     .map(([routePath, meta]) => {
       const loc = `${origin}${routePath === '/' ? '' : routePath}`;
       return `  <url>\n    <loc>${escapeAttr(loc)}</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>${meta.changefreq || 'weekly'}</changefreq>\n    <priority>${meta.priority || '0.8'}</priority>\n  </url>`;
@@ -1003,13 +1432,15 @@ function renderSeoHtml(req) {
   const meta = SEO_ROUTES[routePath] || SEO_ROUTES['/'];
   const canonicalUrl = `${origin}${routePath === '/' ? '' : routePath}`;
   const ogImage = `${origin}${meta.image}`;
-  const jsonLdScripts = buildJsonLd(routePath, origin)
-    .map((schema) => `<script type="application/ld+json">${JSON.stringify(schema)}</script>`)
-    .join('\n    ');
+  const jsonLdScripts = meta.noindex
+    ? ''
+    : buildJsonLd(routePath, origin)
+        .map((schema) => `<script type="application/ld+json">${JSON.stringify(schema)}</script>`)
+        .join('\n    ');
 
   const seoHead = [
     `<meta name="keywords" content="${escapeAttr(meta.keywords)}" />`,
-    `<meta name="robots" content="index, follow, max-image-preview:large" />`,
+    `<meta name="robots" content="${meta.noindex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large'}" />`,
     `<meta name="geo.region" content="ID-SB" />`,
     `<meta name="geo.placename" content="Padang, Sumatera Barat" />`,
     `<meta name="geo.position" content="-0.9022;100.3508" />`,

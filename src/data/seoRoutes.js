@@ -161,6 +161,16 @@ export const SEO_ROUTES = {
     image: '/images/hero-hotel.jpg',
     priority: '0.85',
     changefreq: 'weekly'
+  },
+  '/admin': {
+    view: 'admin',
+    noindex: true,
+    title: 'Dashboard Operasional & Reservasi — Basko Padang',
+    description: 'Portal internal manajemen reservasi kamar, pembayaran Xendit/Duitku, BPC Padel, member Basko Privilege, dan inquiry Basko Padang.',
+    keywords: 'Basko Padang Admin, Operations Dashboard',
+    image: '/images/hero-hotel.jpg',
+    priority: '0.1',
+    changefreq: 'never'
   }
 };
 
@@ -181,6 +191,7 @@ export function routeForView(view, opts = {}) {
   }
   if (view === 'padel') return '/padel-padang';
   if (view === 'tourism') return '/wisata-sumatera-barat';
+  if (view === 'admin') return '/admin';
   return '/';
 }
 
