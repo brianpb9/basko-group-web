@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { initializeApp as initializeAdminApp, getApps } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
-import { SEED_ROOMS, SEED_TENANTS } from './src/data/seedData.js';
+import { SEED_ROOMS, SEED_TENANTS, SEED_MALL_PROMOS, TENANT_LOGO_PRESETS } from './src/data/seedData.js';
 import { SEO_ROUTES, SITE_ORIGIN, normalizePathname, buildJsonLd } from './src/data/seoRoutes.js';
 import {
   parseIsoDateUTC,
@@ -142,8 +142,8 @@ async function requireAdmin(req, res, next) {
 }
 
 const app = express();
-app.use(express.json({ limit: '256kb' }));
-app.use(express.urlencoded({ extended: true, limit: '256kb' }));
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 app.get('/api/health', (_req, res) => {
   res.json({
@@ -930,13 +930,142 @@ app.post('/api/padel/bookings/:id/cancel', requireAuth, async (req, res) => {
 });
 
 // =========================================================================
+// MALL PROMOS & TENANT LOGOS (PUBLIC READ + ADMIN CMS CRUD IN FIRESTORE)
+// =========================================================================
+let mallPromosChecked = false;
+
+async function ensureMallPromosSeeded() {
+  if (!adminDb || mallPromosChecked) return;
+  try {
+    const snap = await adminDb.collection('mall_promos').limit(1).get();
+    if (snap.empty) {
+      const batch = adminDb.batch();
+      const nowIso = new Date().toISOString();
+      for (const item of SEED_MALL_PROMOS) {
+        batch.set(adminDb.collection('mall_promos').doc(item.id), {
+          ...item,
+          createdAt: nowIso,
+          updatedAt: nowIso
+        });
+      }
+      await batch.commit();
+      console.log(`Seeded ${SEED_MALL_PROMOS.length} verified mall promos into Firestore.`);
+    }
+    mallPromosChecked = true;
+  } catch (err) {
+    console.warn('Mall promos seed check skipped:', err?.message || err);
+  }
+}
+
+function validatePromoLogoUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (s.startsWith('/images/')) return s.slice(0, 300);
+  if (s.startsWith('https://')) return s.slice(0, 500);
+  if (/^data:image\/(png|jpeg|jpg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/i.test(s) && s.length <= 360000) {
+    return s;
+  }
+  return null;
+}
+
+function sanitizeMallPromoPayload(body = {}, isPartial = false) {
+  const allowedMalls = new Set(['basko-city-mall', 'basko-grand-mall']);
+  const out = {};
+
+  if (!isPartial || body.mallId !== undefined) {
+    const mallId = String(body.mallId || '').trim();
+    if (!allowedMalls.has(mallId)) {
+      return { error: 'Pilih mall yang valid (Basko City Mall atau Basko Grand Mall).' };
+    }
+    out.mallId = mallId;
+  }
+
+  if (!isPartial || body.tenant !== undefined) {
+    const tenant = String(body.tenant || '').trim().slice(0, 120);
+    if (tenant.length < 2) return { error: 'Nama tenant wajib diisi minimal 2 karakter.' };
+    out.tenant = tenant;
+  }
+
+  if (body.tenantId !== undefined) {
+    out.tenantId = String(body.tenantId || '').trim().slice(0, 100);
+  }
+  if (body.floor !== undefined) {
+    out.floor = String(body.floor || '').trim().slice(0, 24);
+  }
+  if (body.unit !== undefined) {
+    out.unit = String(body.unit || '').trim().slice(0, 48);
+  }
+
+  if (!isPartial || body.logoUrl !== undefined) {
+    const validLogo = validatePromoLogoUrl(body.logoUrl);
+    if (validLogo === null) {
+      return { error: 'Logo harus berupa path /images/..., tautan HTTPS valid, atau unggahan gambar PNG/JPG/WEBP/SVG (maks. 250KB).' };
+    }
+    out.logoUrl = validLogo;
+  }
+
+  if (!isPartial || body.tag !== undefined) {
+    out.tag = String(body.tag || 'PROMO TENANT').trim().toUpperCase().slice(0, 32) || 'PROMO TENANT';
+  }
+
+  if (!isPartial || body.title !== undefined) {
+    const title = String(body.title || '').trim().slice(0, 160);
+    if (title.length < 3) return { error: 'Judul promo wajib diisi minimal 3 karakter.' };
+    out.title = title;
+  }
+
+  if (!isPartial || body.desc !== undefined) {
+    const desc = String(body.desc || '').trim().slice(0, 420);
+    if (desc.length < 5) return { error: 'Deskripsi promo wajib diisi minimal 5 karakter.' };
+    out.desc = desc;
+  }
+
+  if (!isPartial || body.period !== undefined) {
+    out.period = String(body.period || 'Berlaku Bulan Ini').trim().slice(0, 80) || 'Berlaku Bulan Ini';
+  }
+
+  if (!isPartial || body.active !== undefined) {
+    out.active = body.active === undefined ? true : Boolean(body.active);
+  }
+
+  if (body.sortOrder !== undefined) {
+    const so = Math.trunc(Number(body.sortOrder));
+    if (Number.isFinite(so) && so >= 0 && so <= 999) out.sortOrder = so;
+  }
+
+  return { data: out };
+}
+
+app.get('/api/mall-promos', async (req, res) => {
+  const mallFilter = String(req.query.mallId || '').trim();
+  if (!adminDb) {
+    const fallback = SEED_MALL_PROMOS.filter((p) => p.active && (!mallFilter || p.mallId === mallFilter));
+    return res.json({ promos: fallback, logoPresets: TENANT_LOGO_PRESETS, source: 'fallback' });
+  }
+  try {
+    await ensureMallPromosSeeded();
+    const snap = await adminDb.collection('mall_promos').get();
+    let promos = snap.empty
+      ? SEED_MALL_PROMOS
+      : snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    promos = promos
+      .filter((p) => p.active !== false && (!mallFilter || p.mallId === mallFilter))
+      .sort((a, b) => (Number(a.sortOrder ?? 99) - Number(b.sortOrder ?? 99)) || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    return res.json({ promos, logoPresets: TENANT_LOGO_PRESETS, source: 'firestore' });
+  } catch (err) {
+    const fallback = SEED_MALL_PROMOS.filter((p) => p.active && (!mallFilter || p.mallId === mallFilter));
+    return res.json({ promos: fallback, logoPresets: TENANT_LOGO_PRESETS, source: 'fallback' });
+  }
+});
+
+// =========================================================================
 // BASKO PADANG OPERATIONS & FRONT-OFFICE ADMIN DASHBOARD API (`/api/admin/*`)
 // =========================================================================
 app.get('/api/admin/overview', requireAdmin, async (req, res) => {
   if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
   try {
-    await syncCatalogToFirestore();
-    const [bookingsSnap, paymentsSnap, pmsSnap, checkinsSnap, padelSnap, membersSnap, inquiriesSnap, roomsSnap, vouchersSnap] = await Promise.all([
+    await Promise.all([syncCatalogToFirestore(), ensureMallPromosSeeded()]);
+    const [bookingsSnap, paymentsSnap, pmsSnap, checkinsSnap, padelSnap, membersSnap, inquiriesSnap, roomsSnap, vouchersSnap, mallPromosSnap] = await Promise.all([
       adminDb.collection('bookings').get(),
       adminDb.collection('payments').get(),
       adminDb.collection('pms_outbox').get(),
@@ -945,7 +1074,8 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
       adminDb.collection('members').get(),
       adminDb.collection('inquiries').get(),
       adminDb.collection('rooms').orderBy('sortOrder', 'asc').get(),
-      adminDb.collection('vouchers').get()
+      adminDb.collection('vouchers').get(),
+      adminDb.collection('mall_promos').get()
     ]);
 
     const payMap = new Map(paymentsSnap.docs.map((d) => [d.id, d.data()]));
@@ -980,6 +1110,9 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
 
     const rooms = roomsSnap.empty ? SEED_ROOMS : roomsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+    const mallPromos = (mallPromosSnap.empty ? SEED_MALL_PROMOS : mallPromosSnap.docs.map((d) => ({ id: d.id, ...d.data() })))
+      .sort((a, b) => (Number(a.sortOrder ?? 99) - Number(b.sortOrder ?? 99)) || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
 
     let confirmedCount = 0;
     let cancelledCount = 0;
@@ -1019,14 +1152,17 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
         totalPointsIssued: members.reduce((sum, m) => sum + (Number(m.points) || 0), 0),
         inquiriesCount: inquiries.length,
         vouchersClaimedCount: vouchersSnap.size,
-        preCheckInsCount: checkinsSnap.size
+        preCheckInsCount: checkinsSnap.size,
+        mallPromosCount: mallPromos.length
       },
       bookings,
       padelBookings,
       members,
       inquiries,
       rooms,
-      promos: PROMO_CODES
+      promos: PROMO_CODES,
+      mallPromos,
+      logoPresets: TENANT_LOGO_PRESETS
     });
   } catch (err) {
     return res.status(500).json({ error: err?.message || 'Gagal memuat dashboard operasional.' });
@@ -1146,6 +1282,71 @@ app.patch('/api/admin/inquiries/:id', requireAdmin, async (req, res) => {
     return res.json({ inquiry: { id: snap.id, ...snap.data(), status } });
   } catch (err) {
     return res.status(500).json({ error: err?.message || 'Gagal mengubah status inquiry.' });
+  }
+});
+
+// Admin Mall Promo & Tenant Logo CMS (`POST / PATCH / DELETE /api/admin/mall-promos`)
+app.post('/api/admin/mall-promos', requireAdmin, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const parsed = sanitizeMallPromoPayload(req.body, false);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  try {
+    await ensureMallPromosSeeded();
+    const nowIso = new Date().toISOString();
+    const docRef = adminDb.collection('mall_promos').doc();
+    const record = {
+      ...parsed.data,
+      sortOrder: parsed.data.sortOrder ?? 10,
+      createdBy: req.user?.email || 'admin-api',
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+    await docRef.set(record);
+    return res.status(201).json({ promo: { id: docRef.id, ...record } });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal menambah promo mall.' });
+  }
+});
+
+app.patch('/api/admin/mall-promos/:id', requireAdmin, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const id = String(req.params.id || '').trim();
+  if (!id) return res.status(400).json({ error: 'ID promo tidak valid.' });
+  const parsed = sanitizeMallPromoPayload(req.body, true);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  if (Object.keys(parsed.data).length === 0) {
+    return res.status(400).json({ error: 'Tidak ada perubahan yang dikirim.' });
+  }
+  try {
+    await ensureMallPromosSeeded();
+    const ref = adminDb.collection('mall_promos').doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'Promo mall tidak ditemukan.' });
+    const updates = {
+      ...parsed.data,
+      updatedBy: req.user?.email || 'admin-api',
+      updatedAt: new Date().toISOString()
+    };
+    await ref.set(updates, { merge: true });
+    return res.json({ promo: { id: snap.id, ...snap.data(), ...updates } });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal memperbarui promo mall.' });
+  }
+});
+
+app.delete('/api/admin/mall-promos/:id', requireAdmin, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const id = String(req.params.id || '').trim();
+  if (!id) return res.status(400).json({ error: 'ID promo tidak valid.' });
+  try {
+    await ensureMallPromosSeeded();
+    const ref = adminDb.collection('mall_promos').doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'Promo mall tidak ditemukan.' });
+    await ref.delete();
+    return res.json({ deleted: true, id });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal menghapus promo mall.' });
   }
 });
 

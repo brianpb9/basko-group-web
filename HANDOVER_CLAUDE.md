@@ -1,9 +1,9 @@
 # Handover Lengkap — Website & Sistem Backend Basko Padang (Basko Group Sumatera Barat)
 
 **Status:** Production Live & Verified **10/10** (Desktop `1440×900` & Mobile `390×844`, `0px` horizontal overflow, `0` JS errors)  
-**Last Updated:** 2026-12-29 (**Revision 19** — `basko-group-00019-dtd`)  
+**Last Updated:** 2026-12-29 (**Revision 20** — Luxury Motion & Magnetic Book Now CTAs, Nano Banana Physical Metal VIP Card `basko-privilege-card-v20.jpg`, 16 Verified Tenant Brand SVG Logos, & Backend Admin Mall Promo/Logo CMS `/api/mall-promos` + `/api/admin/mall-promos`)  
 **Live Public URL:** https://basko-group-816019241839.asia-southeast1.run.app  
-**Live Staff / Admin Console:** https://basko-group-816019241839.asia-southeast1.run.app/admin *(noindex, Google Sign-In allowlist)*  
+**Live Staff / Admin Console:** https://basko-group-816019241839.asia-southeast1.run.app/admin *(noindex, Google Sign-In allowlist, termasuk tab `Promo & Logo Mall`)*  
 **GitHub Repository:** https://github.com/brianpb9/basko-group-web (`main` branch)  
 **GCP Project:** `upbeat-renderer-t4flp` (`asia-southeast1`, Google Cloud Starter Tier)  
 **Firestore Enterprise Database:** `basko-group-db` (4/5 audited & live `firestore.rules`)  

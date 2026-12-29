@@ -13,7 +13,12 @@ import {
   Search,
   ExternalLink,
   Sliders,
-  ArrowLeft
+  ArrowLeft,
+  ShoppingBag,
+  Plus,
+  Pencil,
+  Trash2,
+  Upload
 } from 'lucide-react';
 import {
   auth,
@@ -21,6 +26,7 @@ import {
   getStandaloneUrl,
   isEmbeddedPreview
 } from '../firebase.js';
+import { SEED_TENANTS, TENANT_LOGO_PRESETS } from '../data/seedData.js';
 import { apiFetch } from '../lib/api.js';
 import { formatPaymentBadge } from '../lib/voucherUtils.js';
 
@@ -32,7 +38,21 @@ function formatIDR(num) {
   }).format(num || 0);
 }
 
-export default function AdminDashboard({ user, onBackHome, onCatalogUpdated }) {
+const EMPTY_PROMO_FORM = {
+  mallId: 'basko-city-mall',
+  tenantId: 'bcm-uniqlo',
+  tenant: 'Uniqlo',
+  floor: 'GF',
+  unit: 'GF 4',
+  logoUrl: '/images/logos/uniqlo.svg',
+  tag: 'SEASON SALE',
+  title: '',
+  desc: '',
+  period: 'Berlaku Bulan Ini',
+  active: true
+};
+
+export default function AdminDashboard({ user, onBackHome, onCatalogUpdated, onMallPromosUpdated }) {
   const [tab, setTab] = useState('bookings');
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -43,6 +63,9 @@ export default function AdminDashboard({ user, onBackHome, onCatalogUpdated }) {
   const [busyId, setBusyId] = useState('');
   const [toast, setToast] = useState('');
   const [roomEdits, setRoomEdits] = useState({});
+  const [promoForm, setPromoForm] = useState(EMPTY_PROMO_FORM);
+  const [editingPromoId, setEditingPromoId] = useState('');
+  const [promoMallFilter, setPromoMallFilter] = useState('ALL');
 
   const showToast = (msg) => {
     setToast(msg);
@@ -198,6 +221,161 @@ export default function AdminDashboard({ user, onBackHome, onCatalogUpdated }) {
     }
   }
 
+  const mallTenantsForForm = useMemo(
+    () => SEED_TENANTS.filter((t) => t.mallId === promoForm.mallId),
+    [promoForm.mallId]
+  );
+
+  const logoPresets = useMemo(
+    () => data?.logoPresets || TENANT_LOGO_PRESETS,
+    [data?.logoPresets]
+  );
+
+  const filteredMallPromos = useMemo(() => {
+    const list = data?.mallPromos || [];
+    if (promoMallFilter === 'ALL') return list;
+    return list.filter((p) => p.mallId === promoMallFilter);
+  }, [data?.mallPromos, promoMallFilter]);
+
+  function findPresetLogoForTenant(tenantName) {
+    const lower = String(tenantName || '').toLowerCase();
+    const match = logoPresets.find(
+      (lp) =>
+        lp.label.toLowerCase() === lower ||
+        lower.includes(lp.label.toLowerCase()) ||
+        lp.label.toLowerCase().includes(lower)
+    );
+    return match ? match.logoUrl : '';
+  }
+
+  function handlePromoMallChange(nextMallId) {
+    const firstTenant = SEED_TENANTS.find((t) => t.mallId === nextMallId);
+    const matchedLogo = firstTenant ? findPresetLogoForTenant(firstTenant.name) : '';
+    setPromoForm((prev) => ({
+      ...prev,
+      mallId: nextMallId,
+      tenantId: firstTenant?.id || '',
+      tenant: firstTenant?.name || '',
+      floor: firstTenant?.floor || '',
+      unit: firstTenant?.unit || '',
+      logoUrl: matchedLogo || prev.logoUrl
+    }));
+  }
+
+  function handlePromoTenantSelect(tenantId) {
+    const found = mallTenantsForForm.find((t) => t.id === tenantId);
+    if (!found) return;
+    const matchedLogo = findPresetLogoForTenant(found.name);
+    setPromoForm((prev) => ({
+      ...prev,
+      tenantId: found.id,
+      tenant: found.name,
+      floor: found.floor || '',
+      unit: found.unit || '',
+      logoUrl: matchedLogo || prev.logoUrl
+    }));
+  }
+
+  function handleLogoFileUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 250 * 1024) {
+      setErrorMsg('Ukuran file logo maksimal 250 KB (PNG, JPG, WEBP, atau SVG).');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setErrorMsg('');
+        setPromoForm((prev) => ({ ...prev, logoUrl: reader.result }));
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function handleSubmitMallPromo(e) {
+    e.preventDefault();
+    setBusyId('promo-form');
+    setErrorMsg('');
+    try {
+      const endpoint = editingPromoId
+        ? `/api/admin/mall-promos/${encodeURIComponent(editingPromoId)}`
+        : '/api/admin/mall-promos';
+      const method = editingPromoId ? 'PATCH' : 'POST';
+      await apiFetch(endpoint, {
+        method,
+        requireAuth: true,
+        body: promoForm
+      });
+      showToast(editingPromoId ? 'Promo & logo tenant berhasil diperbarui.' : 'Promo & logo tenant baru ditambahkan ke halaman mall.');
+      setEditingPromoId('');
+      setPromoForm({ ...EMPTY_PROMO_FORM, mallId: promoForm.mallId });
+      onMallPromosUpdated?.();
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal menyimpan promo mall.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  function handleEditMallPromo(pr) {
+    setEditingPromoId(pr.id);
+    setPromoForm({
+      mallId: pr.mallId || 'basko-city-mall',
+      tenantId: pr.tenantId || '',
+      tenant: pr.tenant || '',
+      floor: pr.floor || '',
+      unit: pr.unit || '',
+      logoUrl: pr.logoUrl || '',
+      tag: pr.tag || 'PROMO TENANT',
+      title: pr.title || '',
+      desc: pr.desc || '',
+      period: pr.period || 'Berlaku Bulan Ini',
+      active: pr.active !== false
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function handleToggleMallPromoActive(pr) {
+    setBusyId(pr.id);
+    try {
+      await apiFetch(`/api/admin/mall-promos/${encodeURIComponent(pr.id)}`, {
+        method: 'PATCH',
+        requireAuth: true,
+        body: { active: pr.active === false }
+      });
+      showToast(pr.active === false ? 'Promo mall diaktifkan kembali.' : 'Promo mall disembunyikan sementara.');
+      onMallPromosUpdated?.();
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal mengubah status promo.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function handleDeleteMallPromo(pr) {
+    setBusyId(pr.id);
+    try {
+      await apiFetch(`/api/admin/mall-promos/${encodeURIComponent(pr.id)}`, {
+        method: 'DELETE',
+        requireAuth: true
+      });
+      if (editingPromoId === pr.id) {
+        setEditingPromoId('');
+        setPromoForm(EMPTY_PROMO_FORM);
+      }
+      showToast(`Promo ${pr.tenant} berhasil dihapus.`);
+      onMallPromosUpdated?.();
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal menghapus promo.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
   const filteredBookings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = data?.bookings || [];
@@ -344,6 +522,9 @@ export default function AdminDashboard({ user, onBackHome, onCatalogUpdated }) {
           </button>
           <button type="button" className={`pill ${tab === 'members' ? 'active' : ''}`} onClick={() => setTab('members')}>
             <Award size={13} /> Member Privilege ({data?.members?.length || 0})
+          </button>
+          <button type="button" className={`pill ${tab === 'promos' ? 'active' : ''}`} onClick={() => setTab('promos')}>
+            <ShoppingBag size={13} /> Promo &amp; Logo Mall ({data?.mallPromos?.length || 0})
           </button>
           <button type="button" className={`pill ${tab === 'inquiries' ? 'active' : ''}`} onClick={() => setTab('inquiries')}>
             <Megaphone size={13} /> Inquiry &amp; Integrasi ({data?.inquiries?.length || 0})
@@ -641,6 +822,300 @@ export default function AdminDashboard({ user, onBackHome, onCatalogUpdated }) {
                 </div>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* TAB 6: MALL PROMO & TENANT LOGO CMS */}
+        {tab === 'promos' && (
+          <div className="admin-panel">
+            <div className="admin-panel-toolbar" style={{ marginBottom: 14 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>
+                  Kelola Promo &amp; Logo Tenant Mall
+                </h3>
+                <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--muted)' }}>
+                  Pilih tenant resmi Basko City Mall / Basko Grand Mall, pasang logo (preset, unggah file PNG/SVG, atau URL HTTPS), dan publikasikan promo langsung ke website publik.
+                </p>
+              </div>
+            </div>
+
+            <form className="admin-promo-form-card" onSubmit={handleSubmitMallPromo}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: 14.5, color: 'var(--ink)' }}>
+                  {editingPromoId ? 'Edit Promo & Logo Tenant' : 'Tambah Promo & Logo Tenant Baru'}
+                </strong>
+                {editingPromoId && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => {
+                      setEditingPromoId('');
+                      setPromoForm(EMPTY_PROMO_FORM);
+                    }}
+                  >
+                    Batal Edit
+                  </button>
+                )}
+              </div>
+
+              <div className="admin-promo-form-grid">
+                <div className="form-field">
+                  <label>Pilih Mall</label>
+                  <select
+                    value={promoForm.mallId}
+                    onChange={(e) => handlePromoMallChange(e.target.value)}
+                  >
+                    <option value="basko-city-mall">Basko City Mall (Jl. Bypass KM 9 · 83 Tenant)</option>
+                    <option value="basko-grand-mall">Basko Grand Mall (Jl. Prof. Dr. Hamka · 39 Tenant)</option>
+                  </select>
+                </div>
+
+                <div className="form-field">
+                  <label>Tenant Resmi ({mallTenantsForForm.length} Gerai Terdaftar)</label>
+                  <select
+                    value={promoForm.tenantId}
+                    onChange={(e) => handlePromoTenantSelect(e.target.value)}
+                  >
+                    <option value="">-- Pilih Tenant Resmi --</option>
+                    {mallTenantsForForm.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} ({t.unit || t.floor})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-field">
+                  <label>Nama Tenant Ditampilkan</label>
+                  <input
+                    type="text"
+                    required
+                    value={promoForm.tenant}
+                    onChange={(e) => setPromoForm((p) => ({ ...p, tenant: e.target.value }))}
+                    placeholder="Contoh: Uniqlo"
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label>Unit / Lantai</label>
+                  <input
+                    type="text"
+                    value={promoForm.unit}
+                    onChange={(e) => setPromoForm((p) => ({ ...p, unit: e.target.value }))}
+                    placeholder="Contoh: GF 4 atau 2F 12"
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label>Label Kategori Promo</label>
+                  <input
+                    type="text"
+                    required
+                    value={promoForm.tag}
+                    onChange={(e) => setPromoForm((p) => ({ ...p, tag: e.target.value }))}
+                    placeholder="SEASON SALE / CULINARY / ENTERTAINMENT"
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label>Periode Berlaku</label>
+                  <input
+                    type="text"
+                    required
+                    value={promoForm.period}
+                    onChange={(e) => setPromoForm((p) => ({ ...p, period: e.target.value }))}
+                    placeholder="Contoh: Setiap Akhir Pekan · Unit GF 4"
+                  />
+                </div>
+              </div>
+
+              <div className="form-field">
+                <label>Judul Promo</label>
+                <input
+                  type="text"
+                  required
+                  value={promoForm.title}
+                  onChange={(e) => setPromoForm((p) => ({ ...p, title: e.target.value }))}
+                  placeholder="Contoh: Diskon LifeWear s.d. 40% Khusus Member Basko Privilege"
+                />
+              </div>
+
+              <div className="form-field">
+                <label>Deskripsi Singkat Promo</label>
+                <textarea
+                  rows={2}
+                  required
+                  value={promoForm.desc}
+                  onChange={(e) => setPromoForm((p) => ({ ...p, desc: e.target.value }))}
+                  placeholder="Jelaskan mekanisme promo, syarat singkat, atau bonus member..."
+                />
+              </div>
+
+              {/* LOGO MANAGER: PRESET + UPLOAD + URL */}
+              <div className="form-field">
+                <label>Logo Tenant (Pilih Preset, Unggah File PNG/JPG/SVG maks. 250KB, atau Tempel URL HTTPS)</label>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <input
+                    type="text"
+                    style={{ flex: 1, minWidth: 220 }}
+                    value={promoForm.logoUrl.startsWith('data:') ? '[Logo File Terunggah]' : promoForm.logoUrl}
+                    onChange={(e) => setPromoForm((p) => ({ ...p, logoUrl: e.target.value }))}
+                    placeholder="/images/logos/uniqlo.svg atau https://..."
+                  />
+                  <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer', margin: 0 }}>
+                    <Upload size={13} /> Unggah File Logo
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      style={{ display: 'none' }}
+                      onChange={handleLogoFileUpload}
+                    />
+                  </label>
+                </div>
+
+                <div className="admin-logo-picker-strip">
+                  {logoPresets
+                    .filter((lp) => lp.mallIds.includes(promoForm.mallId))
+                    .map((lp) => (
+                      <button
+                        key={lp.id}
+                        type="button"
+                        className={`admin-logo-chip ${promoForm.logoUrl === lp.logoUrl ? 'active' : ''}`}
+                        onClick={() => setPromoForm((p) => ({ ...p, logoUrl: lp.logoUrl }))}
+                      >
+                        <img src={lp.logoUrl} alt={lp.label} />
+                        <span>{lp.label}</span>
+                      </button>
+                    ))}
+                </div>
+              </div>
+
+              {/* LIVE PREVIEW */}
+              <div className="admin-promo-preview-bar">
+                <div className="promo-tenant-logo-box">
+                  {promoForm.logoUrl ? (
+                    <img src={promoForm.logoUrl} alt={promoForm.tenant || 'Preview Logo'} />
+                  ) : (
+                    <span className="promo-tenant-fallback">{(promoForm.tenant || 'B').slice(0, 2).toUpperCase()}</span>
+                  )}
+                </div>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 700 }}>
+                    PRATINJAU KARTU PROMO · {promoForm.mallId === 'basko-city-mall' ? 'Basko City Mall' : 'Basko Grand Mall'}
+                  </div>
+                  <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--ink)' }}>
+                    {promoForm.tenant || 'Nama Tenant'} {promoForm.unit ? `· Unit ${promoForm.unit}` : ''} — <span style={{ color: 'var(--brand)' }}>{promoForm.tag || 'PROMO'}</span>
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                    {promoForm.title || 'Judul promo akan tampil di sini...'}
+                  </div>
+                </div>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={promoForm.active}
+                    onChange={(e) => setPromoForm((p) => ({ ...p, active: e.target.checked }))}
+                  />
+                  Tampil Publik
+                </label>
+              </div>
+
+              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                <button
+                  type="submit"
+                  className="btn btn-gold"
+                  disabled={busyId === 'promo-form'}
+                >
+                  <Plus size={15} />
+                  {busyId === 'promo-form'
+                    ? 'Menyimpan...'
+                    : editingPromoId
+                    ? 'Simpan Perubahan Promo'
+                    : 'Publikasikan Promo Mall'}
+                </button>
+              </div>
+            </form>
+
+            {/* FILTER & LIST EXISTING PROMOS */}
+            <div className="admin-panel-toolbar">
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className={`pill ${promoMallFilter === 'ALL' ? 'active' : ''}`} onClick={() => setPromoMallFilter('ALL')}>
+                  Semua ({data?.mallPromos?.length || 0})
+                </button>
+                <button type="button" className={`pill ${promoMallFilter === 'basko-city-mall' ? 'active' : ''}`} onClick={() => setPromoMallFilter('basko-city-mall')}>
+                  Basko City Mall
+                </button>
+                <button type="button" className={`pill ${promoMallFilter === 'basko-grand-mall' ? 'active' : ''}`} onClick={() => setPromoMallFilter('basko-grand-mall')}>
+                  Basko Grand Mall
+                </button>
+              </div>
+            </div>
+
+            {filteredMallPromos.length === 0 ? (
+              <div className="admin-empty">Belum ada promo mall tersimpan.</div>
+            ) : (
+              <div className="admin-list">
+                {filteredMallPromos.map((pr) => (
+                  <div key={pr.id} className="admin-row-card">
+                    <div className="admin-row-top">
+                      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flex: 1, minWidth: 220 }}>
+                        <div className="promo-tenant-logo-box">
+                          {pr.logoUrl ? (
+                            <img src={pr.logoUrl} alt={`Logo ${pr.tenant}`} />
+                          ) : (
+                            <span className="promo-tenant-fallback">{(pr.tenant || 'B').slice(0, 2).toUpperCase()}</span>
+                          )}
+                        </div>
+                        <div>
+                          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: 15 }}>{pr.tenant}</strong>
+                            <span className="gateway-pill">
+                              {pr.mallId === 'basko-city-mall' ? 'Basko City Mall' : 'Basko Grand Mall'}
+                            </span>
+                            {pr.unit && <span className="promo-tenant-unit">Unit {pr.unit}</span>}
+                            <span className={`status-pill ${pr.active === false ? 'status-cancelled' : 'status-confirmed'}`}>
+                              {pr.active === false ? 'Disembunyikan' : 'Aktif'}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--ink)', marginTop: 4 }}>
+                            [{pr.tag}] {pr.title}
+                          </div>
+                          <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>{pr.desc}</div>
+                          <div style={{ fontSize: 11.5, color: 'var(--brand)', fontWeight: 700, marginTop: 4 }}>{pr.period}</div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() => handleEditMallPromo(pr)}
+                        >
+                          <Pencil size={13} /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          disabled={busyId === pr.id}
+                          onClick={() => handleToggleMallPromoActive(pr)}
+                        >
+                          {pr.active === false ? 'Aktifkan' : 'Sembunyikan'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          style={{ color: '#b91c1c', borderColor: '#fecaca' }}
+                          disabled={busyId === pr.id}
+                          onClick={() => handleDeleteMallPromo(pr)}
+                        >
+                          <Trash2 size={13} /> Hapus
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="Foodmart">
+  <rect width="96" height="96" rx="14" fill="#18794E"/>
+  <path d="M48 21 C58 21 63 30 57 39 C49 41 42 35 48 21 Z" fill="#A3E635"/>
+  <text x="48" y="64" fill="#FFFFFF" font-family="Helvetica Neue, Arial, sans-serif" font-size="16" font-weight="800" text-anchor="middle">foodmart</text>
+  <text x="48" y="78" fill="#D9F99D" font-family="Helvetica Neue, Arial, sans-serif" font-size="8.5" font-weight="700" text-anchor="middle" letter-spacing="2">FRESH</text>
+</svg>

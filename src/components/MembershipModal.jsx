@@ -214,6 +214,21 @@ export default function MembershipModal({
                       <span className="hyatt-crest-sub">PADANG · SUMATERA BARAT</span>
                     </div>
 
+                    <div className="digital-metal-card-stage" style={{ maxWidth: 320, marginBottom: 16 }}>
+                      <img
+                        src={MEDIA.privilegeCard.primary}
+                        alt="Kartu VIP Metal Basko Privilege Padang"
+                        loading="eager"
+                      />
+                      <span className="pcard-sheen" aria-hidden="true" />
+                      <div className="digital-metal-overlay" style={{ left: 16, bottom: 13, right: 100 }}>
+                        <span className="digital-metal-code" style={{ fontSize: 11 }}>BSK · CLASSIC · VIP</span>
+                        <span className="digital-metal-holder" style={{ fontSize: 10 }}>
+                          {fullName.trim() || 'NAMA ANDA DI SINI'}
+                        </span>
+                      </div>
+                    </div>
+
                     <p className="hyatt-auth-lead">
                       Gratis aktif di level <strong>Classic</strong>. Tunjukkan satu kode kasir untuk diskon &amp; poin di hotel, mall, dan BPC Padel.
                     </p>
@@ -254,7 +269,7 @@ export default function MembershipModal({
                       </div>
                       <button
                         type="submit"
-                        className="btn btn-crimson"
+                        className="btn btn-crimson btn-magnetic"
                         style={{ width: '100%', padding: '13px 18px', fontSize: 14.5 }}
                         disabled={submitting}
                       >
@@ -276,7 +291,7 @@ export default function MembershipModal({
                 </div>
               ) : (
                 <div style={{ display: 'grid', gap: 18 }}>
-                  {/* Active Metallic Digital Member Card */}
+                  {/* Active Real Nano Banana Physical Metal VIP Card */}
                   {(() => {
                     const tierMeta =
                       activeTier === 'Platinum'
@@ -292,58 +307,66 @@ export default function MembershipModal({
                         : Math.min(100, Math.max(8, Math.round((totalNights / tierMeta.targetNights) * 100)));
 
                     return (
-                      <div className="digital-member-card">
-                        <div className="digital-card-top">
-                          <div>
-                            <span className="digital-card-brand">BASKO PRIVILEGE</span>
-                            <span className="digital-card-name">{activeName}</span>
+                      <div className="digital-member-card-photo-wrap">
+                        <div className="digital-metal-card-stage">
+                          <img
+                            src={MEDIA.privilegeCard.primary}
+                            alt={`Kartu VIP Metal Basko Privilege — ${activeName}`}
+                            loading="eager"
+                          />
+                          <span className="pcard-sheen" aria-hidden="true" />
+                          <span className="digital-metal-tier-tag">{activeTier.toUpperCase()}</span>
+                          <div className="digital-metal-overlay">
+                            <span className="digital-metal-code tabular">{memberCode}</span>
+                            <span className="digital-metal-holder">{activeName}</span>
                           </div>
-                          <span className="digital-tier-pill">{activeTier.toUpperCase()}</span>
                         </div>
 
-                        <div className="digital-points-row tabular">
-                          <div>
-                            <div className="digital-points-val">{currentPoints.toLocaleString('id-ID')} poin</div>
-                            <div className="digital-points-sub">
-                              Setara Rp {(currentPoints * 200).toLocaleString('id-ID')} · ID {memberCode}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            className="btn btn-gold btn-sm"
-                            onClick={() => setShowQr((v) => !v)}
-                          >
-                            <QrCode size={14} /> {showQr ? 'Tutup Kode' : 'Kode Kasir'}
-                          </button>
-                        </div>
-
-                        {showQr && (
-                          <div className="cashier-code-box">
-                            <div className="cashier-qr-mock" aria-hidden="true">
-                              <QrCode size={54} color="#0b111e" />
-                            </div>
+                        <div className="digital-member-stats-card">
+                          <div className="digital-points-row tabular">
                             <div>
-                              <strong style={{ display: 'block', fontSize: 16, color: '#0b111e', letterSpacing: '0.08em' }}>
-                                {memberCode}
-                              </strong>
-                              <span style={{ fontSize: 12, color: '#475569' }}>
-                                Tunjukkan di resepsionis hotel, kasir Bajamba, tenant Basko Malls, atau BPC Padel.
+                              <div className="digital-points-val">{currentPoints.toLocaleString('id-ID')} poin</div>
+                              <div className="digital-points-sub">
+                                Setara Rp {(currentPoints * 200).toLocaleString('id-ID')} · ID {memberCode}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn btn-gold btn-sm btn-magnetic"
+                              onClick={() => setShowQr((v) => !v)}
+                            >
+                              <QrCode size={14} /> {showQr ? 'Tutup Kode' : 'Kode Kasir'}
+                            </button>
+                          </div>
+
+                          {showQr && (
+                            <div className="cashier-code-box">
+                              <div className="cashier-qr-mock" aria-hidden="true">
+                                <QrCode size={54} color="#0b111e" />
+                              </div>
+                              <div>
+                                <strong style={{ display: 'block', fontSize: 16, color: '#0b111e', letterSpacing: '0.08em' }}>
+                                  {memberCode}
+                                </strong>
+                                <span style={{ fontSize: 12, color: '#475569' }}>
+                                  Tunjukkan di resepsionis hotel, kasir Bajamba, tenant Basko Malls, atau BPC Padel.
+                                </span>
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="digital-progress-wrap">
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'rgba(255,255,255,0.75)' }}>
+                              <span>{tierMeta.nextLabel}</span>
+                              <span>
+                                {activeTier === 'Platinum'
+                                  ? `${totalNights} malam terkumpul`
+                                  : `${totalNights}/${tierMeta.targetNights} malam · ${tierMeta.targetSpend}`}
                               </span>
                             </div>
-                          </div>
-                        )}
-
-                        <div className="digital-progress-wrap">
-                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'rgba(255,255,255,0.75)' }}>
-                            <span>{tierMeta.nextLabel}</span>
-                            <span>
-                              {activeTier === 'Platinum'
-                                ? `${totalNights} malam terkumpul`
-                                : `${totalNights}/${tierMeta.targetNights} malam · ${tierMeta.targetSpend}`}
-                            </span>
-                          </div>
-                          <div className="digital-progress-track">
-                            <div className="digital-progress-fill" style={{ width: `${progressPct}%` }} />
+                            <div className="digital-progress-track">
+                              <div className="digital-progress-fill" style={{ width: `${progressPct}%` }} />
+                            </div>
                           </div>
                         </div>
                       </div>

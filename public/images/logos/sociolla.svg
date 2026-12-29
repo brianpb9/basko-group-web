@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="Sociolla">
+  <rect width="96" height="96" rx="14" fill="#FCE7EF"/>
+  <circle cx="48" cy="34" r="13" fill="#E63975"/>
+  <circle cx="48" cy="34" r="5" fill="#FCE7EF"/>
+  <text x="48" y="69" fill="#D82967" font-family="Helvetica Neue, Arial, sans-serif" font-size="18.5" font-weight="800" text-anchor="middle" letter-spacing="-0.4">sociolla</text>
+</svg>

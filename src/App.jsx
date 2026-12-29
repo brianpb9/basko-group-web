@@ -45,6 +45,7 @@ import {
   HOTEL_POLICIES,
   SEED_ROOMS,
   SEED_TENANTS,
+  SEED_MALL_PROMOS,
   SUMBAR_TOURISM
 } from './data/seedData.js';
 import {
@@ -169,6 +170,7 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [rooms, setRooms] = useState(SEED_ROOMS);
   const [tenants, setTenants] = useState(SEED_TENANTS);
+  const [mallPromos, setMallPromos] = useState(SEED_MALL_PROMOS);
   const [bookings, setBookings] = useState([]);
   const [inquiries, setInquiries] = useState([]);
 
@@ -326,6 +328,24 @@ export default function App() {
     syncDocumentSeo(targetPath);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
+
+  const refreshMallPromos = useCallback(async () => {
+    try {
+      const resp = await fetch('/api/mall-promos');
+      if (resp.ok) {
+        const data = await resp.json();
+        if (Array.isArray(data?.promos) && data.promos.length) {
+          setMallPromos(data.promos);
+        }
+      }
+    } catch {
+      // Keep SEED_MALL_PROMOS fallback
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshMallPromos();
+  }, [refreshMallPromos]);
 
   useEffect(() => {
     let active = true;
@@ -705,7 +725,7 @@ export default function App() {
                   Hotel bintang lima, urban resort baru, dua mall utama, padel indoor Full AC, dan satu kartu Basko Privilege — 30 menit dari Bandara Minangkabau.
                 </p>
                 <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 24 }}>
-                  <a href="#unit-bisnis" className="btn btn-gold btn-lg">
+                  <a href="#unit-bisnis" className="btn btn-gold btn-lg btn-magnetic">
                     Pilih Unit Bisnis <ArrowRight size={16} />
                   </a>
                   <button
@@ -741,46 +761,30 @@ export default function App() {
                 </div>
               </div>
 
-              {/* BASKO PRIVILEGE — MINIMALIST BAR WITH LUXURY MEMBER CARD VISUAL */}
+              {/* BASKO PRIVILEGE — REAL NANO BANANA PHYSICAL METAL VIP CARD */}
               <div className="privilege-strip" id="basko-privilege">
                 <div className="privilege-strip-inner">
-                  {/* Tactile Metallic Member Card Preview */}
+                  {/* Tactile Physical Metal Member Card */}
                   <button
                     type="button"
-                    className="privilege-card-visual"
+                    className="privilege-card-visual privilege-card-photo"
                     onClick={() => setMembershipModalTab('card')}
                     aria-label="Buka Kartu Digital Basko Privilege"
                   >
-                    <div className="pcard-sheen" />
-                    <div className="pcard-top">
-                      <div className="pcard-logo">
-                        <span className="pcard-monogram">B</span>
-                        <div>
-                          <span className="pcard-brand">BASKO PRIVILEGE</span>
-                          <span className="pcard-tier">
-                            {user || memberProfile?.active
-                              ? `${(memberProfile?.tier || 'Classic').toUpperCase()} · ${(memberProfile?.points ?? 250).toLocaleString('id-ID')} POIN`
-                              : 'ONE CARD · ALL UNITS'}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="pcard-chip-group" aria-hidden="true">
-                        <svg className="pcard-nfc" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
-                          <path d="M7.5 6.8a4.8 4.8 0 0 1 0 6.4" />
-                          <path d="M10.5 4.6a7.8 7.8 0 0 1 0 10.8" />
-                          <path d="M13.6 2.5a10.8 10.8 0 0 1 0 15" />
-                        </svg>
-                        <span className="pcard-chip" />
-                      </div>
-                    </div>
-                    <div className="pcard-number tabular">
-                      {memberProfile?.code || 'BSK •••• •••• 2027'}
-                    </div>
-                    <div className="pcard-bottom">
-                      <span className="pcard-holder">
+                    <img
+                      src={MEDIA.privilegeCard.primary}
+                      alt="Kartu VIP Metal Basko Privilege Padang"
+                      className="privilege-card-img"
+                      loading="eager"
+                    />
+                    <span className="pcard-sheen" aria-hidden="true" />
+                    <div className="pcard-photo-overlay">
+                      <span className="pcard-photo-code tabular">
+                        {memberProfile?.code || 'BSK · VIP · PADANG'}
+                      </span>
+                      <span className="pcard-photo-holder">
                         {memberProfile?.name || user?.displayName || 'HOTEL · MALL · PADEL'}
                       </span>
-                      <span className="pcard-badge">VIP</span>
                     </div>
                   </button>
 
@@ -804,7 +808,7 @@ export default function App() {
                     <div className="privilege-actions">
                       <button
                         type="button"
-                        className="btn btn-gold privilege-cta-primary"
+                        className="btn btn-gold privilege-cta-primary btn-magnetic"
                         onClick={() => setMembershipModalTab('card')}
                       >
                         {user || memberProfile?.active ? 'Kartu & QR' : 'Daftar Gratis'}
@@ -937,7 +941,7 @@ export default function App() {
                         <SmartImage src={MEDIA.baskoCityMall.primary} fallback={MEDIA.baskoCityMall.fallback} alt="Basko City Mall Padang" />
                         <div className="unit-hover-reveal">
                           <span className="unit-hover-hint">Jl. Bypass KM 9 · Padang</span>
-                          <p>Mall terbesar di Sumbar: Uniqlo, Cinema XXI The Premiere (913 kursi), Hypermart, Informa &amp; Funworld Bowling.</p>
+                          <p>Mall terbesar di Sumbar: Uniqlo, Cinema XXI The Premiere (913 kursi), Hypermart, Fore Coffee, Samsung &amp; Funworld Bowling.</p>
                         </div>
                       </div>
                       <div className="unit-box-body">
@@ -1386,7 +1390,7 @@ export default function App() {
                     )}
                   </div>
 
-                  <button type="submit" id="hero-search-btn" className="capsule-cta">
+                  <button type="submit" id="hero-search-btn" className="capsule-cta btn-magnetic">
                     <Search size={16} /> Cek Kamar
                   </button>
                 </form>
@@ -1572,7 +1576,7 @@ export default function App() {
                           </div>
                           <button
                             type="button"
-                            className="btn btn-gold"
+                            className={`btn btn-gold ${canBook ? 'btn-magnetic' : ''}`}
                             style={{ width: '100%', padding: '12px 16px', opacity: canBook ? 1 : 0.55 }}
                             disabled={!canBook}
                             onClick={() => setBookingRoom({ room, ratePlan: selectedRateKey })}
@@ -1764,47 +1768,82 @@ export default function App() {
                 </div>
               </div>
 
-              {/* PROMO & EVENT AKTIF (2x2 clean grid) */}
+              {/* PROMO & EVENT AKTIF (LIVE FIRESTORE + VERIFIED TENANT LOGOS) */}
               <div className="promo-section-bar">
                 <span className="section-kicker">Promo &amp; Event Berlangsung</span>
                 <h3 style={{ margin: '0 0 20px', fontSize: 22, fontWeight: 800 }}>Highlight Promo · {activeMall.name}</h3>
-                <div className="promo-grid">
-                  {activeMall.promos.map((pr) => {
-                    const claimed = claimedVouchers[`${activeMall.id}::${pr.title}`];
-                    return (
-                      <div key={pr.title} className="promo-card">
-                        <span className="promo-tag">{pr.tag} · {pr.tenant}</span>
-                        <h4>{pr.title}</h4>
-                        <p>{pr.desc}</p>
-                        <div className="promo-foot" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <span>{pr.period}</span>
-                          {claimed ? (
-                            <button
-                              type="button"
-                              className="btn btn-gold btn-sm"
-                              onClick={() => {
-                                navigator.clipboard?.writeText(claimed.voucherCode).catch(() => {});
-                                setCopiedVoucherCode(claimed.voucherCode);
-                                setTimeout(() => setCopiedVoucherCode(''), 2000);
-                              }}
-                            >
-                              <Ticket size={12} /> {copiedVoucherCode === claimed.voucherCode ? 'Tersalin!' : claimed.voucherCode}
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className="btn btn-outline btn-sm"
-                              disabled={claimingPromoTitle === pr.title}
-                              onClick={() => handleClaimMallPromo(activeMall, pr)}
-                            >
-                              <Ticket size={12} /> {claimingPromoTitle === pr.title ? 'Mengklaim...' : 'Klaim Voucher'}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                {(() => {
+                  const activeMallPromos = mallPromos.filter(
+                    (p) => p.mallId === activeMall.id && p.active !== false
+                  );
+                  const list = activeMallPromos.length ? activeMallPromos : activeMall.promos;
+                  return (
+                    <div className="promo-grid">
+                      {list.map((pr) => {
+                        const promoKey = pr.id || `${activeMall.id}::${pr.title}`;
+                        const claimed = claimedVouchers[`${activeMall.id}::${pr.title}`];
+                        const initials = String(pr.tenant || 'B')
+                          .split(/\s+/)
+                          .filter(Boolean)
+                          .slice(0, 2)
+                          .map((w) => w[0])
+                          .join('')
+                          .toUpperCase();
+                        return (
+                          <div key={promoKey} className="promo-card">
+                            <div className="promo-tenant-header">
+                              <div className="promo-tenant-logo-box">
+                                {pr.logoUrl ? (
+                                  <img src={pr.logoUrl} alt={`Logo ${pr.tenant}`} loading="lazy" />
+                                ) : (
+                                  <span className="promo-tenant-fallback">{initials}</span>
+                                )}
+                              </div>
+                              <div className="promo-tenant-meta">
+                                <div className="promo-tenant-name-row">
+                                  <span className="promo-tenant-brand">{pr.tenant}</span>
+                                  {(pr.unit || pr.floor) && (
+                                    <span className="promo-tenant-unit">
+                                      {pr.unit ? `Unit ${pr.unit}` : `Lt. ${pr.floor}`}
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="promo-tag" style={{ marginBottom: 0 }}>{pr.tag}</span>
+                              </div>
+                            </div>
+                            <h4>{pr.title}</h4>
+                            <p>{pr.desc}</p>
+                            <div className="promo-foot" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                              <span>{pr.period}</span>
+                              {claimed ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-gold btn-sm"
+                                  onClick={() => {
+                                    navigator.clipboard?.writeText(claimed.voucherCode).catch(() => {});
+                                    setCopiedVoucherCode(claimed.voucherCode);
+                                    setTimeout(() => setCopiedVoucherCode(''), 2000);
+                                  }}
+                                >
+                                  <Ticket size={12} /> {copiedVoucherCode === claimed.voucherCode ? 'Tersalin!' : claimed.voucherCode}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="btn btn-outline btn-sm"
+                                  disabled={claimingPromoTitle === pr.title}
+                                  onClick={() => handleClaimMallPromo(activeMall, pr)}
+                                >
+                                  <Ticket size={12} /> {claimingPromoTitle === pr.title ? 'Mengklaim...' : 'Klaim Voucher'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* FLOOR GUIDE */}
@@ -1941,7 +1980,7 @@ export default function App() {
                 </p>
               </div>
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                <button type="button" className="btn btn-gold btn-lg" onClick={() => setShowPadelBooking(true)}>
+                <button type="button" className="btn btn-gold btn-lg btn-magnetic" onClick={() => setShowPadelBooking(true)}>
                   Booking Slot Online <ArrowRight size={16} />
                 </button>
                 <a href={BPC_PADEL.bookingUrl} target="_blank" rel="noopener noreferrer" className="btn btn-outline">
@@ -2150,6 +2189,7 @@ export default function App() {
         <AdminDashboard
           user={user}
           onBackHome={() => switchView('group')}
+          onMallPromosUpdated={refreshMallPromos}
           onCatalogUpdated={() => {
             fetch('/api/catalog')
               .then((r) => (r.ok ? r.json() : null))

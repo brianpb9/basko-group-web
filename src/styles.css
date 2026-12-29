@@ -4045,6 +4045,494 @@ textarea {
   }
 }
 
+/* ========================================================================= */
+/* REVISION 20: LUXURY MOTION, MAGNETIC BOOK NOW CTAs, REAL METAL VIP CARD   */
+/* & VERIFIED MALL TENANT LOGO PROMO CARDS                                   */
+/* ========================================================================= */
 
+@keyframes btnShimmerSweep {
+  0% {
+    transform: translateX(-140%) skewX(-24deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.9;
+  }
+  42% {
+    transform: translateX(260%) skewX(-24deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(260%) skewX(-24deg);
+    opacity: 0;
+  }
+}
 
+@keyframes bookGoldAura {
+  0%, 100% {
+    box-shadow:
+      0 10px 24px -10px rgba(176, 134, 48, 0.58),
+      0 0 0 0 rgba(212, 175, 95, 0.42);
+  }
+  50% {
+    box-shadow:
+      0 14px 30px -10px rgba(176, 134, 48, 0.78),
+      0 0 0 7px rgba(212, 175, 95, 0);
+  }
+}
 
+@keyframes cardMetalGlint {
+  0%, 100% {
+    transform: translateX(-130%) skewX(-22deg);
+  }
+  45%, 55% {
+    transform: translateX(230%) skewX(-22deg);
+  }
+}
+
+@keyframes heroSlowBreathe {
+  0% {
+    transform: scale(1.0);
+  }
+  100% {
+    transform: scale(1.055);
+  }
+}
+
+@keyframes fadeRiseIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Subtle cinematic hero breathe & staggered entrance */
+.hero-bg {
+  animation: heroSlowBreathe 20s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.hero-content {
+  animation: fadeRiseIn 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kpi-strip {
+  animation: fadeRiseIn 0.85s 0.12s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Smooth scroll-reveal transition (opt-in progressive enhancement) */
+.reveal-ready .reveal-section {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reveal-ready .reveal-section.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Irresistible Magnetic "Book Now" CTA Motion */
+.btn-magnetic {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.26s ease,
+    background 0.24s ease,
+    border-color 0.24s ease;
+}
+
+.btn-magnetic::after {
+  content: '';
+  position: absolute;
+  top: -15%;
+  left: -35%;
+  width: 44%;
+  height: 130%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.42) 50%,
+    transparent 100%
+  );
+  transform: translateX(-140%) skewX(-24deg);
+  animation: btnShimmerSweep 3.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.btn-magnetic.btn-gold,
+.btn-magnetic.capsule-cta {
+  animation: bookGoldAura 2.9s ease-in-out infinite;
+}
+
+.btn-magnetic:hover {
+  transform: translateY(-2.5px) scale(1.018);
+  box-shadow: 0 16px 32px -12px rgba(176, 134, 48, 0.65);
+}
+
+.btn-magnetic:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.btn-magnetic svg {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.btn-magnetic:hover svg:last-child {
+  transform: translateX(4px);
+}
+
+/* Tactile unit-box CTA pill on Beranda cards */
+.unit-box-cta {
+  transition: color 0.2s ease, transform 0.22s ease;
+}
+
+.unit-box:hover .unit-box-cta svg {
+  transform: translateX(4px);
+}
+
+.unit-box-cta svg {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Real Nano Banana Physical Metal VIP Card (Beranda Strip) */
+.privilege-card-visual.privilege-card-photo {
+  padding: 0;
+  width: 248px;
+  aspect-ratio: 1.574 / 1;
+  border-radius: 15px;
+  background: #0d0f14;
+  border: 1px solid rgba(232, 198, 120, 0.52);
+  box-shadow:
+    0 20px 42px -14px rgba(0, 0, 0, 0.78),
+    0 0 28px -12px rgba(212, 175, 95, 0.32);
+  transform-style: preserve-3d;
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.38s ease;
+}
+
+.privilege-card-visual.privilege-card-photo:hover {
+  transform: perspective(900px) rotateY(-6deg) rotateX(3deg) translateY(-4px) scale(1.025);
+  box-shadow:
+    0 26px 48px -12px rgba(0, 0, 0, 0.85),
+    0 0 36px -10px rgba(232, 198, 120, 0.48);
+}
+
+.privilege-card-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  border-radius: 14px;
+}
+
+.privilege-card-photo .pcard-sheen {
+  background: linear-gradient(
+    115deg,
+    transparent 26%,
+    rgba(255, 240, 196, 0.22) 48%,
+    rgba(255, 255, 255, 0.1) 52%,
+    transparent 68%
+  );
+  animation: cardMetalGlint 6.5s ease-in-out infinite;
+}
+
+.pcard-photo-overlay {
+  position: absolute;
+  left: 14px;
+  bottom: 11px;
+  right: 88px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.pcard-photo-code {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: rgba(244, 220, 160, 0.94);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+}
+
+.pcard-photo-holder {
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.88);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+/* Real Metal VIP Card inside MembershipModal (Logged-in & Preview) */
+.digital-member-card-photo-wrap {
+  display: grid;
+  gap: 14px;
+}
+
+.digital-metal-card-stage {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+  aspect-ratio: 1.574 / 1;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid rgba(232, 198, 120, 0.56);
+  box-shadow:
+    0 24px 48px -18px rgba(8, 13, 24, 0.72),
+    0 0 32px -12px rgba(212, 175, 95, 0.28);
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.digital-metal-card-stage:hover {
+  transform: perspective(1000px) rotateY(-4deg) rotateX(2deg) translateY(-2px);
+}
+
+.digital-metal-card-stage img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.digital-metal-overlay {
+  position: absolute;
+  left: 22px;
+  bottom: 18px;
+  right: 132px;
+  display: grid;
+  gap: 3px;
+  z-index: 2;
+}
+
+.digital-metal-code {
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #f4dca0;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+}
+
+.digital-metal-holder {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.94);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.92);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.digital-metal-tier-tag {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  background: rgba(11, 17, 31, 0.72);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(232, 198, 120, 0.55);
+  color: #f4dca0;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  padding: 5px 11px;
+  border-radius: 999px;
+  z-index: 2;
+}
+
+.digital-member-stats-card {
+  background: linear-gradient(135deg, #0b111f 0%, #141e35 100%);
+  color: #ffffff;
+  border: 1px solid rgba(212, 175, 95, 0.34);
+  border-radius: 18px;
+  padding: 18px 20px;
+  display: grid;
+  gap: 14px;
+}
+
+/* Verified Mall Promo Card with Real Tenant Brand Logo */
+.promo-tenant-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.promo-tenant-logo-box {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow: 0 6px 16px -10px rgba(15, 23, 42, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  padding: 3px;
+}
+
+.promo-tenant-logo-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 9px;
+  display: block;
+}
+
+.promo-tenant-fallback {
+  width: 100%;
+  height: 100%;
+  border-radius: 9px;
+  background: var(--night);
+  color: var(--gold-bright);
+  font-weight: 800;
+  font-size: 15px;
+  display: grid;
+  place-items: center;
+}
+
+.promo-tenant-meta {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 3px;
+}
+
+.promo-tenant-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.promo-tenant-brand {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.2;
+}
+
+.promo-tenant-unit {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  background: #f1f5f9;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.promo-card {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease, border-color 0.24s ease;
+}
+
+.promo-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 18px 34px -18px rgba(15, 23, 42, 0.24);
+  border-color: rgba(176, 134, 48, 0.38);
+}
+
+/* Admin Promo & Logo CMS Panel */
+.admin-promo-form-card {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 18px 20px;
+  margin-bottom: 18px;
+  display: grid;
+  gap: 14px;
+}
+
+.admin-promo-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.admin-logo-picker-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.admin-logo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.admin-logo-chip.active,
+.admin-logo-chip:hover {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px rgba(176, 134, 48, 0.18);
+}
+
+.admin-logo-chip img {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  object-fit: contain;
+}
+
+.admin-promo-preview-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px dashed rgba(176, 134, 48, 0.45);
+}
+
+@media (max-width: 720px) {
+  .privilege-card-visual.privilege-card-photo {
+    width: 230px;
+    margin: 0 auto;
+  }
+  .admin-promo-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-bg,
+  .hero-content,
+  .kpi-strip,
+  .btn-magnetic::after,
+  .btn-magnetic.btn-gold,
+  .btn-magnetic.capsule-cta,
+  .privilege-card-photo .pcard-sheen {
+    animation: none !important;
+  }
+  .reveal-ready .reveal-section {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+}

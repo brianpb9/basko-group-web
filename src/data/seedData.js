@@ -84,6 +84,10 @@ export const MEDIA = {
   sumbarHarau: {
     primary: '/images/sumbar-harau.jpg',
     fallback: '/images/sumbar-harau.jpg'
+  },
+  privilegeCard: {
+    primary: '/images/basko-privilege-card-v20.jpg',
+    fallback: '/images/basko-privilege-card-v20.jpg'
   }
 };
 
@@ -196,6 +200,148 @@ export const PROPERTIES = [
   }
 ];
 
+export const TENANT_LOGO_PRESETS = [
+  { id: 'uniqlo', label: 'Uniqlo', mallIds: ['basko-city-mall'], logoUrl: '/images/logos/uniqlo.svg' },
+  { id: 'cinema-xxi', label: 'Cinema XXI', mallIds: ['basko-city-mall'], logoUrl: '/images/logos/cinema-xxi.svg' },
+  { id: 'hypermart', label: 'Hypermart', mallIds: ['basko-city-mall'], logoUrl: '/images/logos/hypermart.svg' },
+  { id: 'fore-coffee', label: 'Fore Coffee', mallIds: ['basko-city-mall'], logoUrl: '/images/logos/fore-coffee.svg' },
+  { id: 'sociolla', label: 'Sociolla', mallIds: ['basko-city-mall'], logoUrl: '/images/logos/sociolla.svg' },
+  { id: 'samsung', label: 'Samsung', mallIds: ['basko-city-mall'], logoUrl: '/images/logos/samsung.svg' },
+  { id: 'adidas', label: 'Adidas', mallIds: ['basko-city-mall'], logoUrl: '/images/logos/adidas.svg' },
+  { id: 'funworld', label: 'Funworld Bowling', mallIds: ['basko-city-mall'], logoUrl: '/images/logos/funworld.svg' },
+  { id: 'matahari', label: 'Matahari Department Store', mallIds: ['basko-grand-mall'], logoUrl: '/images/logos/matahari.svg' },
+  { id: 'digimap', label: 'Digimap', mallIds: ['basko-grand-mall', 'basko-city-mall'], logoUrl: '/images/logos/digimap.svg' },
+  { id: 'jco', label: 'JCO', mallIds: ['basko-grand-mall'], logoUrl: '/images/logos/jco.svg' },
+  { id: 'timezone', label: 'Timezone', mallIds: ['basko-grand-mall'], logoUrl: '/images/logos/timezone.svg' },
+  { id: 'foodmart', label: 'Foodmart', mallIds: ['basko-grand-mall'], logoUrl: '/images/logos/foodmart.svg' },
+  { id: 'sport-station', label: 'Sport Station', mallIds: ['basko-grand-mall', 'basko-city-mall'], logoUrl: '/images/logos/sport-station.svg' },
+  { id: 'the-body-shop', label: 'The Body Shop', mallIds: ['basko-grand-mall'], logoUrl: '/images/logos/the-body-shop.svg' },
+  { id: 'solaria', label: 'Solaria', mallIds: ['basko-grand-mall', 'basko-city-mall'], logoUrl: '/images/logos/solaria.svg' }
+];
+
+export const SEED_MALL_PROMOS = [
+  {
+    id: 'promo-bcm-uniqlo',
+    mallId: 'basko-city-mall',
+    tenantId: 'bcm-uniqlo',
+    tenant: 'Uniqlo',
+    floor: 'GF',
+    unit: 'GF 4',
+    logoUrl: '/images/logos/uniqlo.svg',
+    tag: 'SEASON SALE',
+    title: 'LifeWear Holiday & Limited Offer s.d. 40%',
+    desc: 'Penawaran spesial koleksi AIRism, linen, dan busana harian keluarga di gerai resmi Uniqlo Basko City Mall.',
+    period: 'Berlaku Setiap Pekan · Unit GF 4',
+    active: true,
+    sortOrder: 1
+  },
+  {
+    id: 'promo-bcm-cinema-xxi',
+    mallId: 'basko-city-mall',
+    tenantId: 'bcm-cinema-xxi',
+    tenant: 'Cinema XXI',
+    floor: '2F',
+    unit: '2F 12',
+    logoUrl: '/images/logos/cinema-xxi.svg',
+    tag: 'ENTERTAINMENT',
+    title: 'Nonton 5 Studio + The Premiere & Combo XXI Cafe',
+    desc: 'Nikmati pengalaman bioskop 913 kursi di Lantai 2 dengan promo hemat popcorn & minuman khusus member Basko Privilege.',
+    period: 'Setiap Hari · Unit 2F 12',
+    active: true,
+    sortOrder: 2
+  },
+  {
+    id: 'promo-bcm-hypermart',
+    mallId: 'basko-city-mall',
+    tenantId: 'bcm-hypermart',
+    tenant: 'Hypermart',
+    floor: 'GF',
+    unit: 'GF 5',
+    logoUrl: '/images/logos/hypermart.svg',
+    tag: 'DAILY DEALS',
+    title: 'Promo Segar Mingguan & Hemat Belanja Keluarga',
+    desc: 'Potongan harga langsung produk segar, sembako, dan kebutuhan rumah tangga setiap akhir pekan di Hypermart BCM.',
+    period: 'Promo Mingguan Aktif · Unit GF 5',
+    active: true,
+    sortOrder: 3
+  },
+  {
+    id: 'promo-bcm-fore-coffee',
+    mallId: 'basko-city-mall',
+    tenantId: 'bcm-fore-coffee',
+    tenant: 'Fore Coffee',
+    floor: 'GF',
+    unit: 'GF 36',
+    logoUrl: '/images/logos/fore-coffee.svg',
+    tag: 'COFFEE TREATS',
+    title: 'Special Pairing Aren Latte & Pastry Hemat 25%',
+    desc: 'Tunjukkan kartu digital Basko Privilege di kasir Fore Coffee Lantai Dasar untuk menikmati paket kopi pilihan.',
+    period: 'Setiap Hari · Unit GF 36',
+    active: true,
+    sortOrder: 4
+  },
+  {
+    id: 'promo-bgm-matahari',
+    mallId: 'basko-grand-mall',
+    tenantId: 'bgm-31',
+    tenant: 'Matahari Department Store',
+    floor: '1F',
+    unit: '1F-31',
+    logoUrl: '/images/logos/matahari.svg',
+    tag: 'FASHION DEALS',
+    title: 'Weekend Family Deals Diskon Hingga 50%',
+    desc: 'Koleksi busana keluarga, sepatu, dan kebutuhan liburan dengan penawaran potongan harga spesial di Lantai 1.',
+    period: 'Setiap Akhir Pekan · Unit 1F-31',
+    active: true,
+    sortOrder: 5
+  },
+  {
+    id: 'promo-bgm-digimap',
+    mallId: 'basko-grand-mall',
+    tenantId: 'bgm-34',
+    tenant: 'Digimap',
+    floor: '1F',
+    unit: '1F-34',
+    logoUrl: '/images/logos/digimap.svg',
+    tag: 'APPLE AUTHORIZED',
+    title: 'Cicilan 0% iPhone, iPad & MacBook + Cashback Aksesori',
+    desc: 'Dapatkan produk resmi bergaransi Apple Authorized Reseller di Digimap Basko Grand Mall dengan promo bank rekanan.',
+    period: 'Berlangsung Bulan Ini · Unit 1F-34',
+    active: true,
+    sortOrder: 6
+  },
+  {
+    id: 'promo-bgm-jco',
+    mallId: 'basko-grand-mall',
+    tenantId: 'bgm-3',
+    tenant: 'JCO',
+    floor: 'GF',
+    unit: 'GF-3',
+    logoUrl: '/images/logos/jco.svg',
+    tag: 'CULINARY',
+    title: 'Paket 1 Dozen Donuts + 2 JCoffee Spesial Tamu Hotel',
+    desc: 'Promo bundling donat & kopi hangat langsung di pintu utama penghubung Grand Basko Hotel dan Basko Grand Mall.',
+    period: 'Setiap Hari · Unit GF-3',
+    active: true,
+    sortOrder: 7
+  },
+  {
+    id: 'promo-bgm-timezone',
+    mallId: 'basko-grand-mall',
+    tenantId: 'bgm-timezone',
+    tenant: 'Timezone',
+    floor: '2F',
+    unit: '2F-04',
+    logoUrl: '/images/logos/timezone.svg',
+    tag: 'FAMILY & PLAY',
+    title: 'Bonus Tizo Bermain Keluarga + Akses Langsung Lt. 2',
+    desc: 'Top-up Powercard Timezone Lantai 2 dan nikmati bonus Tizo tambahan untuk liburan keluarga dan tamu hotel.',
+    period: 'Aktif Setiap Hari · Unit 2F-04',
+    active: true,
+    sortOrder: 8
+  }
+];
+
 export const MALLS = [
   {
     id: 'basko-city-mall',
@@ -214,39 +360,10 @@ export const MALLS = [
       { value: '83', label: 'Tenant Resmi Terdaftar' },
       { value: '25.000 m²', label: 'Area Sewa · 3 Lantai Ritel' }
     ],
-    promos: [
-      {
-        tag: 'SEASON SALE',
-        tenant: 'Uniqlo · Adidas · Oh!Some',
-        title: 'Holiday & Year-End Lifestyle Sale s.d. 50%',
-        desc: 'Penawaran spesial koleksi LifeWear, sepatu olahraga, dan produk gaya hidup terkini di Lantai Dasar (GF).',
-        period: 'Periode Liburan & Akhir Tahun'
-      },
-      {
-        tag: 'ENTERTAINMENT',
-        tenant: 'Cinema XXI & The Premiere',
-        title: 'Nonton 5 Studio + The Premiere & Funworld Bowling',
-        desc: 'Pengalaman bioskop berkapasitas 913 kursi di Lantai 2 bersebelahan dengan Funworld Bowling & FuniFun!.',
-        period: 'Setiap Hari · Lt. 2 Unit 2F-12'
-      },
-      {
-        tag: 'HOME & GADGET',
-        tenant: 'Informa Electronics · Selma · Samsung',
-        title: 'Hemat Isi Rumah, Elektronik & Promo Community Fest',
-        desc: 'Cashback & harga spesial furnitur Kawan Lama Group di 1F serta event komunitas gaming & gadget di atrium BCM.',
-        period: 'Berlangsung Bulan Ini'
-      },
-      {
-        tag: 'DAILY DEALS',
-        tenant: 'Hypermart · Sociolla · Watsons',
-        title: 'Promo Segar Mingguan & Beauty Treats',
-        desc: 'Potongan langsung produk segar Hypermart di GF dan promo skincare/kosmetik pilihan di Lantai 1.',
-        period: 'Promo Mingguan Aktif'
-      }
-    ],
+    promos: SEED_MALL_PROMOS.filter((p) => p.mallId === 'basko-city-mall'),
     floors: [
-      { code: 'GF', name: 'Lantai Dasar (GF)', desc: 'Uniqlo, Hypermart, Adidas, Skechers, Fore Coffee, Djournal Coffee, Ichiban Sushi, Crocs, Samsung & Oh!Some.' },
-      { code: '1F', name: 'Lantai 1 (1F)', desc: 'Informa Electronics, Selma, Sociolla, Watsons, Funworld, Cardinal, Celcius, Bakso Lapangan Tembak & Cabe Merah.' },
+      { code: 'GF', name: 'Lantai Dasar (GF)', desc: 'Uniqlo, Hypermart, Adidas, Skechers, Fore Coffee, Djournal Coffee, Ichiban Sushi, Crocs, Samsung, Digimap & Oh!Some.' },
+      { code: '1F', name: 'Lantai 1 (1F)', desc: 'Selma, Sociolla, Watsons, Erafone, Funworld, Miniso, Cardinal, Celcius, Bakso Lapangan Tembak & Cabe Merah.' },
       { code: '2F', name: 'Lantai 2 (2F)', desc: 'Cinema XXI & The Premiere (5 studio, 913 kursi), Funworld Bowling, FuniFun!, Elzatta, Blibli & Gabino.' }
     ]
   },
@@ -267,40 +384,11 @@ export const MALLS = [
       { value: '10.000+', label: 'Ulasan Pengunjung' },
       { value: 'Lt. 4', label: 'Akses BPC Padel Full AC' }
     ],
-    promos: [
-      {
-        tag: 'FASHION DEALS',
-        tenant: 'Matahari Department Store',
-        title: 'Weekend Family Deals Diskon Hingga 50%',
-        desc: 'Koleksi busana keluarga, sepatu, dan kebutuhan liburan dengan penawaran potongan harga spesial di Lantai 1.',
-        period: 'Setiap Akhir Pekan · Lt. 1'
-      },
-      {
-        tag: 'TECH & SPORT',
-        tenant: 'Digimap & Sport Station',
-        title: 'Promo Cicilan 0% Apple & Sportswear Clearance',
-        desc: 'Dapatkan produk resmi Apple Authorized Reseller di Digimap dan diskon sepatu olahraga di Sport Station.',
-        period: 'Berlangsung Bulan Ini'
-      },
-      {
-        tag: 'CULINARY',
-        tenant: 'J.CO · Pizza Hut · Solaria · McDonald\'s',
-        title: 'Paket Santap Keluarga & Coffee Time',
-        desc: 'Promo bundling makan siang/malam keluarga serta kopi hangat langsung di pintu utama hotel & mall.',
-        period: 'Setiap Hari · GF & 2F'
-      },
-      {
-        tag: 'FAMILY & STAY',
-        tenant: 'Timezone & Foodmart Fresh',
-        title: 'Bonus Tizo Bermain & Promo Harian Foodmart',
-        desc: 'Bonus saldo permainan anak di Timezone Lantai 2 dan promo produk segar harian di Foodmart Fresh GF.',
-        period: 'Aktif Setiap Hari'
-      }
-    ],
+    promos: SEED_MALL_PROMOS.filter((p) => p.mallId === 'basko-grand-mall'),
     floors: [
-      { code: 'GF', name: 'Lantai Dasar', desc: 'Foodmart Fresh, J.CO Donuts & Coffee, Pizza Hut, KFC, McDonald\'s Kiosk, Mako / BreadTalk & perbankan.' },
-      { code: '1F', name: 'Lantai 1', desc: 'Matahari Department Store, Digimap (Apple Authorized), Sport Station, Miniso & gerai fashion.' },
-      { code: '2F', name: 'Lantai 2 & Akses Lt. 4', desc: 'Timezone, Solaria, food court keluarga, optik & akses langsung menuju BPC Padel Padang di Lantai 4.' }
+      { code: 'GF', name: 'Lantai Dasar', desc: 'Foodmart, JCO, Mako, Miniso, Erafone, Guardian, The Body Shop, Solaria, Roti\'O & Mixue.' },
+      { code: '1F', name: 'Lantai 1', desc: 'Matahari Department Store, Digimap (Apple Authorized), Sport Station, KFC, MR.DIY & Giordano.' },
+      { code: '2F', name: 'Lantai 2 & Akses Lt. 4', desc: 'Timezone, Mc Donalds, Fun Station, Wacoal & akses langsung menuju BPC Padel Padang di Lantai 4.' }
     ]
   }
 ];
