@@ -771,11 +771,24 @@ export default function App() {
               {/* BASKO PRIVILEGE — REAL NANO BANANA PHYSICAL METAL VIP CARD */}
               <div className="privilege-strip" id="basko-privilege">
                 <div className="privilege-strip-inner">
-                  {/* Tactile Physical Metal Member Card */}
+                  {/* Tactile Physical Metal Member Card with Interactive 3D Tilt */}
                   <button
                     type="button"
                     className="privilege-card-visual privilege-card-photo"
                     onClick={() => setMembershipModalTab('card')}
+                    onMouseMove={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const x = (e.clientX - rect.left) / rect.width;
+                      const y = (e.clientY - rect.top) / rect.height;
+                      e.currentTarget.style.setProperty('--ry', `${((x - 0.5) * 14).toFixed(2)}deg`);
+                      e.currentTarget.style.setProperty('--rx', `${((0.5 - y) * 10).toFixed(2)}deg`);
+                      e.currentTarget.style.setProperty('--gx', `${(x * 100).toFixed(1)}%`);
+                      e.currentTarget.style.setProperty('--gy', `${(y * 100).toFixed(1)}%`);
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.setProperty('--rx', '0deg');
+                      e.currentTarget.style.setProperty('--ry', '0deg');
+                    }}
                     aria-label="Buka Kartu Digital Basko Privilege"
                   >
                     <img
@@ -896,8 +909,8 @@ export default function App() {
                         <h3 className="unit-box-title">Grand Basko Hotel</h3>
                         <div className="unit-box-footer">
                           <span className="unit-box-fact tabular">Mulai Rp 540 rb</span>
-                          <span className="unit-box-cta">
-                            Booking <ArrowRight size={13} />
+                          <span className="unit-cta-pill btn-magnetic">
+                            Book Now <ArrowRight size={12} />
                           </span>
                         </div>
                       </div>
@@ -923,8 +936,8 @@ export default function App() {
                         <h3 className="unit-box-title">Basko City Resort</h3>
                         <div className="unit-box-footer">
                           <span className="unit-box-fact tabular">Mulai Rp 1,29 jt</span>
-                          <span className="unit-box-cta">
-                            Pre-Book <ArrowRight size={13} />
+                          <span className="unit-cta-pill btn-magnetic">
+                            Book Now <ArrowRight size={12} />
                           </span>
                         </div>
                       </div>
@@ -1590,7 +1603,7 @@ export default function App() {
                           >
                             {canBook ? (
                               <>
-                                Pesan Kamar Ini <ArrowRight size={15} />
+                                Book Now · Pesan Kamar <ArrowRight size={15} />
                               </>
                             ) : (
                               'Penuh pada Tanggal Ini'
