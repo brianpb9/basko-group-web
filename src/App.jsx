@@ -28,7 +28,8 @@ import {
   ArrowLeft,
   ExternalLink,
   Trophy,
-  Megaphone
+  Megaphone,
+  Receipt
 } from 'lucide-react';
 import {
   auth,
@@ -48,6 +49,7 @@ import {
   SEED_MALL_PROMOS,
   SUMBAR_TOURISM
 } from './data/seedData.js';
+import { getTenantBrandInfo } from './data/tenantBrands.js';
 import {
   SEO_ROUTES,
   PADANG_CORRIDORS,
@@ -63,6 +65,9 @@ import InquiryModal from './components/InquiryModal.jsx';
 import MembershipModal from './components/MembershipModal.jsx';
 import PadelBookingModal from './components/PadelBookingModal.jsx';
 import AdminDashboard from './components/AdminDashboard.jsx';
+import MallFloorMap from './components/MallFloorMap.jsx';
+import ReceiptClaimModal from './components/ReceiptClaimModal.jsx';
+import FloatingConcierge from './components/FloatingConcierge.jsx';
 
 function formatIDR(num) {
   return new Intl.NumberFormat('id-ID', {
@@ -171,6 +176,8 @@ export default function App() {
   const [rooms, setRooms] = useState(SEED_ROOMS);
   const [tenants, setTenants] = useState(SEED_TENANTS);
   const [mallPromos, setMallPromos] = useState(SEED_MALL_PROMOS);
+  const [showReceiptClaim, setShowReceiptClaim] = useState(false);
+  const directoryRef = useRef(null);
   const [bookings, setBookings] = useState([]);
   const [inquiries, setInquiries] = useState([]);
 
@@ -1782,6 +1789,9 @@ export default function App() {
                       {list.map((pr) => {
                         const promoKey = pr.id || `${activeMall.id}::${pr.title}`;
                         const claimed = claimedVouchers[`${activeMall.id}::${pr.title}`];
+                        const brandInfo = getTenantBrandInfo(pr.tenant);
+                        const resolvedLogo = pr.logoUrl || brandInfo.logoUrl;
+                        const resolvedWebsite = pr.websiteUrl || brandInfo.websiteUrl;
                         const initials = String(pr.tenant || 'B')
                           .split(/\s+/)
                           .filter(Boolean)
@@ -1793,8 +1803,8 @@ export default function App() {
                           <div key={promoKey} className="promo-card">
                             <div className="promo-tenant-header">
                               <div className="promo-tenant-logo-box">
-                                {pr.logoUrl ? (
-                                  <img src={pr.logoUrl} alt={`Logo ${pr.tenant}`} loading="lazy" />
+                                {resolvedLogo ? (
+                                  <img src={resolvedLogo} alt={`Logo ${pr.tenant}`} loading="lazy" />
                                 ) : (
                                   <span className="promo-tenant-fallback">{initials}</span>
                                 )}
@@ -1815,28 +1825,41 @@ export default function App() {
                             <p>{pr.desc}</p>
                             <div className="promo-foot" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                               <span>{pr.period}</span>
-                              {claimed ? (
-                                <button
-                                  type="button"
-                                  className="btn btn-gold btn-sm"
-                                  onClick={() => {
-                                    navigator.clipboard?.writeText(claimed.voucherCode).catch(() => {});
-                                    setCopiedVoucherCode(claimed.voucherCode);
-                                    setTimeout(() => setCopiedVoucherCode(''), 2000);
-                                  }}
-                                >
-                                  <Ticket size={12} /> {copiedVoucherCode === claimed.voucherCode ? 'Tersalin!' : claimed.voucherCode}
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  className="btn btn-outline btn-sm"
-                                  disabled={claimingPromoTitle === pr.title}
-                                  onClick={() => handleClaimMallPromo(activeMall, pr)}
-                                >
-                                  <Ticket size={12} /> {claimingPromoTitle === pr.title ? 'Mengklaim...' : 'Klaim Voucher'}
-                                </button>
-                              )}
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                {resolvedWebsite && (
+                                  <a
+                                    href={resolvedWebsite}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="tenant-ext-link"
+                                    title={`Kunjungi website resmi ${pr.tenant}`}
+                                  >
+                                    Website <ExternalLink size={11} />
+                                  </a>
+                                )}
+                                {claimed ? (
+                                  <button
+                                    type="button"
+                                    className="btn btn-gold btn-sm"
+                                    onClick={() => {
+                                      navigator.clipboard?.writeText(claimed.voucherCode).catch(() => {});
+                                      setCopiedVoucherCode(claimed.voucherCode);
+                                      setTimeout(() => setCopiedVoucherCode(''), 2000);
+                                    }}
+                                  >
+                                    <Ticket size={12} /> {copiedVoucherCode === claimed.voucherCode ? 'Tersalin!' : claimed.voucherCode}
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline btn-sm"
+                                    disabled={claimingPromoTitle === pr.title}
+                                    onClick={() => handleClaimMallPromo(activeMall, pr)}
+                                  >
+                                    <Ticket size={12} /> {claimingPromoTitle === pr.title ? 'Mengklaim...' : 'Klaim Voucher'}
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           </div>
                         );
@@ -1846,19 +1869,42 @@ export default function App() {
                 })()}
               </div>
 
-              {/* FLOOR GUIDE */}
-              <div className="floor-cards">
-                {activeMall.floors.map((fl) => (
-                  <div key={fl.code} className="floor-card">
-                    <span className="floor-code">{fl.code}</span>
-                    <h4>{fl.name}</h4>
-                    <p>{fl.desc}</p>
-                  </div>
-                ))}
+              {/* O2O SYNERGY: SHOPPING RECEIPT -> HOTEL POINTS */}
+              <div className="receipt-synergy-bar">
+                <div style={{ maxWidth: 600 }}>
+                  <span className="section-kicker" style={{ color: 'var(--gold-bright)', marginBottom: 4 }}>
+                    Sinergi Belanja Mall × Hotel · Basko Privilege
+                  </span>
+                  <h4 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 800, color: '#fff' }}>
+                    Simpan Struk Belanja Anda — Tukar Jadi Poin Menginap di Hotel!
+                  </h4>
+                  <p style={{ margin: 0, fontSize: 13, color: 'rgba(255,255,255,0.78)', lineHeight: 1.55 }}>
+                    Belanja min. Rp 50.000 di tenant resmi {activeMall.name} otomatis meraih 1 Poin / Rp 10.000 untuk diskon kamar Grand Basko Hotel &amp; Basko City Resort.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-gold btn-magnetic"
+                  onClick={() => setShowReceiptClaim(true)}
+                >
+                  <Receipt size={15} /> Klaim Poin Struk Belanja <ArrowRight size={14} />
+                </button>
               </div>
 
+              {/* INTERACTIVE ARCHITECTURAL MALL FLOOR MAP */}
+              <MallFloorMap
+                mallId={activeMall.id}
+                tenants={tenants}
+                onSelectFloorDirectory={(floorCode) => {
+                  setTenantFloor(floorCode);
+                  setShowAllTenants(true);
+                  directoryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+                onNavigateView={switchView}
+              />
+
               {/* INTERACTIVE TENANT DIRECTORY */}
-              <div className="directory-panel">
+              <div ref={directoryRef} className="directory-panel">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18, flexWrap: 'wrap', gap: 10 }}>
                   <h3 style={{ margin: 0, fontSize: 21, fontWeight: 800 }}>Direktori Tenant · {activeMall.name}</h3>
                   <span style={{ fontSize: 13, color: 'var(--muted)', fontWeight: 600 }}>Menampilkan {filteredTenants.length} gerai</span>
@@ -1925,21 +1971,48 @@ export default function App() {
                 ) : (
                   <>
                     <div className="tenant-grid">
-                      {visibleTenants.map((tenant) => (
-                        <div key={tenant.id} className="tenant-card">
-                          <div className="tenant-top">
-                            <span className="tenant-name">{tenant.name}</span>
-                            <span className="tenant-floor">{tenant.floor} · {tenant.unit}</span>
-                          </div>
-                          <span className="tenant-cat">{tenant.category}</span>
-                          <p className="tenant-desc">{tenant.highlight}</p>
-                          {tenant.isAnchor && (
-                            <div className="tenant-meta">
-                              <strong style={{ color: 'var(--brand)' }}>Anchor Tenant</strong>
+                      {visibleTenants.map((tenant) => {
+                        const brand = getTenantBrandInfo(tenant.name);
+                        return (
+                          <div key={tenant.id} className="tenant-card">
+                            <div className="tenant-head-row">
+                              {brand.logoUrl && (
+                                <div className="tenant-card-logo">
+                                  <img src={brand.logoUrl} alt={`Logo ${tenant.name}`} loading="lazy" />
+                                </div>
+                              )}
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div className="tenant-top" style={{ marginBottom: 2 }}>
+                                  <span className="tenant-name">{tenant.name}</span>
+                                  <span className="tenant-floor">{tenant.floor} · {tenant.unit}</span>
+                                </div>
+                                <span className="tenant-cat">{tenant.category}</span>
+                              </div>
                             </div>
-                          )}
-                        </div>
-                      ))}
+                            <p className="tenant-desc">{tenant.highlight}</p>
+                            {(tenant.isAnchor || brand.websiteUrl) && (
+                              <div className="tenant-card-footer">
+                                {tenant.isAnchor ? (
+                                  <strong style={{ color: 'var(--brand)', fontSize: 12 }}>Anchor Tenant</strong>
+                                ) : (
+                                  <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>Gerai Resmi</span>
+                                )}
+                                {brand.websiteUrl && (
+                                  <a
+                                    href={brand.websiteUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="tenant-ext-link"
+                                    title={`Buka website resmi ${tenant.name}`}
+                                  >
+                                    Website Resmi <ExternalLink size={11} />
+                                  </a>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
 
                     {!isTenantFiltered && filteredTenants.length > 12 && (
@@ -2331,6 +2404,25 @@ export default function App() {
               syncDocumentSeo('/');
             }
           }}
+        />
+      )}
+
+      {showReceiptClaim && (
+        <ReceiptClaimModal
+          user={user}
+          defaultMallId={activeMallId}
+          onClaimed={(updatedMember) => {
+            if (updatedMember) handleSaveMemberProfile(updatedMember);
+          }}
+          onClose={() => setShowReceiptClaim(false)}
+        />
+      )}
+
+      {activeView !== 'admin' && (
+        <FloatingConcierge
+          onNavigateView={switchView}
+          onOpenReceiptClaim={() => setShowReceiptClaim(true)}
+          onOpenMembership={() => setMembershipModalTab('card')}
         />
       )}
     </div>

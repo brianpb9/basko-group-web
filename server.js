@@ -1004,6 +1004,17 @@ function sanitizeMallPromoPayload(body = {}, isPartial = false) {
     out.logoUrl = validLogo;
   }
 
+  if (body.websiteUrl !== undefined) {
+    const rawWeb = String(body.websiteUrl || '').trim();
+    if (!rawWeb) {
+      out.websiteUrl = '';
+    } else if (/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(rawWeb) && rawWeb.length <= 400) {
+      out.websiteUrl = rawWeb;
+    } else {
+      return { error: 'URL website tenant harus diawali https:// yang valid.' };
+    }
+  }
+
   if (!isPartial || body.tag !== undefined) {
     out.tag = String(body.tag || 'PROMO TENANT').trim().toUpperCase().slice(0, 32) || 'PROMO TENANT';
   }
@@ -1055,6 +1066,107 @@ app.get('/api/mall-promos', async (req, res) => {
   } catch (err) {
     const fallback = SEED_MALL_PROMOS.filter((p) => p.active && (!mallFilter || p.mallId === mallFilter));
     return res.json({ promos: fallback, logoPresets: TENANT_LOGO_PRESETS, source: 'fallback' });
+  }
+});
+
+// =========================================================================
+// MALL SHOPPING RECEIPT -> BASKO PRIVILEGE POINTS ENGINE (O2O SYNERGY)
+// =========================================================================
+app.get('/api/receipts/mine', requireAuth, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  try {
+    const snap = await adminDb
+      .collection('mall_receipts')
+      .where('ownerId', '==', req.user.uid)
+      .get();
+    const receipts = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    return res.json({ receipts });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal memuat riwayat klaim struk.' });
+  }
+});
+
+app.post('/api/receipts/claim', requireAuth, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const allowedMalls = new Set(['basko-city-mall', 'basko-grand-mall']);
+  const mallId = String(req.body?.mallId || '').trim();
+  const tenant = String(req.body?.tenant || '').trim().slice(0, 120);
+  const receiptNumberRaw = String(req.body?.receiptNumber || '').trim().toUpperCase();
+  const receiptKeyClean = receiptNumberRaw.replace(/[^A-Z0-9-]/g, '').slice(0, 48);
+  const amount = Math.trunc(Number(req.body?.amount));
+  const purchaseDate = String(req.body?.purchaseDate || new Date().toISOString().slice(0, 10)).trim();
+
+  if (!allowedMalls.has(mallId)) return res.status(400).json({ error: 'Pilih mall yang valid.' });
+  if (tenant.length < 2) return res.status(400).json({ error: 'Pilih atau masukkan nama tenant tempat belanja.' });
+  if (receiptKeyClean.length < 4) return res.status(400).json({ error: 'Nomor struk / invoice minimal 4 karakter.' });
+  if (!Number.isFinite(amount) || amount < 50000 || amount > 100000000) {
+    return res.status(400).json({ error: 'Nominal struk minimal Rp 50.000 dan maksimal Rp 100.000.000.' });
+  }
+
+  try {
+    const docId = `${mallId}_${receiptKeyClean}`;
+    const receiptRef = adminDb.collection('mall_receipts').doc(docId);
+    const memberRef = adminDb.collection('members').doc(req.user.uid);
+    const pointsEarned = Math.max(5, Math.floor(amount / 10000));
+
+    const result = await adminDb.runTransaction(async (tx) => {
+      const [rSnap, mSnap] = await Promise.all([tx.get(receiptRef), tx.get(memberRef)]);
+      if (rSnap.exists) {
+        const err = new Error('Nomor struk ini sudah pernah diklaim menjadi poin Basko Privilege.');
+        err.httpStatus = 409;
+        throw err;
+      }
+
+      const nowIso = new Date().toISOString();
+      const existingMember = mSnap.exists ? mSnap.data() : null;
+      const prevPoints = existingMember ? Number(existingMember.points) || 250 : 250;
+      const prevSpend = existingMember ? Number(existingMember.totalSpend) || 0 : 0;
+      const prevNights = existingMember ? Number(existingMember.totalNights) || 0 : 0;
+      const memberCode = existingMember?.code || makeMemberCode(req.user.uid, '');
+
+      const receiptDoc = {
+        ownerId: req.user.uid,
+        ownerEmail: req.user.email || '',
+        mallId,
+        mallName: mallId === 'basko-city-mall' ? 'Basko City Mall' : 'Basko Grand Mall',
+        tenant,
+        receiptNumber: receiptKeyClean,
+        amount,
+        purchaseDate,
+        pointsEarned,
+        status: 'credited',
+        createdAt: nowIso
+      };
+
+      const nextSpend = prevSpend + amount;
+      const updatedMember = {
+        uid: req.user.uid,
+        active: true,
+        name: existingMember?.name || req.user.name || 'Member Basko',
+        email: existingMember?.email || req.user.email || '',
+        whatsapp: existingMember?.whatsapp || '',
+        code: memberCode,
+        referralCode: existingMember?.referralCode || `BASKO-${memberCode.slice(-4)}`,
+        tier: computeMemberTier(prevNights, nextSpend),
+        points: prevPoints + pointsEarned,
+        totalNights: prevNights,
+        totalSpend: nextSpend,
+        bookingsCount: Number(existingMember?.bookingsCount) || 0,
+        rsvpResort: Boolean(existingMember?.rsvpResort),
+        joinedAt: existingMember?.joinedAt || nowIso,
+        updatedAt: nowIso
+      };
+
+      tx.set(receiptRef, receiptDoc);
+      tx.set(memberRef, updatedMember, { merge: true });
+      return { receipt: { id: docId, ...receiptDoc }, pointsEarned, member: updatedMember };
+    });
+
+    return res.status(201).json(result);
+  } catch (err) {
+    return res.status(err?.httpStatus || 500).json({ error: err?.message || 'Gagal mengklaim poin struk belanja.' });
   }
 });
 

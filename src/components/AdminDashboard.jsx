@@ -27,6 +27,7 @@ import {
   isEmbeddedPreview
 } from '../firebase.js';
 import { SEED_TENANTS, TENANT_LOGO_PRESETS } from '../data/seedData.js';
+import { getTenantBrandInfo } from '../data/tenantBrands.js';
 import { apiFetch } from '../lib/api.js';
 import { formatPaymentBadge } from '../lib/voucherUtils.js';
 
@@ -45,6 +46,7 @@ const EMPTY_PROMO_FORM = {
   floor: 'GF',
   unit: 'GF 4',
   logoUrl: '/images/logos/uniqlo.svg',
+  websiteUrl: 'https://www.uniqlo.com/id/id/',
   tag: 'SEASON SALE',
   title: '',
   desc: '',
@@ -250,7 +252,8 @@ export default function AdminDashboard({ user, onBackHome, onCatalogUpdated, onM
 
   function handlePromoMallChange(nextMallId) {
     const firstTenant = SEED_TENANTS.find((t) => t.mallId === nextMallId);
-    const matchedLogo = firstTenant ? findPresetLogoForTenant(firstTenant.name) : '';
+    const brand = firstTenant ? getTenantBrandInfo(firstTenant.name) : { logoUrl: '', websiteUrl: '' };
+    const matchedLogo = brand.logoUrl || (firstTenant ? findPresetLogoForTenant(firstTenant.name) : '');
     setPromoForm((prev) => ({
       ...prev,
       mallId: nextMallId,
@@ -258,21 +261,24 @@ export default function AdminDashboard({ user, onBackHome, onCatalogUpdated, onM
       tenant: firstTenant?.name || '',
       floor: firstTenant?.floor || '',
       unit: firstTenant?.unit || '',
-      logoUrl: matchedLogo || prev.logoUrl
+      logoUrl: matchedLogo || prev.logoUrl,
+      websiteUrl: brand.websiteUrl || ''
     }));
   }
 
   function handlePromoTenantSelect(tenantId) {
     const found = mallTenantsForForm.find((t) => t.id === tenantId);
     if (!found) return;
-    const matchedLogo = findPresetLogoForTenant(found.name);
+    const brand = getTenantBrandInfo(found.name);
+    const matchedLogo = brand.logoUrl || findPresetLogoForTenant(found.name);
     setPromoForm((prev) => ({
       ...prev,
       tenantId: found.id,
       tenant: found.name,
       floor: found.floor || '',
       unit: found.unit || '',
-      logoUrl: matchedLogo || prev.logoUrl
+      logoUrl: matchedLogo || prev.logoUrl,
+      websiteUrl: brand.websiteUrl || prev.websiteUrl
     }));
   }
 
@@ -321,13 +327,15 @@ export default function AdminDashboard({ user, onBackHome, onCatalogUpdated, onM
 
   function handleEditMallPromo(pr) {
     setEditingPromoId(pr.id);
+    const brand = getTenantBrandInfo(pr.tenant);
     setPromoForm({
       mallId: pr.mallId || 'basko-city-mall',
       tenantId: pr.tenantId || '',
       tenant: pr.tenant || '',
       floor: pr.floor || '',
       unit: pr.unit || '',
-      logoUrl: pr.logoUrl || '',
+      logoUrl: pr.logoUrl || brand.logoUrl || '',
+      websiteUrl: pr.websiteUrl || brand.websiteUrl || '',
       tag: pr.tag || 'PROMO TENANT',
       title: pr.title || '',
       desc: pr.desc || '',
@@ -948,6 +956,16 @@ export default function AdminDashboard({ user, onBackHome, onCatalogUpdated, onM
                   value={promoForm.desc}
                   onChange={(e) => setPromoForm((p) => ({ ...p, desc: e.target.value }))}
                   placeholder="Jelaskan mekanisme promo, syarat singkat, atau bonus member..."
+                />
+              </div>
+
+              <div className="form-field">
+                <label>Link Website Resmi Tenant / Halaman Promo (Opsional)</label>
+                <input
+                  type="url"
+                  value={promoForm.websiteUrl || ''}
+                  onChange={(e) => setPromoForm((p) => ({ ...p, websiteUrl: e.target.value }))}
+                  placeholder="https://www.uniqlo.com/id/id/"
                 />
               </div>
 

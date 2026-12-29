@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="Oh!Some">
+  <rect width="96" height="96" rx="14" fill="#FFD400"/>
+  <circle cx="48" cy="34" r="12" fill="#111111"/>
+  <text x="48" y="39" fill="#FFD400" font-family="Helvetica Neue, Arial, sans-serif" font-size="14" font-weight="900" text-anchor="middle">OH!</text>
+  <text x="48" y="70" fill="#111111" font-family="Helvetica Neue, Arial, sans-serif" font-size="15.5" font-weight="900" text-anchor="middle" letter-spacing="0.4">OH!SOME</text>
+</svg>
