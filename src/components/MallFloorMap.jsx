@@ -16,16 +16,16 @@ const FLOOR_BLUEPRINTS = {
             id: 'bcm-gf-fashion',
             label: 'LifeWear & Sport',
             short: 'Uniqlo · Adidas · Skechers',
-            x: 18, y: 18, w: 184, h: 108,
+            x: 18, y: 18, w: 192, h: 106,
             accent: '#b08630',
             wayfinding: 'Sayap Barat · Pintu Utama Drop-Off Bypass',
             keywords: ['uniqlo', 'adidas', 'skechers', 'crocs', 'oh!some', 'sport station', 'polo']
           },
           {
             id: 'bcm-gf-atrium',
-            label: 'Atrium Maroko & Tech',
-            short: 'Samsung · Digimap · Samsonite',
-            x: 214, y: 18, w: 172, h: 108,
+            label: 'Atrium & Tech',
+            short: 'Samsung · Digimap · Palace',
+            x: 224, y: 18, w: 192, h: 106,
             accent: '#1d4ed8',
             wayfinding: 'Atrium Tengah · Eskalator & Event Plaza',
             keywords: ['samsung', 'digimap', 'the palace', 'samsonite', 'giordano', 'c&f', 'iqos']
@@ -34,7 +34,7 @@ const FLOOR_BLUEPRINTS = {
             id: 'bcm-gf-hyper',
             label: 'Hypermart & Optik',
             short: 'Hypermart · Optik Melawai',
-            x: 398, y: 18, w: 184, h: 108,
+            x: 430, y: 18, w: 192, h: 106,
             accent: '#0052a5',
             wayfinding: 'Sayap Timur · Akses Parkir Langsung',
             keywords: ['hypermart', 'optik melawai', 'optik tunggal']
@@ -42,8 +42,8 @@ const FLOOR_BLUEPRINTS = {
           {
             id: 'bcm-gf-culinary',
             label: 'Promenade Kuliner & Kafe',
-            short: 'Fore · Djournal · Ichiban · Solaria',
-            x: 18, y: 148, w: 564, h: 86,
+            short: 'Fore Coffee · Djournal · Ichiban Sushi · Solaria',
+            x: 18, y: 168, w: 604, h: 88,
             accent: '#0f766e',
             wayfinding: 'Koridor Selatan · Teras Kuliner & Kopi',
             keywords: ['fore coffee', 'djournal', 'ichiban sushi', 'solaria', 'a&w', "d'cost", 'ta wan', 'chatime', 'mixue', "roti'o", 'ramen 1']
@@ -59,16 +59,16 @@ const FLOOR_BLUEPRINTS = {
             id: 'bcm-1f-beauty',
             label: 'Beauty & Wellness',
             short: 'Sociolla · Watsons · Guardian',
-            x: 18, y: 18, w: 184, h: 108,
+            x: 18, y: 18, w: 192, h: 106,
             accent: '#db2777',
             wayfinding: 'Sayap Barat Lt. 1 · Dekat Eskalator Utara',
             keywords: ['sociolla', 'watsons', 'guardian', 'azwa']
           },
           {
             id: 'bcm-1f-home',
-            label: 'Home & Gadget 1F',
+            label: 'Home & Gadget',
             short: 'Selma · Erafone · Miniso',
-            x: 214, y: 18, w: 172, h: 108,
+            x: 224, y: 18, w: 192, h: 106,
             accent: '#1d4ed8',
             wayfinding: 'Koridor Tengah Lt. 1 · Akses Lift Utama',
             keywords: ['selma', 'erafone', 'miniso', 'playworks', 'zoom watch']
@@ -76,8 +76,8 @@ const FLOOR_BLUEPRINTS = {
           {
             id: 'bcm-1f-fashion',
             label: 'Fashion & Kids',
-            short: 'Cardinal · Executive · Kidz Station',
-            x: 398, y: 18, w: 184, h: 108,
+            short: 'Cardinal · Executive · Kidz',
+            x: 430, y: 18, w: 192, h: 106,
             accent: '#b08630',
             wayfinding: 'Sayap Timur Lt. 1 · Galeri Busana Keluarga',
             keywords: ['cardinal', 'executive', 'celcius', 'kidz station', 'urban&co', 'triset', 'oxygen', 'logo jeans', 'andrew smith']
@@ -85,8 +85,8 @@ const FLOOR_BLUEPRINTS = {
           {
             id: 'bcm-1f-play',
             label: 'Funworld & Kuliner 1F',
-            short: "Funworld · People's Cafe · Haraku",
-            x: 18, y: 148, w: 564, h: 86,
+            short: "Funworld · The People's Cafe · Haraku Ramen · XXI Cafe",
+            x: 18, y: 168, w: 604, h: 88,
             accent: '#0f766e',
             wayfinding: 'Koridor Selatan Lt. 1 · Area Keluarga & Kafe',
             keywords: ['funworld', "the people's cafe", 'haraku', 'bakso lapangan', 'cabe merah', 'shigeru', 'xxi cafe', 'sour sally']
@@ -102,7 +102,7 @@ const FLOOR_BLUEPRINTS = {
             id: 'bcm-2f-xxi',
             label: 'Cinema XXI & The Premiere',
             short: '5 Studio · 913 Kursi · Unit 2F 12',
-            x: 18, y: 18, w: 274, h: 118,
+            x: 18, y: 18, w: 294, h: 106,
             accent: '#b08630',
             wayfinding: 'Sayap Barat Lt. 2 · Lobi Bioskop Utama',
             keywords: ['cinema xxi', 'photomatter']
@@ -111,7 +111,7 @@ const FLOOR_BLUEPRINTS = {
             id: 'bcm-2f-bowling',
             label: 'Funworld Bowling & Kids',
             short: 'Bowling · FuniFun! · Kidzlandia',
-            x: 308, y: 18, w: 274, h: 118,
+            x: 328, y: 18, w: 294, h: 106,
             accent: '#1d4ed8',
             wayfinding: 'Sayap Timur Lt. 2 · Zona Hiburan Keluarga',
             keywords: ['funworld bowling', 'funifun', 'kidzlandia']
@@ -119,8 +119,8 @@ const FLOOR_BLUEPRINTS = {
           {
             id: 'bcm-2f-lifestyle',
             label: 'Lifestyle & Akses Resort',
-            short: 'Blibli · Elzatta · Gabino · Lift Resort Lt. 3–4',
-            x: 18, y: 154, w: 564, h: 80,
+            short: 'Blibli · Elzatta · Gabino · Lift Basko City Resort Lt. 3–4',
+            x: 18, y: 168, w: 604, h: 88,
             accent: '#0f766e',
             wayfinding: 'Koridor Selatan Lt. 2 · Koneksi Basko City Resort (2027)',
             keywords: ['blibli', 'elzatta', 'gabino', 'ob fit', 'naughty', 'minoshe', 'kebab', 'reddog']
@@ -140,9 +140,9 @@ const FLOOR_BLUEPRINTS = {
         zones: [
           {
             id: 'bgm-gf-hotel-link',
-            label: 'Akses Hotel (45 m) & Kafe',
-            short: "J.CO · Mako · Roti'O · Pintu Hotel",
-            x: 18, y: 18, w: 184, h: 108,
+            label: 'Akses Hotel (45 m)',
+            short: "J.CO · Mako · Roti'O",
+            x: 18, y: 18, w: 192, h: 106,
             accent: '#b08630',
             wayfinding: 'Pintu Utama Penghubung Grand Basko Hotel (1 Menit Jalan Kaki)',
             keywords: ['jco', 'mako', "roti'o", 'mixue'],
@@ -150,18 +150,18 @@ const FLOOR_BLUEPRINTS = {
           },
           {
             id: 'bgm-gf-daily',
-            label: 'Foodmart Fresh & Beauty',
-            short: 'Foodmart · The Body Shop · Guardian',
-            x: 214, y: 18, w: 172, h: 108,
+            label: 'Foodmart & Beauty',
+            short: 'Foodmart · Body Shop',
+            x: 224, y: 18, w: 192, h: 106,
             accent: '#15803d',
             wayfinding: 'Atrium Tengah GF · Supermarket & Perawatan Tubuh',
             keywords: ['foodmart', 'the body shop', 'guardian']
           },
           {
             id: 'bgm-gf-lifestyle',
-            label: 'Miniso, Gadget & Fashion',
-            short: 'Miniso · Erafone · The Executive',
-            x: 398, y: 18, w: 184, h: 108,
+            label: 'Miniso & Gadget',
+            short: 'Miniso · Erafone · Executive',
+            x: 430, y: 18, w: 192, h: 106,
             accent: '#1d4ed8',
             wayfinding: 'Sayap Utara GF · Akses Jl. Prof. Dr. Hamka',
             keywords: ['miniso', 'erafone', 'the executive', 'wrangler', 'polo ralph']
@@ -170,7 +170,7 @@ const FLOOR_BLUEPRINTS = {
             id: 'bgm-gf-dining',
             label: 'Koridor Kuliner GF',
             short: 'Solaria · Eat Sosis · Tutupu',
-            x: 18, y: 148, w: 564, h: 86,
+            x: 18, y: 168, w: 604, h: 88,
             accent: '#7e22ce',
             wayfinding: 'Koridor Selatan GF · Bersantap Keluarga',
             keywords: ['solaria', 'eat sosis', 'tutupu']
@@ -186,7 +186,7 @@ const FLOOR_BLUEPRINTS = {
             id: 'bgm-1f-matahari',
             label: 'Matahari Dept. Store',
             short: 'Anchor Fashion Keluarga · Unit 1F-31',
-            x: 18, y: 18, w: 274, h: 118,
+            x: 18, y: 18, w: 294, h: 106,
             accent: '#c8102e',
             wayfinding: 'Sayap Barat Lt. 1 · Akses Eskalator Utama',
             keywords: ['matahari']
@@ -195,7 +195,7 @@ const FLOOR_BLUEPRINTS = {
             id: 'bgm-1f-tech-sport',
             label: 'Apple, Sport & Home',
             short: 'Digimap · Sport Station · MR.DIY',
-            x: 308, y: 18, w: 274, h: 118,
+            x: 328, y: 18, w: 294, h: 106,
             accent: '#1d4ed8',
             wayfinding: 'Sayap Timur Lt. 1 · Gadget Resmi & Olahraga',
             keywords: ['digimap', 'sport station', 'mr.diy', 'kids station', 'zoom watch']
@@ -203,8 +203,8 @@ const FLOOR_BLUEPRINTS = {
           {
             id: 'bgm-1f-dining-fashion',
             label: 'Kuliner & Busana Lt. 1',
-            short: 'KFC · CFC · Giordano · Zaskia Mecca',
-            x: 18, y: 154, w: 564, h: 80,
+            short: 'KFC · CFC · Giordano · Zaskia Mecca · Manzone',
+            x: 18, y: 168, w: 604, h: 88,
             accent: '#b08630',
             wayfinding: 'Koridor Tengah Lt. 1 · Akses Lift ke Lt. 2 & Padel Lt. 4',
             keywords: ['kfc', 'cfc', 'giordano', 'manzone', 'zaskia mecca', 'boombogie', 'mississippi', 'queensland']
@@ -220,7 +220,7 @@ const FLOOR_BLUEPRINTS = {
             id: 'bgm-2f-timezone',
             label: 'Timezone & Fun Station',
             short: 'Arcade Keluarga · Unit 2F-04',
-            x: 18, y: 18, w: 274, h: 118,
+            x: 18, y: 18, w: 294, h: 106,
             accent: '#0047ab',
             wayfinding: 'Sayap Barat Lt. 2 · Arena Bermain Anak & Keluarga',
             keywords: ['timezone', 'fun station']
@@ -229,7 +229,7 @@ const FLOOR_BLUEPRINTS = {
             id: 'bgm-2f-mcd',
             label: "McDonald's & Lifestyle 2F",
             short: "McDonald's · Wacoal · Stroberi",
-            x: 308, y: 18, w: 274, h: 118,
+            x: 328, y: 18, w: 294, h: 106,
             accent: '#da291c',
             wayfinding: 'Sayap Timur Lt. 2 · Restoran & Galeri',
             keywords: ['mc donald', 'wacoal', 'stroberi', 'sharks', 'wennedys']
@@ -238,7 +238,7 @@ const FLOOR_BLUEPRINTS = {
             id: 'bgm-2f-padel-lift',
             label: 'Akses Lift → BPC Padel Padang (Lantai 4 Full AC)',
             short: '2 Lapangan Padel Indoor Full AC · Rating 5.0 ★ AYO · Free Gym',
-            x: 18, y: 154, w: 564, h: 80,
+            x: 18, y: 168, w: 604, h: 88,
             accent: '#b08630',
             wayfinding: 'Naik Lift Utama ke Lantai 4 · Langsung ke BPC Padel Club',
             keywords: [],
@@ -329,16 +329,25 @@ export default function MallFloorMap({
           </div>
 
           <svg
-            viewBox="0 0 600 252"
+            viewBox="0 0 640 276"
             className="floor-map-svg"
             role="img"
             aria-label={`Denah interaktif ${activeFloor.title}`}
           >
+            <defs>
+              {activeFloor.zones.map((z) => (
+                <clipPath key={`clip-${z.id}`} id={`clip-${z.id}`}>
+                  <rect x={z.x + 2} y={z.y + 2} width={z.w - 4} height={z.h - 4} rx="11" />
+                </clipPath>
+              ))}
+            </defs>
             {/* Architectural base floor slab */}
-            <rect x="4" y="4" width="592" height="244" rx="18" fill="#f8fafc" stroke="#dbe3ef" strokeWidth="1.5" />
-            {/* Main concourse corridor lines */}
-            <line x1="18" y1="137" x2="582" y2="137" stroke="#cbd5e1" strokeWidth="2" strokeDasharray="6 5" />
-            <text x="300" y="140" textAnchor="middle" fill="#64748b" fontSize="9.5" fontWeight="700" letterSpacing="2">
+            <rect x="4" y="4" width="632" height="268" rx="18" fill="#f8fafc" stroke="#dbe3ef" strokeWidth="1.5" />
+
+            {/* Spacious Main Concourse corridor band (y=124..168) */}
+            <line x1="20" y1="146" x2="620" y2="146" stroke="#cbd5e1" strokeWidth="1.8" strokeDasharray="6 5" />
+            <rect x="194" y="135" width="252" height="22" rx="11" fill="#ffffff" stroke="#e2e8f0" strokeWidth="1" />
+            <text x="320" y="149.5" textAnchor="middle" fill="#64748b" fontSize="9.2" fontWeight="700" letterSpacing="1.6" fontFamily="Inter, system-ui, sans-serif">
               MAIN CONCOURSE · ESKALATOR &amp; LIFT
             </text>
 
@@ -369,46 +378,48 @@ export default function MallFloorMap({
                     stroke={isSelected ? '#d4af5f' : '#cbd5e1'}
                     strokeWidth={isSelected ? '2.5' : '1.4'}
                   />
-                  {/* Accent color bar */}
-                  <rect
-                    x={z.x + 12}
-                    y={z.y + 12}
-                    width="28"
-                    height="4.5"
-                    rx="2.25"
-                    fill={isSelected ? '#e8c678' : z.accent}
-                  />
-                  <text
-                    x={z.x + 12}
-                    y={z.y + 38}
-                    fill={isSelected ? '#ffffff' : '#0f172a'}
-                    fontSize="13"
-                    fontWeight="800"
-                    fontFamily="Inter, system-ui, sans-serif"
-                  >
-                    {z.label}
-                  </text>
-                  <text
-                    x={z.x + 12}
-                    y={z.y + 57}
-                    fill={isSelected ? '#cbd5e1' : '#64748b'}
-                    fontSize="10.5"
-                    fontWeight="600"
-                    fontFamily="Inter, system-ui, sans-serif"
-                  >
-                    {z.short}
-                  </text>
-                  <text
-                    x={z.x + z.w - 12}
-                    y={z.y + z.h - 12}
-                    textAnchor="end"
-                    fill={isSelected ? '#e8c678' : '#1d4ed8'}
-                    fontSize="9.5"
-                    fontWeight="800"
-                    fontFamily="Inter, system-ui, sans-serif"
-                  >
-                    {isSelected ? 'AKTIF ●' : 'LIHAT ZONA →'}
-                  </text>
+                  <g clipPath={`url(#clip-${z.id})`}>
+                    {/* Accent color bar */}
+                    <rect
+                      x={z.x + 12}
+                      y={z.y + 12}
+                      width="28"
+                      height="4.5"
+                      rx="2.25"
+                      fill={isSelected ? '#e8c678' : z.accent}
+                    />
+                    <text
+                      x={z.x + 12}
+                      y={z.y + 37}
+                      fill={isSelected ? '#ffffff' : '#0f172a'}
+                      fontSize="12.5"
+                      fontWeight="800"
+                      fontFamily="Inter, system-ui, sans-serif"
+                    >
+                      {z.label}
+                    </text>
+                    <text
+                      x={z.x + 12}
+                      y={z.y + 56}
+                      fill={isSelected ? '#cbd5e1' : '#64748b'}
+                      fontSize="10.2"
+                      fontWeight="600"
+                      fontFamily="Inter, system-ui, sans-serif"
+                    >
+                      {z.short}
+                    </text>
+                    <text
+                      x={z.x + z.w - 12}
+                      y={z.y + z.h - 12}
+                      textAnchor="end"
+                      fill={isSelected ? '#e8c678' : '#1d4ed8'}
+                      fontSize="9.5"
+                      fontWeight="800"
+                      fontFamily="Inter, system-ui, sans-serif"
+                    >
+                      {isSelected ? 'AKTIF ●' : 'LIHAT ZONA →'}
+                    </text>
+                  </g>
                 </g>
               );
             })}

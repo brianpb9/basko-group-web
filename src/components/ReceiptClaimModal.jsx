@@ -75,7 +75,14 @@ export default function ReceiptClaimModal({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" style={{ maxWidth: 540 }} onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Tukar Struk Belanja Jadi Poin Hotel"
+        style={{ maxWidth: 560 }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header" style={{ background: 'var(--night)', color: '#fff' }}>
           <div>
             <span className="section-kicker" style={{ color: 'var(--gold-bright)', marginBottom: 2 }}>
