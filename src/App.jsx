@@ -29,7 +29,8 @@ import {
   ExternalLink,
   Trophy,
   Megaphone,
-  Receipt
+  Receipt,
+  Briefcase
 } from 'lucide-react';
 import {
   auth,
@@ -47,6 +48,7 @@ import {
   SEED_ROOMS,
   SEED_TENANTS,
   SEED_MALL_PROMOS,
+  SEED_MALL_EVENTS,
   SUMBAR_TOURISM
 } from './data/seedData.js';
 import { getTenantBrandInfo } from './data/tenantBrands.js';
@@ -68,6 +70,8 @@ import AdminDashboard from './components/AdminDashboard.jsx';
 import MallFloorMap from './components/MallFloorMap.jsx';
 import ReceiptClaimModal from './components/ReceiptClaimModal.jsx';
 import FloatingConcierge from './components/FloatingConcierge.jsx';
+import WeekendPlanner from './components/WeekendPlanner.jsx';
+import AtriumEventsStrip from './components/AtriumEventsStrip.jsx';
 
 function formatIDR(num) {
   return new Intl.NumberFormat('id-ID', {
@@ -176,6 +180,8 @@ export default function App() {
   const [rooms, setRooms] = useState(SEED_ROOMS);
   const [tenants, setTenants] = useState(SEED_TENANTS);
   const [mallPromos, setMallPromos] = useState(SEED_MALL_PROMOS);
+  const [mallEvents, setMallEvents] = useState(SEED_MALL_EVENTS);
+  const [copiedCorpCode, setCopiedCorpCode] = useState(false);
   const [showReceiptClaim, setShowReceiptClaim] = useState(false);
   const directoryRef = useRef(null);
   const [bookings, setBookings] = useState([]);
@@ -350,9 +356,24 @@ export default function App() {
     }
   }, []);
 
+  const refreshMallEvents = useCallback(async () => {
+    try {
+      const resp = await fetch('/api/mall-events');
+      if (resp.ok) {
+        const data = await resp.json();
+        if (Array.isArray(data?.events) && data.events.length) {
+          setMallEvents(data.events);
+        }
+      }
+    } catch {
+      // Keep SEED_MALL_EVENTS fallback
+    }
+  }, []);
+
   useEffect(() => {
     refreshMallPromos();
-  }, [refreshMallPromos]);
+    refreshMallEvents();
+  }, [refreshMallPromos, refreshMallEvents]);
 
   useEffect(() => {
     let active = true;
@@ -1642,6 +1663,48 @@ export default function App() {
                   </div>
                 </div>
               </div>
+
+              {/* CORPORATE & GOVERNMENT B2B RATE PORTAL (IHG Business Edge / Marriott Corporate Style) */}
+              <div className="corp-b2b-strip">
+                <div style={{ maxWidth: 620 }}>
+                  <span className="section-kicker" style={{ color: 'var(--gold-bright)', marginBottom: 4 }}>
+                    <Briefcase size={12} style={{ display: 'inline', marginRight: 5, verticalAlign: '-1px' }} />
+                    Basko Corporate &amp; Government Desk · Sumatera Barat
+                  </span>
+                  <h3 style={{ margin: '0 0 6px', fontSize: 20, fontWeight: 800, color: '#fff' }}>
+                    Tarif Khusus Instansi Pemerintah, BUMN, Universitas &amp; Korporasi (-15%)
+                  </h3>
+                  <p style={{ margin: 0, fontSize: 13.5, color: 'rgba(255,255,255,0.78)', lineHeight: 1.6 }}>
+                    Dapatkan diskon langsung 15% untuk perjalanan dinas di Padang dengan kode kontrak <strong>CORPSUMBAR</strong>, invoice resmi perusahaan, serta blok kamar &amp; Grand Ballroom 1.200 tamu.
+                  </p>
+                </div>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="btn btn-gold btn-magnetic"
+                    onClick={() => {
+                      navigator.clipboard?.writeText('CORPSUMBAR').catch(() => {});
+                      setCopiedCorpCode(true);
+                      setTimeout(() => setCopiedCorpCode(false), 2400);
+                    }}
+                  >
+                    {copiedCorpCode ? 'Kode CORPSUMBAR Tersalin! ✓' : 'Salin Kode CORPSUMBAR (-15%)'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', borderColor: 'rgba(255,255,255,0.28)' }}
+                    onClick={() =>
+                      setInquiryModalState({
+                        type: 'corporate_mice',
+                        property: 'Grand Basko Hotel — Grand Ballroom'
+                      })
+                    }
+                  >
+                    Ajukan Kontrak B2B / MICE
+                  </button>
+                </div>
+              </div>
             </div>
           </section>
 
@@ -1915,6 +1978,15 @@ export default function App() {
                 }}
                 onNavigateView={switchView}
               />
+
+              {/* LIVE ATRIUM EVENTS CALENDAR (FIRESTORE + GOOGLE CALENDAR) */}
+              <AtriumEventsStrip
+                mallName={activeMall.name}
+                events={mallEvents.filter((e) => e.mallId === activeMall.id && e.active !== false)}
+              />
+
+              {/* SMART 1-TAP WEEKEND DAY-OUT PLANNER + CINEMA XXI QUICK ACCESS */}
+              <WeekendPlanner onNavigateView={switchView} />
 
               {/* INTERACTIVE TENANT DIRECTORY */}
               <div ref={directoryRef} className="directory-panel">
@@ -2276,6 +2348,7 @@ export default function App() {
           user={user}
           onBackHome={() => switchView('group')}
           onMallPromosUpdated={refreshMallPromos}
+          onMallEventsUpdated={refreshMallEvents}
           onCatalogUpdated={() => {
             fetch('/api/catalog')
               .then((r) => (r.ok ? r.json() : null))

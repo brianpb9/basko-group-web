@@ -18,7 +18,8 @@ import {
   Plus,
   Pencil,
   Trash2,
-  Upload
+  Upload,
+  Calendar
 } from 'lucide-react';
 import {
   auth,
@@ -54,7 +55,25 @@ const EMPTY_PROMO_FORM = {
   active: true
 };
 
-export default function AdminDashboard({ user, onBackHome, onCatalogUpdated, onMallPromosUpdated }) {
+const EMPTY_EVENT_FORM = {
+  mallId: 'basko-city-mall',
+  title: '',
+  category: 'ATRIUM EVENT',
+  location: 'Main Atrium Maroko · GF Basko City Mall',
+  dateLabel: 'Sabtu – Minggu · 11.00 – 21.00 WIB',
+  desc: '',
+  ctaNote: 'Gratis Masuk · Bonus Poin Basko Privilege',
+  externalUrl: '',
+  active: true
+};
+
+export default function AdminDashboard({
+  user,
+  onBackHome,
+  onCatalogUpdated,
+  onMallPromosUpdated,
+  onMallEventsUpdated
+}) {
   const [tab, setTab] = useState('bookings');
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -68,6 +87,8 @@ export default function AdminDashboard({ user, onBackHome, onCatalogUpdated, onM
   const [promoForm, setPromoForm] = useState(EMPTY_PROMO_FORM);
   const [editingPromoId, setEditingPromoId] = useState('');
   const [promoMallFilter, setPromoMallFilter] = useState('ALL');
+  const [eventForm, setEventForm] = useState(EMPTY_EVENT_FORM);
+  const [editingEventId, setEditingEventId] = useState('');
 
   const showToast = (msg) => {
     setToast(msg);
@@ -384,6 +405,65 @@ export default function AdminDashboard({ user, onBackHome, onCatalogUpdated, onM
     }
   }
 
+  async function handleSubmitMallEvent(e) {
+    e.preventDefault();
+    setBusyId('event-form');
+    setErrorMsg('');
+    try {
+      const endpoint = editingEventId
+        ? `/api/admin/mall-events/${encodeURIComponent(editingEventId)}`
+        : '/api/admin/mall-events';
+      const method = editingEventId ? 'PATCH' : 'POST';
+      await apiFetch(endpoint, { method, requireAuth: true, body: eventForm });
+      showToast(editingEventId ? 'Event atrium berhasil diperbarui.' : 'Event atrium baru dipublikasikan ke halaman mall.');
+      setEditingEventId('');
+      setEventForm({ ...EMPTY_EVENT_FORM, mallId: eventForm.mallId });
+      onMallEventsUpdated?.();
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal menyimpan event atrium.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  function handleEditMallEvent(ev) {
+    setEditingEventId(ev.id);
+    setEventForm({
+      mallId: ev.mallId || 'basko-city-mall',
+      title: ev.title || '',
+      category: ev.category || 'ATRIUM EVENT',
+      location: ev.location || '',
+      dateLabel: ev.dateLabel || '',
+      desc: ev.desc || '',
+      ctaNote: ev.ctaNote || '',
+      externalUrl: ev.externalUrl || '',
+      active: ev.active !== false
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function handleDeleteMallEvent(ev) {
+    setBusyId(ev.id);
+    try {
+      await apiFetch(`/api/admin/mall-events/${encodeURIComponent(ev.id)}`, {
+        method: 'DELETE',
+        requireAuth: true
+      });
+      if (editingEventId === ev.id) {
+        setEditingEventId('');
+        setEventForm(EMPTY_EVENT_FORM);
+      }
+      showToast(`Event "${ev.title}" berhasil dihapus.`);
+      onMallEventsUpdated?.();
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal menghapus event.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
   const filteredBookings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = data?.bookings || [];
@@ -533,6 +613,9 @@ export default function AdminDashboard({ user, onBackHome, onCatalogUpdated, onM
           </button>
           <button type="button" className={`pill ${tab === 'promos' ? 'active' : ''}`} onClick={() => setTab('promos')}>
             <ShoppingBag size={13} /> Promo &amp; Logo Mall ({data?.mallPromos?.length || 0})
+          </button>
+          <button type="button" className={`pill ${tab === 'events' ? 'active' : ''}`} onClick={() => setTab('events')}>
+            <Calendar size={13} /> Event Atrium ({data?.mallEvents?.length || 0})
           </button>
           <button type="button" className={`pill ${tab === 'inquiries' ? 'active' : ''}`} onClick={() => setTab('inquiries')}>
             <Megaphone size={13} /> Inquiry &amp; Integrasi ({data?.inquiries?.length || 0})
@@ -1134,6 +1217,175 @@ export default function AdminDashboard({ user, onBackHome, onCatalogUpdated, onM
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {/* TAB 7: MALL ATRIUM EVENTS CALENDAR CMS */}
+        {tab === 'events' && (
+          <div className="admin-panel">
+            <div className="admin-panel-toolbar" style={{ marginBottom: 14 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>
+                  Kelola Kalender Event Atrium &amp; Komunitas
+                </h3>
+                <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--muted)' }}>
+                  Publikasikan agenda pameran, bazar kuliner Minang, turnamen mini padel, atau event akhir pekan di Basko City Mall &amp; Basko Grand Mall — lengkap dengan tombol simpan Google Calendar otomatis.
+                </p>
+              </div>
+            </div>
+
+            <form className="admin-promo-form-card" onSubmit={handleSubmitMallEvent}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: 14.5, color: 'var(--ink)' }}>
+                  {editingEventId ? 'Edit Event Atrium' : 'Tambah Event Atrium Baru'}
+                </strong>
+                {editingEventId && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => {
+                      setEditingEventId('');
+                      setEventForm(EMPTY_EVENT_FORM);
+                    }}
+                  >
+                    Batal Edit
+                  </button>
+                )}
+              </div>
+
+              <div className="admin-promo-form-grid">
+                <div className="form-field">
+                  <label>Lokasi Mall</label>
+                  <select
+                    value={eventForm.mallId}
+                    onChange={(e) =>
+                      setEventForm((p) => ({
+                        ...p,
+                        mallId: e.target.value,
+                        location:
+                          e.target.value === 'basko-city-mall'
+                            ? 'Main Atrium Maroko · GF Basko City Mall'
+                            : 'Atrium GF · Basko Grand Mall'
+                      }))
+                    }
+                  >
+                    <option value="basko-city-mall">Basko City Mall</option>
+                    <option value="basko-grand-mall">Basko Grand Mall</option>
+                  </select>
+                </div>
+
+                <div className="form-field">
+                  <label>Kategori Event</label>
+                  <input
+                    type="text"
+                    required
+                    value={eventForm.category}
+                    onChange={(e) => setEventForm((p) => ({ ...p, category: e.target.value }))}
+                    placeholder="ATRIUM EVENT / SPORTS × MALL / FAMILY"
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label>Judul Event</label>
+                  <input
+                    type="text"
+                    required
+                    value={eventForm.title}
+                    onChange={(e) => setEventForm((p) => ({ ...p, title: e.target.value }))}
+                    placeholder="Contoh: Minangkabau Coffee & Culinary Festival"
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label>Jadwal &amp; Jam</label>
+                  <input
+                    type="text"
+                    required
+                    value={eventForm.dateLabel}
+                    onChange={(e) => setEventForm((p) => ({ ...p, dateLabel: e.target.value }))}
+                    placeholder="Sabtu – Minggu · 11.00 – 21.00 WIB"
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label>Area / Lantai Spesifik</label>
+                  <input
+                    type="text"
+                    required
+                    value={eventForm.location}
+                    onChange={(e) => setEventForm((p) => ({ ...p, location: e.target.value }))}
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label>Catatan / Benefit Member</label>
+                  <input
+                    type="text"
+                    value={eventForm.ctaNote}
+                    onChange={(e) => setEventForm((p) => ({ ...p, ctaNote: e.target.value }))}
+                    placeholder="Gratis Masuk · Bonus 2× Poin Basko Privilege"
+                  />
+                </div>
+              </div>
+
+              <div className="form-field">
+                <label>Deskripsi Event</label>
+                <textarea
+                  rows={2}
+                  required
+                  value={eventForm.desc}
+                  onChange={(e) => setEventForm((p) => ({ ...p, desc: e.target.value }))}
+                  placeholder="Jelaskan daya tarik utama acara..."
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button type="submit" className="btn btn-gold" disabled={busyId === 'event-form'}>
+                  <Plus size={15} />
+                  {busyId === 'event-form'
+                    ? 'Menyimpan...'
+                    : editingEventId
+                    ? 'Simpan Perubahan Event'
+                    : 'Publikasikan Event Atrium'}
+                </button>
+              </div>
+            </form>
+
+            <div className="admin-list">
+              {(data?.mallEvents || []).map((ev) => (
+                <div key={ev.id} className="admin-row-card">
+                  <div className="admin-row-top">
+                    <div style={{ flex: 1, minWidth: 220 }}>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: 15 }}>{ev.title}</strong>
+                        <span className="gateway-pill">
+                          {ev.mallId === 'basko-city-mall' ? 'Basko City Mall' : 'Basko Grand Mall'}
+                        </span>
+                        <span className="promo-tenant-unit">{ev.category}</span>
+                      </div>
+                      <div style={{ fontSize: 12.5, color: 'var(--brand)', fontWeight: 700, marginTop: 4 }}>
+                        {ev.dateLabel} · {ev.location}
+                      </div>
+                      <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>{ev.desc}</div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button type="button" className="btn btn-outline btn-sm" onClick={() => handleEditMallEvent(ev)}>
+                        <Pencil size={13} /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        style={{ color: '#b91c1c', borderColor: '#fecaca' }}
+                        disabled={busyId === ev.id}
+                        onClick={() => handleDeleteMallEvent(ev)}
+                      >
+                        <Trash2 size={13} /> Hapus
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </div>

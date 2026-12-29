@@ -1,7 +1,7 @@
 # Handover Lengkap — Website & Sistem Backend Basko Padang (Basko Group Sumatera Barat)
 
 **Status:** Production Live & Verified **10/10** (Desktop `1440×900` & Mobile `390×844`, `0px` horizontal overflow, `0` JS errors)  
-**Last Updated:** 2026-12-29 (**Revision 21** — Interactive Mall Floor Map BCM & BGM (`MallFloorMap.jsx`), 28 Crisp Tenant SVG Logos + 63 Verified Official Tenant Website Links (`tenantBrands.js`), Mall Shopping Receipt → Basko Privilege Points Engine (`/api/receipts/claim`), & Floating Digital Concierge (`FloatingConcierge.jsx`))  
+**Last Updated:** 2026-12-29 (**Revision 24** — Dynamic Stay+Shop+Play Ecosystem Bundles (`BookingModal` + `bookingService.js`), Smart 1-Tap Weekend Day-Out Planner + Cinema XXI Quick-Link (`WeekendPlanner.jsx`), Live Firestore Atrium Events Calendar + Google Calendar + Admin CMS (`/api/mall-events`, `AtriumEventsStrip.jsx`, Tab 7 `/admin`), & Corporate/Government B2B Desk `CORPSUMBAR` (-15%) on `/hotel-padang`)  
 **Live Public URL:** https://basko-group-816019241839.asia-southeast1.run.app  
 **Live Staff / Admin Console:** https://basko-group-816019241839.asia-southeast1.run.app/admin *(noindex, Google Sign-In allowlist, termasuk tab `Promo & Logo Mall`)*  
 **GitHub Repository:** https://github.com/brianpb9/basko-group-web (`main` branch)  

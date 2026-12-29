@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { initializeApp as initializeAdminApp, getApps } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
-import { SEED_ROOMS, SEED_TENANTS, SEED_MALL_PROMOS, TENANT_LOGO_PRESETS } from './src/data/seedData.js';
+import { SEED_ROOMS, SEED_TENANTS, SEED_MALL_PROMOS, TENANT_LOGO_PRESETS, SEED_MALL_EVENTS } from './src/data/seedData.js';
 import { SEO_ROUTES, SITE_ORIGIN, normalizePathname, buildJsonLd } from './src/data/seoRoutes.js';
 import {
   parseIsoDateUTC,
@@ -1171,13 +1171,107 @@ app.post('/api/receipts/claim', requireAuth, async (req, res) => {
 });
 
 // =========================================================================
+// MALL ATRIUM EVENTS CALENDAR (PUBLIC READ + ADMIN CMS CRUD IN FIRESTORE)
+// =========================================================================
+let mallEventsChecked = false;
+
+async function ensureMallEventsSeeded() {
+  if (!adminDb || mallEventsChecked) return;
+  try {
+    const snap = await adminDb.collection('mall_events').limit(1).get();
+    if (snap.empty) {
+      const batch = adminDb.batch();
+      const nowIso = new Date().toISOString();
+      for (const item of SEED_MALL_EVENTS) {
+        batch.set(adminDb.collection('mall_events').doc(item.id), {
+          ...item,
+          createdAt: nowIso,
+          updatedAt: nowIso
+        });
+      }
+      await batch.commit();
+      console.log(`Seeded ${SEED_MALL_EVENTS.length} mall events into Firestore.`);
+    }
+    mallEventsChecked = true;
+  } catch (err) {
+    console.warn('Mall events seed check skipped:', err?.message || err);
+  }
+}
+
+function sanitizeMallEventPayload(body = {}, isPartial = false) {
+  const allowedMalls = new Set(['basko-city-mall', 'basko-grand-mall']);
+  const out = {};
+  if (!isPartial || body.mallId !== undefined) {
+    const mallId = String(body.mallId || '').trim();
+    if (!allowedMalls.has(mallId)) return { error: 'Pilih mall yang valid (Basko City Mall / Basko Grand Mall).' };
+    out.mallId = mallId;
+  }
+  if (!isPartial || body.title !== undefined) {
+    const title = String(body.title || '').trim().slice(0, 140);
+    if (title.length < 3) return { error: 'Judul event minimal 3 karakter.' };
+    out.title = title;
+  }
+  if (!isPartial || body.category !== undefined) {
+    out.category = String(body.category || 'ATRIUM EVENT').trim().toUpperCase().slice(0, 32) || 'ATRIUM EVENT';
+  }
+  if (!isPartial || body.location !== undefined) {
+    const loc = String(body.location || '').trim().slice(0, 140);
+    if (loc.length < 3) return { error: 'Lokasi atrium / lantai wajib diisi.' };
+    out.location = loc;
+  }
+  if (!isPartial || body.dateLabel !== undefined) {
+    const dl = String(body.dateLabel || '').trim().slice(0, 100);
+    if (dl.length < 3) return { error: 'Jadwal / jam event wajib diisi.' };
+    out.dateLabel = dl;
+  }
+  if (body.startIso !== undefined) out.startIso = String(body.startIso || '').trim().slice(0, 40);
+  if (body.endIso !== undefined) out.endIso = String(body.endIso || '').trim().slice(0, 40);
+  if (!isPartial || body.desc !== undefined) {
+    const desc = String(body.desc || '').trim().slice(0, 400);
+    if (desc.length < 5) return { error: 'Deskripsi event minimal 5 karakter.' };
+    out.desc = desc;
+  }
+  if (body.ctaNote !== undefined) out.ctaNote = String(body.ctaNote || '').trim().slice(0, 120);
+  if (body.externalUrl !== undefined) {
+    const raw = String(body.externalUrl || '').trim();
+    if (!raw) out.externalUrl = '';
+    else if (/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(raw) && raw.length <= 400) out.externalUrl = raw;
+    else return { error: 'Tautan event harus diawali https:// yang valid.' };
+  }
+  if (!isPartial || body.active !== undefined) {
+    out.active = body.active === undefined ? true : Boolean(body.active);
+  }
+  return { data: out };
+}
+
+app.get('/api/mall-events', async (req, res) => {
+  const mallFilter = String(req.query.mallId || '').trim();
+  if (!adminDb) {
+    const fallback = SEED_MALL_EVENTS.filter((e) => e.active && (!mallFilter || e.mallId === mallFilter));
+    return res.json({ events: fallback, source: 'fallback' });
+  }
+  try {
+    await ensureMallEventsSeeded();
+    const snap = await adminDb.collection('mall_events').get();
+    let events = snap.empty ? SEED_MALL_EVENTS : snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    events = events
+      .filter((e) => e.active !== false && (!mallFilter || e.mallId === mallFilter))
+      .sort((a, b) => (Number(a.sortOrder ?? 99) - Number(b.sortOrder ?? 99)) || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    return res.json({ events, source: 'firestore' });
+  } catch {
+    const fallback = SEED_MALL_EVENTS.filter((e) => e.active && (!mallFilter || e.mallId === mallFilter));
+    return res.json({ events: fallback, source: 'fallback' });
+  }
+});
+
+// =========================================================================
 // BASKO PADANG OPERATIONS & FRONT-OFFICE ADMIN DASHBOARD API (`/api/admin/*`)
 // =========================================================================
 app.get('/api/admin/overview', requireAdmin, async (req, res) => {
   if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
   try {
-    await Promise.all([syncCatalogToFirestore(), ensureMallPromosSeeded()]);
-    const [bookingsSnap, paymentsSnap, pmsSnap, checkinsSnap, padelSnap, membersSnap, inquiriesSnap, roomsSnap, vouchersSnap, mallPromosSnap] = await Promise.all([
+    await Promise.all([syncCatalogToFirestore(), ensureMallPromosSeeded(), ensureMallEventsSeeded()]);
+    const [bookingsSnap, paymentsSnap, pmsSnap, checkinsSnap, padelSnap, membersSnap, inquiriesSnap, roomsSnap, vouchersSnap, mallPromosSnap, mallEventsSnap] = await Promise.all([
       adminDb.collection('bookings').get(),
       adminDb.collection('payments').get(),
       adminDb.collection('pms_outbox').get(),
@@ -1187,7 +1281,8 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
       adminDb.collection('inquiries').get(),
       adminDb.collection('rooms').orderBy('sortOrder', 'asc').get(),
       adminDb.collection('vouchers').get(),
-      adminDb.collection('mall_promos').get()
+      adminDb.collection('mall_promos').get(),
+      adminDb.collection('mall_events').get()
     ]);
 
     const payMap = new Map(paymentsSnap.docs.map((d) => [d.id, d.data()]));
@@ -1224,6 +1319,9 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
     const rooms = roomsSnap.empty ? SEED_ROOMS : roomsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
     const mallPromos = (mallPromosSnap.empty ? SEED_MALL_PROMOS : mallPromosSnap.docs.map((d) => ({ id: d.id, ...d.data() })))
+      .sort((a, b) => (Number(a.sortOrder ?? 99) - Number(b.sortOrder ?? 99)) || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+
+    const mallEvents = (mallEventsSnap.empty ? SEED_MALL_EVENTS : mallEventsSnap.docs.map((d) => ({ id: d.id, ...d.data() })))
       .sort((a, b) => (Number(a.sortOrder ?? 99) - Number(b.sortOrder ?? 99)) || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
 
     let confirmedCount = 0;
@@ -1265,7 +1363,8 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
         inquiriesCount: inquiries.length,
         vouchersClaimedCount: vouchersSnap.size,
         preCheckInsCount: checkinsSnap.size,
-        mallPromosCount: mallPromos.length
+        mallPromosCount: mallPromos.length,
+        mallEventsCount: mallEvents.length
       },
       bookings,
       padelBookings,
@@ -1274,6 +1373,7 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
       rooms,
       promos: PROMO_CODES,
       mallPromos,
+      mallEvents,
       logoPresets: TENANT_LOGO_PRESETS
     });
   } catch (err) {
@@ -1459,6 +1559,62 @@ app.delete('/api/admin/mall-promos/:id', requireAdmin, async (req, res) => {
     return res.json({ deleted: true, id });
   } catch (err) {
     return res.status(500).json({ error: err?.message || 'Gagal menghapus promo mall.' });
+  }
+});
+
+// Admin Mall Atrium Events CMS (`POST / PATCH / DELETE /api/admin/mall-events`)
+app.post('/api/admin/mall-events', requireAdmin, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const parsed = sanitizeMallEventPayload(req.body, false);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  try {
+    await ensureMallEventsSeeded();
+    const nowIso = new Date().toISOString();
+    const docRef = adminDb.collection('mall_events').doc();
+    const record = {
+      ...parsed.data,
+      sortOrder: 10,
+      createdBy: req.user?.email || 'admin-api',
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+    await docRef.set(record);
+    return res.status(201).json({ event: { id: docRef.id, ...record } });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal menambah event atrium.' });
+  }
+});
+
+app.patch('/api/admin/mall-events/:id', requireAdmin, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const id = String(req.params.id || '').trim();
+  const parsed = sanitizeMallEventPayload(req.body, true);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  try {
+    await ensureMallEventsSeeded();
+    const ref = adminDb.collection('mall_events').doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'Event tidak ditemukan.' });
+    const updates = { ...parsed.data, updatedBy: req.user?.email || 'admin-api', updatedAt: new Date().toISOString() };
+    await ref.set(updates, { merge: true });
+    return res.json({ event: { id: snap.id, ...snap.data(), ...updates } });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal memperbarui event.' });
+  }
+});
+
+app.delete('/api/admin/mall-events/:id', requireAdmin, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const id = String(req.params.id || '').trim();
+  try {
+    await ensureMallEventsSeeded();
+    const ref = adminDb.collection('mall_events').doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'Event tidak ditemukan.' });
+    await ref.delete();
+    return res.json({ deleted: true, id });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal menghapus event.' });
   }
 });
 

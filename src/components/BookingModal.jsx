@@ -404,9 +404,45 @@ export default function BookingModal({
                 })}
               </div>
 
+              <h4 style={{ margin: '0 0 10px', fontSize: 15, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Sparkles size={15} color="var(--gold)" /> Paket Bundling Ekosistem (Stay + Shop + Play)
+              </h4>
+              <div style={{ display: 'grid', gap: 10, marginBottom: 18 }}>
+                {BOOKING_ADDONS.filter((a) => a.isBundle).map((addon) => {
+                  const checked = selectedAddons.includes(addon.id);
+                  return (
+                    <label
+                      key={addon.id}
+                      className={`addon-row bundle-addon-row ${checked ? 'selected' : ''}`}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 13.5, fontWeight: 700, minWidth: 0 }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleAddon(addon.id)}
+                          style={{ width: 16, height: 16, marginTop: 2, accentColor: 'var(--gold)', flexShrink: 0 }}
+                        />
+                        <span style={{ display: 'grid', gap: 3 }}>
+                          {addon.badge && <span className="bundle-save-badge">{addon.badge}</span>}
+                          <span>{addon.label}</span>
+                        </span>
+                      </span>
+                      <span className="addon-row-price tabular" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        {addon.regularPrice && (
+                          <span style={{ display: 'block', fontSize: 11, color: 'var(--muted)', textDecoration: 'line-through', fontWeight: 600 }}>
+                            {formatIDR(addon.regularPrice)}
+                          </span>
+                        )}
+                        <strong style={{ fontSize: 13.5, color: 'var(--ink)' }}>+{formatIDR(addon.price)}</strong>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+
               <h4 style={{ margin: '0 0 10px', fontSize: 15, fontWeight: 800 }}>Tambahan Opsional (Per Menginap)</h4>
               <div style={{ display: 'grid', gap: 10, marginBottom: 20 }}>
-                {BOOKING_ADDONS.map((addon) => {
+                {BOOKING_ADDONS.filter((a) => !a.isBundle).map((addon) => {
                   const checked = selectedAddons.includes(addon.id);
                   return (
                     <label

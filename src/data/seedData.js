@@ -573,10 +573,86 @@ export const SEED_ROOMS = [
 export const SEED_TENANTS = SCRAPED_TENANTS;
 
 export const BOOKING_ADDONS = [
+  {
+    id: 'bundle_stay_play',
+    label: 'Paket Stay + BPC Padel (1 Jam Court Full AC + Free Gym)',
+    price: 220000,
+    regularPrice: 280000,
+    isBundle: true,
+    badge: 'HEMAT RP 60 RB · STAY + PLAY'
+  },
+  {
+    id: 'bundle_ultimate',
+    label: 'Ultimate Ecosystem Bundle (Voucher Mall Rp 200 rb + 2 Tiket XXI + 1 Jam Padel)',
+    price: 340000,
+    regularPrice: 450000,
+    isBundle: true,
+    badge: 'HEMAT RP 110 RB · STAY + SHOP + PLAY'
+  },
   { id: 'airport_pickup', label: 'Antar-Jemput Bandara Minangkabau (VIP Sedan)', price: 250000 },
   { id: 'nata_spa', label: 'Voucher Relaksasi Nata Spa (60 Menit)', price: 320000 },
   { id: 'extra_bed', label: 'Tambahan Extra Bed + Sarapan 1 Orang', price: 350000 },
   { id: 'mall_voucher', label: 'Voucher Belanja & Kuliner Basko Malls (Senilai Rp 250 rb)', price: 200000 }
+];
+
+export const SEED_MALL_EVENTS = [
+  {
+    id: 'evt-bcm-minang-fest',
+    mallId: 'basko-city-mall',
+    title: 'Minangkabau Culinary & Artisan Showcase',
+    category: 'ATRIUM EVENT',
+    location: 'Main Atrium Maroko · GF Basko City Mall',
+    dateLabel: 'Setiap Sabtu – Minggu · 11.00 – 21.00 WIB',
+    startIso: '2027-01-09T11:00:00+07:00',
+    endIso: '2027-01-09T21:00:00+07:00',
+    desc: 'Pameran kuliner legendaris Ranah Minang, tenun songket modern, dan live acoustic di Main Atrium Basko City Mall.',
+    ctaNote: 'Gratis Masuk · Bonus 2× Poin Basko Privilege',
+    active: true,
+    sortOrder: 1
+  },
+  {
+    id: 'evt-bcm-xxi-premiere',
+    mallId: 'basko-city-mall',
+    title: 'Weekend Movie Night & The Premiere Privilege',
+    category: 'CINEMA XXI · 2F',
+    location: 'Cinema XXI & XXI Cafe · Unit 2F 12 Basko City Mall',
+    dateLabel: 'Jumat – Minggu · Mulai 13.00 WIB',
+    startIso: '2027-01-10T13:00:00+07:00',
+    endIso: '2027-01-10T22:00:00+07:00',
+    desc: 'Nikmati tayangan blockbuster di 5 studio + The Premiere (913 kursi) lengkap dengan promo bundling popcorn & kopi Fore/Djournal.',
+    ctaNote: 'Cek Jadwal Tayang di 21Cineplex',
+    externalUrl: 'https://m.21cineplex.com/',
+    active: true,
+    sortOrder: 2
+  },
+  {
+    id: 'evt-bgm-padel-open',
+    mallId: 'basko-grand-mall',
+    title: 'BPC Padang Community Mini Padel Open',
+    category: 'SPORTS × MALL',
+    location: 'BPC Padel Indoor Lt. 4 · Akses Lift Basko Grand Mall',
+    dateLabel: 'Sabtu Sore · 16.00 – 21.00 WIB',
+    startIso: '2027-01-16T16:00:00+07:00',
+    endIso: '2027-01-16T21:00:00+07:00',
+    desc: 'Sparring komunitas padel Padang di 2 court indoor Full AC lengkap dengan refreshment Bajamba & voucher belanja BGM.',
+    ctaNote: 'Daftar via Portal BPC Padel atau 0822-8513-4179',
+    active: true,
+    sortOrder: 3
+  },
+  {
+    id: 'evt-bgm-family-carnival',
+    mallId: 'basko-grand-mall',
+    title: 'Weekend Family Play & Matahari Style Fair',
+    category: 'FAMILY WEEKEND',
+    location: 'Atrium GF & Timezone Lt. 2 · Basko Grand Mall',
+    dateLabel: 'Setiap Akhir Pekan · 10.00 – 21.00 WIB',
+    startIso: '2027-01-17T10:00:00+07:00',
+    endIso: '2027-01-17T21:00:00+07:00',
+    desc: 'Promo akhir pekan Matahari Dept. Store, bonus Tizo Timezone, dan bundling J.CO khusus keluarga & tamu Grand Basko Hotel.',
+    ctaNote: 'Akses Langsung 45 m dari Grand Basko Hotel',
+    active: true,
+    sortOrder: 4
+  }
 ];
 
 export const BASKO_PRIVILEGE = {
