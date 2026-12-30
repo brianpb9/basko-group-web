@@ -1,14 +1,10 @@
-# Handover Lengkap untuk Claude — Website & Sistem Backend Basko Padang (Basko Group Sumatera Barat)
+# Serah terima teknis — Basko Lifestyle
 
-**Status:** Production Live & Verified **10/10** (Visual & UX 10/10 · Booking & Payment Flow 10/10 · Admin Command Center 10/10 · Backend & Security 10/10 · Database & Tests 10/10 · Code-Split Performance 10/10)  
-**Active Revision:** **Revision 33** (`basko-group-00033-8hw`, 100% traffic)  
-**Last Updated:** 2026-12-30  
-**Live Public URL:** https://basko-group-816019241839.asia-southeast1.run.app  
-**Live Executive Admin Console:** https://basko-group-816019241839.asia-southeast1.run.app/admin *(1-klik tombol `Admin` di Navbar Desktop, Menu Mobile & Footer Gold Pill; termasuk tombol `Lihat Preview Visual Dashboard (8 Tab)` mode read-only)*  
-**GitHub Repository:** https://github.com/brianpb9/basko-group-web (`main` branch)  
-**GCP Project:** `upbeat-renderer-t4flp` (`asia-southeast1`, Google Cloud Starter Tier)  
-**Firestore Enterprise Database:** `basko-group-db` (4/5 audited & live `firestore.rules` — **JANGAN DIUBAH**)  
-**Firebase Auth:** Google Sign-In aktif & terotorisasi untuk Cloud Run URL + `localhost`
+Situs live masih memakai versi lama (revisi 33). Kode di repo ini lebih baru dan belum dirilis; langkah rilis ada di `RILIS.md`, cara menjalankan dan pengaturan server ada di `README.md`.
+
+- Live: https://basko-group-816019241839.asia-southeast1.run.app
+- Google Cloud: project `upbeat-renderer-t4flp`, wilayah `asia-southeast1`, database Firestore `basko-group-db`
+- Masuk: akun Google lewat Firebase Auth. Petugas = email di pengaturan `ADMIN_EMAILS`; kosong berarti tidak ada petugas.
 
 ---
 
@@ -53,62 +49,118 @@ Server (`server.js`) menyuntikkan `<title>`, `<meta description>`, Open Graph, T
 
 ---
 
-## 3. Arsitektur Backend Lengkap (53 Endpoint Produksi di `server.js`)
+## 3. Susunan server
 
-Seluruh endpoint memiliki HTTP Security Headers (`HSTS`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Permissions-Policy`), sliding-window rate limiter (`writeRateLimit`), CSV formula-injection guard (`csvSafeCell`), serta strict JSON `404` guard untuk rute `/api/*` yang tidak dikenal.
+`server.js` hanya merangkai. Isinya ada di `src/server/`:
 
-### A. Publik — Katalog, Stok, Harga, Shuttle, Padel & Konten Mall (13 Endpoint)
-1. `GET /api/health` — Status server, Firestore, Firebase Auth, Payment Gateway (`xendit`/`duitku`/`sandbox`), jumlah kamar (`7`) & tenant (`122`).
-2. `GET /api/payment-methods` — 8 channel pembayaran Indonesia (`qris`, `va_bca`, `va_mandiri`, `va_bni`, `va_bri`, `ewallet_dana`, `credit_card`, `pay_at_hotel`).
-3. `GET /api/catalog` — Sinkronisasi 7 tipe kamar & 122 gerai resmi mall dari/ke Firestore `rooms` & `tenants`.
-4. `GET /api/availability?checkIn&checkOut&propertyId` — Cek stok kamar *real-time* (`[checkIn, checkOut)` half-open overlap).
-5. `GET /api/promos` — Daftar 4 kode promo aktif (`PADANG10`, `BASKOWEEKEND`, `CORPSUMBAR`, `PADELSTAY`).
-6. `POST /api/promo/validate` — Validasi server-side kode promo / tarif corporate.
-7. `POST /api/bookings/quote` — Kalkulator harga otoritatif (kamar, malam, add-on/bundling ekosistem, promo, pajak 11%, estimasi poin).
-8. `GET /api/bookings/verify?code&email` — Verifikasi E-Voucher publik (wajib cocokkan kode + email tamu, nol kebocoran PII).
-9. `GET /api/padel/slots?date=YYYY-MM-DD` — Jadwal ketersediaan Court 1 & Court 2 (`06:00–23:00 WIB`).
-10. `GET /api/padel/open-matches` — Daftar match Open Play / Cari Teman Main BPC Padel.
-11. `GET /api/shuttle/availability?date=YYYY-MM-DD` — Sisa kursi real-time armada Executive HiAce (kapasitas `14` kursi per keberangkatan).
-12. `GET /api/mall-promos?mallId=` — Daftar promo & logo tenant aktif (dari Firestore `mall_promos`).
-13. `GET /api/mall-events?mallId=` — Daftar jadwal event atrium mall (dari Firestore `mall_events`).
+| Berkas | Isi |
+|---|---|
+| `routes/*.js` | Satu berkas per bagian: membaca permintaan, memanggil alur, menjawab |
+| `http/auth.js` | Siapa yang meminta: tamu, member, petugas. Batas transaksi per akun |
+| `http/guards.js` | Header keamanan, batas permintaan per alamat internet, pembersih nama petugas |
+| `http/shutdown.js` | Menyelesaikan permintaan berjalan sebelum server berhenti |
+| `*Flow.js`, `loyalty.js` | Aturan bisnis dalam transaksi database: kamar, padel, event, voucher, struk, member, poin |
+| `catalogStore.js`, `cache.js` | Data umum dan simpanan 30 detik |
+| `paymentGateway.js`, `pmsOutbox.js` | Xendit, Duitku, dan sistem hotel |
+| `backend.js`, `memoryFirestore.js` | Sambungan Firestore; pengganti di memori untuk demo dan tes |
 
-### B. Transaksi Tamu & Dompet Digital (`requireAuth` — Firebase Bearer ID Token, 20 Endpoint)
-14. `POST /api/bookings` — **Transaksi Atomik Firestore (`runTransaction`)**: cek stok (`409` jika penuh), hitung harga server, simpan 26-field booking sesuai `firestore.rules`, kreditkan poin/malam/level ke `members/{uid}`, terbitkan invoice **Xendit / Duitku / Sandbox** ke `payments/{bookingId}`, dan tulis event `pms_outbox/{bookingId}` (+ push `PMS_WEBHOOK_URL` jika aktif).
-15. `POST /api/bookings/:id/cancel` — Transaksi atomik batal reservasi, lepas kuota kamar, kembalikan poin/malam/tier, batalkan invoice pending, & sinkron PMS.
-16. `POST /api/bookings/:id/checkin` — Express Digital Pre-Check-In 30 detik (`checkins/{bookingId}`).
-17. `GET /api/payments/:bookingId` — Cek status invoice pembayaran milik tamu.
-18. `POST /api/payments/:bookingId/simulate-paid` — Pelunasan instan **khusus mode sandbox** untuk UAT `pending → paid` + sinkron PMS.
-19. `POST /api/padel/bookings` — Transaksi atomik multi-jam (`1–4 Jam`) Court 1/2, add-on raket/bola/coach, diskon `-10%` member, kredit poin, kode `BPC-YYMM-XXXX`.
-20. `POST /api/padel/bookings/:id/cancel` — Pembatalan booking Padel oleh pemilik & lepas semua slot jam anak (`parentSlotId`).
-21. `POST /api/padel/open-matches` — Buat match Open Play baru.
-22. `POST /api/padel/open-matches/:id/join` — Gabung atomik ke match Open Play (+`25` poin member).
-23. `POST /api/padel/waitlist` — Daftar antrean Waitlist Bell saat slot penuh.
-24. `POST /api/shuttle/book` — Transaksi atomik reservasi kursi Basko Free Shuttle (maks. 14 kursi/trip), terbitkan Boarding Pass `SHL-YYMM-XXXX`.
-25. `POST /api/shuttle/:id/cancel` — Pembatalan kursi Free Shuttle oleh penumpang.
-26. `GET /api/receipts/mine` & `POST /api/receipts/claim` — Klaim struk belanja BCM/BGM menjadi poin Basko Privilege (anti duplikat per nomor struk).
-27. `GET /api/vouchers/mine` & `POST /api/vouchers/claim` — Dompet voucher O2O mall (`VCH-BCM-XXXX` / `VCH-BGM-XXXX`).
-28. `GET /api/my-bookings` — Agregasi seluruh `bookings`, `padelBookings`, `shuttleReservations`, `mallReceipts`, `vouchers`, `inquiries`, dan `member`.
-29. `GET /api/membership/me` & `POST /api/membership/register` — Aktivasi & update kartu **Basko Privilege** + bonus referral `+250 poin`.
-30. `POST /api/inquiries` & `DELETE /api/inquiries/:id` — Pengajuan Ballroom, MICE, Bajamba Restaurant & Leasing Mall.
+Aturan yang mudah terlewat:
 
-### C. Payment Gateway Webhooks (2 Endpoint)
-31. `POST /api/webhooks/xendit` — Verifikasi constant-time `x-callback-token`, update `payments/{bookingId}` → `paid`/`expired`, emit `payment.settled` ke PMS.
-32. `POST /api/webhooks/duitku` — Verifikasi MD5 signature (`merchantCode + amount + merchantOrderId + apiKey`), update `payments/{bookingId}`, emit `payment.settled` ke PMS.
+- Setiap jalur yang mengubah kamar, promo, atau event wajib memanggil `publicCache.clear(...)`. Kalau tidak, tamu melihat isi lama sampai 30 detik.
+- Simpanan dan pembatas permintaan ada di memori satu server. Perintah deploy memakai `--max=1`; bila ditambah, perubahan petugas bisa terlambat tampil sampai 30 detik di server lain.
+- Kolom angka dari petugas dibaca dengan `wholeNumber()`: kosong ditolak, bukan menjadi 0.
 
-### D. Executive Admin Command Center & PMS Export (`requireAdmin` — Google `ADMIN_EMAILS` / `X-Admin-Api-Key`, 18 Endpoint)
-33. `GET /api/admin/overview` — Agregasi KPI real-time & seluruh 8 dataset operasional.
-34. `POST /api/admin/bookings/:id/mark-paid` & `POST /api/admin/bookings/:id/cancel` — Pelunasan 1-klik & pembatalan kamar + sinkron PMS.
-35. `PATCH /api/admin/rooms/:roomId` — Update kuota & tarif dasar kamar *real-time*.
-36. `POST /api/admin/padel/:id/cancel` — Pembatalan booking BPC Padel oleh admin & lepas semua slot jam secara atomik.
-37. `POST /api/admin/padel-waitlist/:id/contacted` — Toggle status antrean Waitlist (`waiting` ⇄ `contacted`).
-38. `POST /api/admin/members` — Terbitkan kartu VIP **Basko Privilege** baru langsung oleh staf (`Classic/Silver/Gold/Platinum`, poin awal, auto kode `BSK-...`).
-39. `PATCH /api/admin/members/:uid` — Edit level kartu, set/tambah saldo poin (`points` / `pointsDelta`), RSVP Resort, atau data kontak member.
-40. `POST /api/admin/receipts/:id/revoke` — Audit & tarik kembali poin struk belanja mall secara atomik jika tidak valid/duplikat.
-41. `POST /api/admin/shuttle/:id/boarded` — Check-in boarding penumpang Free Shuttle (`confirmed` ⇄ `boarded`).
-42. `POST /api/admin/mall-promos`, `PATCH /api/admin/mall-promos/:id`, `DELETE /api/admin/mall-promos/:id` — CMS penuh Promo & Logo Tenant Mall.
-43. `POST /api/admin/mall-events`, `PATCH /api/admin/mall-events/:id`, `DELETE /api/admin/mall-events/:id` — CMS penuh Event Atrium Mall.
-44. `PATCH /api/admin/inquiries/:id` — Update pipeline CRM inquiry (`received` → `contacted` → `proposal_sent` → `closed`).
-45. `GET /api/admin/bookings-export?format=csv|json` & `GET /api/admin/export/:dataset?format=csv|json` — Export CSV/JSON aman anti formula-injection untuk `bookings`, `padel`, `waitlist`, `members`, `receipts`, `shuttle`, dan `inquiries`.
+### Daftar 63 alamat API
+
+**Umum** (`src/server/routes/catalog.js`)
+
+- `GET /api/health`
+- `GET /api/catalog`
+- `GET /api/availability`
+- `GET /api/promos`
+- `POST /api/promo/validate`
+
+**Reservasi kamar** (`src/server/routes/bookings.js`)
+
+- `POST /api/bookings/quote`
+- `POST /api/bookings/lookup`
+- `POST /api/bookings` — wajib masuk
+- `POST /api/bookings/:id/cancel` — wajib masuk
+- `POST /api/admin/bookings/:id/mark-paid` — petugas
+- `POST /api/admin/bookings/:id/mark-refunded` — petugas
+- `POST /api/admin/bookings/:id/cancel` — petugas
+- `POST /api/bookings/:id/checkin` — wajib masuk
+
+**Pembayaran** (`src/server/routes/payments.js`)
+
+- `GET /api/payment-methods`
+- `GET /api/payments/:bookingId` — wajib masuk
+- `POST /api/payments/:bookingId/simulate-paid` — wajib masuk
+- `POST /api/webhooks/xendit`
+- `POST /api/webhooks/duitku`
+
+**Padel** (`src/server/routes/padel.js`)
+
+- `GET /api/padel/slots`
+- `POST /api/padel/bookings` — wajib masuk
+- `POST /api/padel/bookings/:id/cancel` — wajib masuk
+- `GET /api/padel/open-matches`
+- `POST /api/padel/open-matches` — wajib masuk
+- `POST /api/padel/open-matches/:id/join` — wajib masuk
+- `POST /api/padel/waitlist` — wajib masuk
+- `POST /api/admin/padel/:id/cancel` — petugas
+- `POST /api/admin/padel/:id/mark-paid` — petugas
+- `POST /api/admin/padel/:id/mark-refunded` — petugas
+- `DELETE /api/admin/padel/open-matches/:id` — petugas
+- `POST /api/admin/padel-waitlist/:id/contacted` — petugas
+
+**Shuttle** (`src/server/routes/shuttle.js`)
+
+- `GET /api/shuttle/availability`
+- `POST /api/shuttle/book` — wajib masuk
+- `POST /api/shuttle/:id/cancel` — wajib masuk
+- `POST /api/admin/shuttle/:id/boarded` — petugas
+
+**Member** (`src/server/routes/members.js`)
+
+- `POST /api/admin/members` — petugas
+- `PATCH /api/admin/members/:uid` — petugas
+- `GET /api/membership/me` — wajib masuk
+- `POST /api/membership/register` — wajib masuk
+
+**Isi mal** (`src/server/routes/mall.js`)
+
+- `GET /api/mall-promos`
+- `GET /api/receipts/mine` — wajib masuk
+- `POST /api/receipts/claim` — wajib masuk
+- `POST /api/admin/receipts/:id/review` — petugas
+- `GET /api/mall-events`
+- `POST /api/events/:id/register` — wajib masuk
+- `POST /api/events/:id/cancel` — wajib masuk
+- `POST /api/admin/vouchers/redeem` — petugas
+- `POST /api/admin/mall-promos` — petugas
+- `PATCH /api/admin/mall-promos/:id` — petugas
+- `DELETE /api/admin/mall-promos/:id` — petugas
+- `POST /api/admin/mall-events` — petugas
+- `PATCH /api/admin/mall-events/:id` — petugas
+- `DELETE /api/admin/mall-events/:id` — petugas
+- `POST /api/admin/receipts/:id/revoke` — petugas
+- `GET /api/vouchers/mine` — wajib masuk
+- `POST /api/vouchers/claim` — wajib masuk
+
+**Pesanan Saya** (`src/server/routes/account.js`)
+
+- `GET /api/my-bookings` — wajib masuk
+- `POST /api/inquiries` — wajib masuk
+- `DELETE /api/inquiries/:id` — wajib masuk
+
+**Dashboard petugas** (`src/server/routes/admin.js`)
+
+- `GET /api/admin/overview` — petugas
+- `PATCH /api/admin/rooms/:roomId` — petugas
+- `PATCH /api/admin/inquiries/:id` — petugas
+- `GET /api/admin/export/:dataset` — petugas
+- `GET /api/admin/bookings-export` — petugas
 
 ---
 
@@ -124,57 +176,26 @@ Seluruh endpoint memiliki HTTP Security Headers (`HSTS`, `X-Content-Type-Options
 
 ---
 
-## 5. Panduan Go-Live Pembayaran Live, Staf Admin & PMS (Tanpa Ubah Kode)
+## 5. Pembayaran, petugas, dan sistem hotel
 
-Saat ini sistem beroperasi penuh dalam **Mode Sandbox** (`PAYMENT_PROVIDER=auto`) dengan admin default `brianpb9@gmail.com`. Untuk aktivasi produksi Rupiah live & tim staf, cukup tambahkan environment variables berikut pada service Cloud Run `basko-group`:
+Nama pengaturannya ada di `README.md`. Kuncinya diisi pemilik sendiri dan tidak pernah ditulis di repo ini. Alamat notifikasi untuk penyedia pembayaran:
 
-```bash
-# 1. Payment Gateway (Pilih Xendit ATAU Duitku)
-# --- Opsi A: Xendit ---
-PAYMENT_PROVIDER=xendit
-XENDIT_SECRET_KEY=xnd_production_...
-XENDIT_WEBHOOK_TOKEN=...
-# Webhook URL di Dashboard Xendit:
-# https://basko-group-816019241839.asia-southeast1.run.app/api/webhooks/xendit
-
-# --- Opsi B: Duitku ---
-PAYMENT_PROVIDER=duitku
-DUITKU_MERCHANT_CODE=...
-DUITKU_API_KEY=...
-DUITKU_ENV=production
-# Callback URL di Dashboard Duitku:
-# https://basko-group-816019241839.asia-southeast1.run.app/api/webhooks/duitku
-
-# 2. Akses Tim Staf / Manajemen Admin & PMS Hotel
-ADMIN_EMAILS=brianpb9@gmail.com,reservasi@grandbaskohotel.com,finance@baskogroup.com
-ADMIN_API_KEY=<random-secret-untuk-integrasi-pms>
-PMS_WEBHOOK_URL=https://pms-hotel-anda.com/api/basko-inbound
-PMS_WEBHOOK_SECRET=<hmac-sha256-secret>
-```
+- Xendit: `<alamat situs>/api/webhooks/xendit`
+- Duitku: `<alamat situs>/api/webhooks/duitku`
 
 ---
 
-## 6. Peta File Utama Codebase
+## 6. Peta berkas website
 
-| File | Fungsi |
+| Berkas | Isi |
 |---|---|
-| `server.js` | Server Express 5: 53 endpoint API, security headers, rate-limiter, dynamic SSR SEO/JSON-LD, `/sitemap.xml`, `/robots.txt`, static cache policy. |
-| `src/server/bookingService.js` | Domain logic murni: harga/pajak/poin hotel, overlap `[checkIn, checkOut)`, promo engine, tier member, Courtside multi-slot Padel quote, Open Play seeds, kode Shuttle. |
-| `src/server/paymentGateway.js` | Xendit Invoice v2, Duitku v2, webhook verifiers, sandbox generator, & PMS webhook dispatcher (HMAC-SHA256). |
-| `src/App.jsx` | Shell utama multi-route + Visual-First Beranda (Bento 5 foto, Dark Synergy Band, Photo Promos, Photo Corridors) + code-split `React.lazy` modals & `/admin`. |
-| `src/components/AdminDashboard.jsx` | **Executive Admin Command Center (8 Tab)**: Split Gate + Preview Mode, Dark Command Banner + `Cetak Shift`, 4-Step Pipeline, Icon KPIs + Revenue Meter, Sidebar 3 grup, Tab 1–8 lengkap. |
-| `src/data/adminPreviewData.js` | Data 4-tahap alur operasional & dataset simulasi read-only untuk tombol `Lihat Preview Visual Dashboard (8 Tab)`. |
-| `src/components/BookingModal.jsx` | Checkout hotel 3 langkah ala IHG/Accor/Traveloka, 8 channel bayar, E-Voucher + SVG QR + `.ics` + print CSS. |
-| `src/components/RoomCompareDrawer.jsx` | Perbandingan spesifikasi & tarif kamar side-by-side. |
-| `src/components/PadelBookingModal.jsx` & `PadelOpenPlayBoard.jsx` | Booking Padel ala Courtside (7 hari, 1–4 jam, add-ons, split-bill 4 orang, Waitlist Bell) & papan Open Play. |
-| `src/components/ShuttleScheduleBar.jsx` | Jadwal WIB live Basko Free Shuttle + foto armada asli (`basko-free-shuttle.jpg`) + reservasi kursi & Boarding Pass QR. |
-| `src/components/MallFloorMap.jsx` & `ReceiptClaimModal.jsx` | Peta lantai interaktif BCM/BGM & klaim struk belanja → poin Basko Privilege. |
-| `src/components/MembershipModal.jsx` & `QrBadge.jsx` | Kartu Fisik Metal Nano Banana (`basko-privilege-card-v20.jpg`), 4 level member, & generator SVG QR 21×21 deterministik. |
-| `src/components/MyBookingsModal.jsx` & `InquiryModal.jsx` | Dompet Digital terpadu (Hotel + Pre-Check-In, Padel, Free Shuttle, Voucher, Struk, Inquiry) & form MICE/Leasing. |
-| `src/data/seedData.js`, `scrapedTenants.js`, `tenantBrands.js`, `shuttleSchedule.js`, `seoRoutes.js` | Seluruh data terverifikasi (`122` tenant resmi, `28+` SVG logo preset, `50+` brand URL, jadwal shuttle, SEO routes & FAQ). |
-| `src/styles.css` | Design system lengkap (Desktop `1440px`, Mobile `390px`, `0px` overflow, `@media print` untuk E-Voucher & Shift Report Admin). |
-| `tests/backend.test.js` | `10/10` unit & integrity tests (date math, tier, quote, gateway/webhook, catalog/disk assets, Courtside Padel, Shuttle WIB, Open Play, dan **static `MEDIA.<key>` guard**). |
-| `firestore.rules` | Security rules Firestore (4/5 audited & live — **JANGAN DIUBAH**). |
+| `src/App.jsx` | Kerangka halaman dan perpindahan halaman |
+| `src/components/` | Satu berkas per layar atau jendela |
+| `src/components/AdminDashboard.jsx` | Dashboard petugas |
+| `src/data/` | Kamar, tenant, jadwal shuttle, level member, judul halaman |
+| `src/lib/api.js` | Satu pintu ke API |
+| `src/styles.css` | Semua gaya tampilan |
+| `tests/` | `npm test`: aturan bisnis, API, webhook, dan ketahanan sistem |
 
 ---
 
@@ -198,7 +219,7 @@ PMS_WEBHOOK_SECRET=<hmac-sha256-secret>
 ```bash
 npm test && bun install && bun run build && rm -rf node_modules bun.lock && bun install --production && node --check server.js
 ```
-*(Wajib `10/10` unit tests PASS dan `0` warning build sebelum deploy.)*
+*(Semua tes wajib lulus dan build tanpa peringatan sebelum deploy.)*
 
 ### 2) Deploy ke Google Cloud Run (`asia-southeast1`)
 ```bash
@@ -219,15 +240,3 @@ gcloud alpha run deploy basko-group \
 
 ### 3) Custom Domain Gratis (Siap Dipetakan Kapan Saja)
 - Tersedia domain gratis `.cloud.run` (mis. `basko-padang.cloud.run` / `basko-group.cloud.run`), atau domain resmi `baskopadang.com` setelah upgrade billing GCP.
-
----
-
-## 9. Prompt Siap Copy-Paste untuk Claude
-
-Salin dan tempel prompt berikut ke Claude saat ingin melanjutkan pengembangan:
-
-> *"Saya punya proyek produksi **Basko Padang** (Basko Group Sumatera Barat) di repositori GitHub `https://github.com/brianpb9/basko-group-web` (branch `main`), sudah live & terverifikasi 10/10 di Google Cloud Run (`https://basko-group-816019241839.asia-southeast1.run.app`, **Revision 33** `basko-group-00033-8hw`).*
->
-> *Tolong baca file `HANDOVER_CLAUDE.md` di root repo terlebih dahulu sebelum melakukan perubahan apa pun agar kamu paham seluruh arsitektur (React 19 + Vite 6 code-split + Express 5 + 53 API endpoints + Cloud Firestore Enterprise `basko-group-db` + Firebase Auth + Xendit/Duitku Payment Gateway + PMS Outbox + Executive Admin Command Center 8 Tab `/admin` + Courtside Padel + Basko Free Shuttle + Basko Privilege VIP Metal Card + 122 Tenant Mall & CMS), perintah build/deploy Starter Tier, serta 9 aturan ketat yang tidak boleh dilanggar (`firestore.rules` jangan diubah, nol Haluan/Media, 2 kolom unit bisnis & 2 hotel di atas, foto asli jangan diganti, `npm test` 10/10 wajib PASS).*
->
-> *Setelah membaca `HANDOVER_CLAUDE.md`, konfirmasi pemahamanmu secara singkat lalu bantu saya melanjutkan ke tahap berikutnya: [tulis kebutuhan Anda di sini, misal: aktivasi live Xendit/Duitku, tambah akun staf di `ADMIN_EMAILS`, integrasi WhatsApp Business API otomatis, atau pemetaan domain resmi]."*

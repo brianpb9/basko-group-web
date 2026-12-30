@@ -4,7 +4,6 @@ import {
   Calendar,
   Users,
   Search,
-  Check,
   Building2,
   ShoppingBag,
   BedDouble,

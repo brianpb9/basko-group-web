@@ -34,7 +34,8 @@ Tes menyalakan server sungguhan dan memanggil API lewat HTTP, termasuk rebutan k
 
 - Tanpa pembayaran: paling banyak 5 reservasi, 5 kamar per malam, dan total 30 malam kamar. Angkanya di `src/server/bookingFlow.js`.
 - Padel 4 booking yang belum dibayar, 3 ajakan main, dan satu reservasi shuttle per jadwal (paling jauh 7 hari).
-- Pembatas permintaan per IP disimpan di memori tiap server, jadi longgar bila Cloud Run menjalankan beberapa server.
+- Paling banyak 30 transaksi per akun tiap 15 menit. Batas per alamat internet lebih longgar (300), karena satu WiFi mal dipakai banyak orang.
+- Pembatas ini disimpan di memori tiap server, jadi longgar bila Cloud Run menjalankan beberapa server.
 
 ## Pengaturan server
 
