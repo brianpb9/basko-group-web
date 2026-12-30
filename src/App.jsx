@@ -560,7 +560,7 @@ export default function App() {
               switchView('group');
             }}
           >
-            <div className="brand-monogram">B</div>
+            <img src="/images/basko-logo.png" alt="" className="brand-logo" width="40" height="40" />
             <div className="brand-text">
               <span className="brand-name">BASKO PADANG</span>
               <span className="brand-sub">Basko Group · Sumatera Barat</span>
@@ -681,7 +681,7 @@ export default function App() {
       </header>
 
       {/* Clean Breadcrumb Bar when inside a Business Unit sub-portal */}
-      {activeView !== 'group' && (
+      {activeView !== 'group' && activeView !== 'admin' && (
         <div className="subportal-bar">
           <div className="container subportal-bar-inner">
             <button type="button" className="back-link" onClick={() => switchView('group')}>
@@ -2230,7 +2230,7 @@ export default function App() {
           <div className="footer-grid">
             <div>
               <div className="brand-lockup" style={{ marginBottom: 14 }}>
-                <div className="brand-monogram" style={{ background: 'rgba(255,255,255,0.1)' }}>B</div>
+                <img src="/images/basko-logo.png" alt="" className="brand-logo" width="40" height="40" />
                 <div className="brand-text">
                   <span className="brand-name" style={{ color: '#fff' }}>BASKO PADANG</span>
                   <span className="brand-sub" style={{ color: 'rgba(255,255,255,0.55)' }}>Basko Group · Sumatera Barat</span>

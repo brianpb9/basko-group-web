@@ -379,7 +379,7 @@ export default function BookingModal({
                 </div>
                 <div className="form-field">
                   <label htmlFor="guest-phone">Nomor WhatsApp</label>
-                  <input id="guest-phone" type="tel" autoComplete="tel" required minLength={8} maxLength={32} pattern="[0-9+\(\)\- ]{8,}" title="Isi nomor telepon, minimal 8 angka" value={guest.phone} onChange={(e) => setGuest({ ...guest, phone: e.target.value })} placeholder="0812 3456 7890" />
+                  <input id="guest-phone" type="tel" autoComplete="tel" required minLength={8} maxLength={32} pattern="[\d\+\(\)\-\s]{8,}" title="Isi nomor telepon, minimal 8 angka" value={guest.phone} onChange={(e) => setGuest({ ...guest, phone: e.target.value })} placeholder="0812 3456 7890" />
                 </div>
                 <div className="form-field full">
                   <label htmlFor="guest-email">Email (dipakai untuk mengecek pesanan)</label>

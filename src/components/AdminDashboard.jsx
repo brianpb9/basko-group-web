@@ -1,32 +1,11 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
-  ShieldCheck,
-  RefreshCw,
-  Download,
-  Building2,
-  CreditCard,
-  Trophy,
-  Award,
-  Megaphone,
-  CheckCircle2,
-  Ban,
-  Search,
-  Sliders,
-  ArrowLeft,
-  ShoppingBag,
-  Plus,
-  Pencil,
-  Trash2,
-  Upload,
-  Calendar,
-  Receipt,
-  ArrowRight,
-  TrendingUp,
-  Printer,
-  MessageCircle
+  ShieldCheck, RefreshCw, Download, Building2, CreditCard, Trophy, Award, Megaphone, CheckCircle2, Ban, Search,
+  Sliders, ArrowLeft, ShoppingBag, Plus, Pencil, Trash2, Upload, Calendar, Receipt, Printer, MessageCircle,
+  Bus, ChevronRight, Clock, Ellipsis, Moon, Sun, Ticket, TriangleAlert, Undo2
 } from 'lucide-react';
 import { auth, ensureSignedIn } from '../firebase.js';
-import { SEED_TENANTS, TENANT_LOGO_PRESETS } from '../data/seedData.js';
+import { MEDIA, SEED_TENANTS, TENANT_LOGO_PRESETS } from '../data/seedData.js';
 import { MEMBER_TIERS as TIERS, memberNightlyRate } from '../data/membership.js';
 import { getTenantBrandInfo } from '../data/tenantBrands.js';
 import { apiFetch } from '../lib/api.js';
@@ -35,6 +14,8 @@ import { bookingStatusView, formatPaymentBadge } from '../lib/voucherUtils.js';
 import { wibDate } from '../lib/wib.js';
 import QrBadge from './QrBadge.jsx';
 import SignInError from './SignInError.jsx';
+import { Fact, Head, Row, shortDay, shortIDR, shortStay } from './AdminParts.jsx';
+import '../admin.css';
 
 const MEMBER_TIERS = TIERS.map((t) => t.name);
 
@@ -105,9 +86,41 @@ export default function AdminDashboard({
   const [eventForm, setEventForm] = useState(EMPTY_EVENT_FORM);
   const [editingEventId, setEditingEventId] = useState('');
 
+  const toastTimer = useRef(0);
+  const [openStat, setOpenStat] = useState('');
+  const [formOpen, setFormOpen] = useState('');
+  const [theme, setTheme] = useState(() => {
+    try {
+      const saved = localStorage.getItem('basko-admin-theme');
+      if (saved === 'dark' || saved === 'light') return saved;
+    } catch { /* penyimpanan diblokir: ikuti perangkat */ }
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.adminTheme = theme;
+    return () => { delete document.documentElement.dataset.adminTheme; };
+  }, [theme]);
+
+  function toggleTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    try { localStorage.setItem('basko-admin-theme', next); } catch { /* cukup untuk sesi ini */ }
+  }
+
+  function goTo(nextTab, filter) {
+    setTab(nextTab);
+    if (filter) {
+      setBookingStatusFilter(filter);
+      setSearchQuery('');
+    }
+    setTimeout(() => document.getElementById('adm-work')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+  }
+
   const showToast = (msg) => {
+    clearTimeout(toastTimer.current);
     setToast(msg);
-    setTimeout(() => setToast(''), 3800);
+    toastTimer.current = setTimeout(() => setToast(''), 3800);
   };
 
   const hydrateEditsFromOverview = useCallback((res) => {
@@ -574,7 +587,8 @@ export default function AdminDashboard({
       period: pr.period || 'Berlaku Bulan Ini',
       active: pr.active !== false
     });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setFormOpen('promo');
+    goTo('promos');
   }
 
   async function handleToggleMallPromoActive(pr) {
@@ -651,7 +665,8 @@ export default function AdminDashboard({
       externalUrl: ev.externalUrl || '',
       active: ev.active !== false
     });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setFormOpen('event');
+    goTo('events');
   }
 
   async function handleDeleteMallEvent(ev) {
@@ -683,6 +698,10 @@ export default function AdminDashboard({
         if (b.payment?.status !== 'paid') return false;
       } else if (bookingStatusFilter === 'PENDING') {
         if (!['confirmed', 'pending_payment'].includes(b.status) || b.payment?.status === 'paid') return false;
+      } else if (bookingStatusFilter === 'WAIT') {
+        if (b.status !== 'pending_payment' || b.payment?.status === 'paid') return false;
+      } else if (bookingStatusFilter === 'HOTEL') {
+        if (b.status !== 'confirmed' || b.payment?.status === 'paid') return false;
       } else if (bookingStatusFilter === 'REFUND') {
         if (b.payment?.status !== 'refund_pending') return false;
       } else if (bookingStatusFilter === 'PRECHECKIN') {
@@ -745,98 +764,123 @@ export default function AdminDashboard({
 
   const stats = data?.stats || {};
   const gw = data?.gateway || {};
+  const bookings = data?.bookings || [];
+  const padel = data?.padelBookings || [];
+  const waitlist = data?.padelWaitlist || [];
+  const receipts = data?.mallReceipts || [];
+  const vouchers = data?.vouchers || [];
+  const shuttle = data?.shuttleReservations || [];
+  const inquiries = data?.inquiries || [];
   const collectionPct =
     Number(stats.grossHotelVolume) > 0
       ? Math.min(100, Math.round((Number(stats.paidRevenue || 0) / Number(stats.grossHotelVolume)) * 100))
       : 0;
-  const totalIncomingFlow =
-    (stats.confirmedBookings || 0) +
-    (data?.padelBookings?.length || 0) +
-    (data?.shuttleReservations?.length || 0);
+
+  const hotelRefunds = stats.refundsPending || 0;
+  const padelRefunds = padel.filter((p) => p.paymentStatus === 'refund_pending').length;
+  const receiptsToCheck = stats.mallReceiptsPending || 0;
+  const newInquiries = inquiries.filter((x) => (x.status || 'received') === 'received').length;
+  const waitingCount = bookings.filter((b) => b.status === 'pending_payment' && b.payment?.status !== 'paid').length;
+  const payAtHotelCount = bookings.filter((b) => b.status === 'confirmed' && b.payment?.status !== 'paid').length;
+
+  // Yang menunggu petugas. Jumlahnya sama dengan angka di kotak utama.
+  const tasks = [
+    { id: 'receipts', icon: Receipt, n: receiptsToCheck, label: 'Periksa struk', tone: 'gold', go: () => goTo('receipts') },
+    { id: 'refund', icon: Undo2, n: hotelRefunds, label: 'Kembalikan dana', tone: 'red', go: () => goTo('bookings', 'REFUND') },
+    { id: 'padel-refund', icon: Undo2, n: padelRefunds, label: 'Refund padel', tone: 'red', go: () => goTo('padel') },
+    { id: 'inquiry', icon: Megaphone, n: newInquiries, label: 'Inquiry baru', tone: 'gold', go: () => goTo('inquiries') }
+  ];
+  const actionTotal = tasks.reduce((sum, t) => sum + t.n, 0);
+  const firstTask = tasks.find((t) => t.n > 0);
+  const tiles = [
+    ...tasks.filter((t) => t.n > 0 || t.id === 'receipts' || t.id === 'refund'),
+    { id: 'wait', icon: Clock, n: waitingCount, label: 'Menunggu bayar', tone: 'gold', go: () => goTo('bookings', 'WAIT') },
+    { id: 'hotel', icon: Building2, n: payAtHotelCount, label: 'Bayar di hotel', tone: 'gold', go: () => goTo('bookings', 'HOTEL') }
+  ];
+
+  const points = (stats.totalPointsIssued ?? 0).toLocaleString('id-ID');
+  const statCards = [
+    {
+      id: 'revenue', label: 'Omzet hotel', value: shortIDR(stats.grossHotelVolume), note: `Lunas ${collectionPct}%`, meter: collectionPct,
+      facts: [['Total', formatIDR(stats.grossHotelVolume)], ['Lunas', formatIDR(stats.paidRevenue)], ['Menunggu bayar', formatIDR(stats.pendingRevenue)], ['Bayar di hotel', formatIDR(stats.payAtHotelRevenue)]]
+    },
+    {
+      id: 'rooms', label: 'Kamar', value: `${stats.confirmedBookings ?? 0} aktif`, note: `dari ${stats.totalBookings ?? 0} pesanan`,
+      facts: [['Pesanan aktif', stats.confirmedBookings ?? 0], ['Semua pesanan', stats.totalBookings ?? 0], ['Pre-check-in', stats.preCheckInsCount ?? 0], ['Transaksi hotel, padel, shuttle', (stats.confirmedBookings || 0) + padel.length + shuttle.length]]
+    },
+    {
+      id: 'padel', label: 'Padel', value: `${stats.padelBookingsCount ?? 0} sesi`, note: formatIDR(stats.padelRevenue),
+      facts: [['Sesi', stats.padelBookingsCount ?? 0], ['Omzet', formatIDR(stats.padelRevenue)], ['Daftar tunggu', waitlist.length]]
+    },
+    {
+      id: 'members', label: 'Member', value: (stats.membersCount ?? 0).toLocaleString('id-ID'), note: `${points} poin`,
+      facts: [['Member', stats.membersCount ?? 0], ['Poin beredar', points], ['Struk disetujui', stats.mallReceiptsCount ?? 0], ['Belanja di mal', formatIDR(stats.mallReceiptsVolume)]]
+    }
+  ];
+  const openCard = statCards.find((c) => c.id === openStat);
+
+  const NAV = [
+    ['bookings', 'Hotel', Building2], ['rooms', 'Kuota', Sliders], ['padel', 'Padel', Trophy], ['members', 'Member', Award],
+    ['receipts', 'Struk', Receipt], ['promos', 'Promo', ShoppingBag], ['events', 'Event', Calendar], ['inquiries', 'Inquiry', Megaphone]
+  ];
+
+  const bookingFilters = [
+    ['ALL', 'Semua'], ['PENDING', 'Belum bayar'], ['PAID', 'Lunas'], ['PRECHECKIN', 'Pre-check-in'], ['REFUND', 'Refund'], ['CANCELLED', 'Batal'],
+    ...(bookingStatusFilter === 'WAIT' ? [['WAIT', 'Menunggu bayar']] : []),
+    ...(bookingStatusFilter === 'HOTEL' ? [['HOTEL', 'Bayar di hotel']] : [])
+  ];
+
+  function bookingLook(b) {
+    if (b.payment?.status === 'refund_pending') return { icon: Undo2, tone: 'red', state: 'Perlu refund' };
+    if (b.payment?.status === 'refunded') return { icon: Undo2, tone: 'mute', state: 'Dana kembali' };
+    if (b.status === 'cancelled') return { icon: Ban, tone: 'mute', state: 'Dibatalkan' };
+    if (b.status === 'expired') return { icon: Ban, tone: 'mute', state: 'Kedaluwarsa' };
+    if (b.payment?.status === 'paid') return { icon: CheckCircle2, tone: 'green', state: 'Lunas' };
+    if (b.status === 'pending_payment') return { icon: Clock, tone: 'gold', state: 'Menunggu bayar' };
+    if (b.status === 'confirmed') return { icon: Building2, tone: 'gold', state: 'Bayar di hotel' };
+    return { icon: TriangleAlert, tone: 'gold', state: bookingStatusView(b.status).label };
+  }
+
+  const mallName = (id) => (id === 'basko-city-mall' ? 'Basko City Mall' : 'Basko Grand Mall');
+  const exportButton = (key, label) => (
+    <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportCsv(key)} aria-label={`Unduh CSV ${label}`}>
+      <Download size={15} /> CSV
+    </button>
+  );
+  const dangerBtn = 'btn btn-outline btn-sm danger';
+  const mainBtn = 'btn btn-gold btn-sm';
 
   return (
-    <main className="section-tight" style={{ background: '#f8fafc', minHeight: 'calc(100vh - 76px)' }}>
-      <div className="container">
-        {/* DARK OBSIDIAN-NAVY EXECUTIVE COMMAND BANNER */}
-        <div className="admin-cmd-banner">
-          <div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-              <span className="admin-cmd-pill gold">
-                <ShieldCheck size={12} /> ADMIN BASKO PADANG
-              </span>
-              <span className="admin-cmd-pill">
-                Gateway: {gw.activeProvider === 'xendit' ? 'Xendit Live' : gw.activeProvider === 'duitku' ? 'Duitku Live' : 'belum aktif'}
-              </span>
-              <span className="admin-cmd-pill">
-                PMS: {gw.pmsWebhookConfigured ? 'tersambung' : 'belum tersambung'}
-              </span>
+    <main className="adm">
+      <div className="container adm-wrap">
+        <div className="adm-top">
+          <h1>Dashboard</h1>
+          <button type="button" className="btn btn-outline" onClick={() => { setShowNewMemberForm(true); goTo('members'); }} aria-label="Terbitkan kartu member">
+            <Plus size={17} /> <span className="adm-wide">Kartu Member</span>
+          </button>
+          <details className="adm-menu">
+            <summary className="adm-round" aria-label="Menu lainnya"><Ellipsis size={20} /></summary>
+            <div onClick={(e) => { if (e.target.closest('button')) e.currentTarget.parentElement.open = false; }}>
+              <button type="button" onClick={loadOverview} disabled={loading}><RefreshCw size={16} /> {loading ? 'Memuat…' : 'Segarkan'}</button>
+              <button type="button" onClick={() => handleExportCsv('bookings')}><Download size={16} /> Export CSV</button>
+              <button type="button" onClick={() => window.print()}><Printer size={16} /> Cetak Shift</button>
+              <button type="button" onClick={toggleTheme}>{theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />} {theme === 'dark' ? 'Mode terang' : 'Mode gelap'}</button>
+              <dl>
+                <dt>Akun</dt><dd>{data?.adminEmail || user?.email}</dd>
+                <dt>Pembayaran</dt><dd>{gw.activeProvider === 'xendit' ? 'Xendit Live' : gw.activeProvider === 'duitku' ? 'Duitku Live' : 'Belum aktif'}</dd>
+                <dt>Sistem hotel</dt><dd>{gw.pmsWebhookConfigured ? 'Tersambung' : 'Belum tersambung'}</dd>
+              </dl>
             </div>
-            <h1 style={{ margin: '0 0 4px', fontSize: 'clamp(22px, 2.8vw, 31px)', fontWeight: 800, letterSpacing: '-0.02em', color: '#fff' }}>
-              Dashboard Operasional
-            </h1>
-            <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.72)' }}>
-              Akses aktif: <strong style={{ color: '#fff' }}>{data?.adminEmail || user?.email}</strong>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="btn btn-gold btn-sm"
-              onClick={() => {
-                setTab('members');
-                setShowNewMemberForm(true);
-              }}
-            >
-              <Plus size={14} /> Kartu Member
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)' }}
-              onClick={loadOverview}
-              disabled={loading}
-            >
-              <RefreshCw size={14} /> {loading ? 'Memuat...' : 'Segarkan'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)' }}
-              onClick={() => handleExportCsv('bookings')}
-            >
-              <Download size={14} /> Export CSV
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)' }}
-              onClick={() => window.print()}
-            >
-              <Printer size={14} /> Cetak Shift
-            </button>
-          </div>
+          </details>
         </div>
 
-        {toast && (
-          <div className="alert-box" style={{ background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46', marginBottom: 16 }}>
-            <CheckCircle2 size={15} style={{ display: 'inline', marginRight: 6, verticalAlign: 'text-bottom' }} />
-            {toast}
-          </div>
-        )}
-
-        {errorMsg && (
-          <div className="alert-box alert-error" role="alert" style={{ marginBottom: 16 }}>
-            {errorMsg.message || errorMsg}
-          </div>
-        )}
+        {toast && <div className="adm-toast" role="status"><CheckCircle2 size={17} /> {toast}</div>}
+        {errorMsg && <div className="adm-alert" role="alert"><TriangleAlert size={18} /> <span>{errorMsg.message || errorMsg}</span></div>}
 
         {data?.paymentIncidents?.length > 0 && (
-          <details className="alert-box alert-error" style={{ marginBottom: 16 }}>
-            <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
-              {data.paymentIncidents.length} pemberitahuan pembayaran perlu dicek
-            </summary>
-            <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+          <details className="adm-alert">
+            <summary><TriangleAlert size={18} /> {data.paymentIncidents.length} pembayaran perlu dicek</summary>
+            <ul>
               {data.paymentIncidents.map((x) => (
                 <li key={x.id}>
                   {x.bookingCode || 'Tanpa kode'} · {formatIDR(Number(x.amount) || 0)} · {x.provider} ·{' '}
@@ -853,318 +897,114 @@ export default function AdminDashboard({
           </details>
         )}
 
-        {/* INTERACTIVE 4-STAGE VISUAL OPERATIONAL FLOW PIPELINE */}
-        <div className="admin-flow-pipeline" aria-label="Alur Kerja Operasional Admin">
-          <button
-            type="button"
-            className={`admin-flow-step-card ${tab === 'bookings' || tab === 'padel' ? 'active' : ''}`}
-            onClick={() => setTab('bookings')}
-          >
-            <div className="admin-flow-step-head">
-              <span className="admin-flow-step-badge">01 · MASUK</span>
-              <ArrowRight size={14} color="var(--gold)" />
-            </div>
-            <div className="admin-flow-step-title">Reservasi &amp; Slot Aktif</div>
-            <div className="admin-flow-step-metric tabular">
-              {totalIncomingFlow} transaksi (Hotel · Padel · Shuttle)
-            </div>
-          </button>
+        <section className="adm-hero" aria-label="Perlu tindakan">
+          <div>
+            <span>Perlu tindakan</span>
+            <strong className="tabular">{data ? actionTotal : '…'}</strong>
+          </div>
+          {firstTask
+            ? <button type="button" className="btn" onClick={firstTask.go}>Mulai <ChevronRight size={16} /></button>
+            : data && <span className="adm-done"><CheckCircle2 size={18} /> Beres</span>}
+        </section>
 
-          <button
-            type="button"
-            className={`admin-flow-step-card ${tab === 'receipts' ? 'active' : ''}`}
-            onClick={() => setTab('receipts')}
-          >
-            <div className="admin-flow-step-head">
-              <span className="admin-flow-step-badge">02 · VERIFIKASI</span>
-              <ArrowRight size={14} color="var(--gold)" />
-            </div>
-            <div className="admin-flow-step-title">Bayar, Struk &amp; Boarding</div>
-            <div className="admin-flow-step-metric tabular">
-              {stats.mallReceiptsPending ?? 0} struk perlu diperiksa · {stats.refundsPending ?? 0} refund
-            </div>
-          </button>
-
-          <button
-            type="button"
-            className={`admin-flow-step-card ${tab === 'members' ? 'active' : ''}`}
-            onClick={() => setTab('members')}
-          >
-            <div className="admin-flow-step-head">
-              <span className="admin-flow-step-badge">03 · LOYALITAS</span>
-              <ArrowRight size={14} color="var(--gold)" />
-            </div>
-            <div className="admin-flow-step-title">Kartu Member</div>
-            <div className="admin-flow-step-metric tabular">
-              {stats.membersCount ?? 0} member · {(stats.totalPointsIssued ?? 0).toLocaleString('id-ID')} poin
-            </div>
-          </button>
-
-          <button
-            type="button"
-            className={`admin-flow-step-card ${tab === 'promos' || tab === 'events' || tab === 'inquiries' ? 'active' : ''}`}
-            onClick={() => setTab('promos')}
-          >
-            <div className="admin-flow-step-head">
-              <span className="admin-flow-step-badge">04 · KONTEN &amp; PMS</span>
-              <CheckCircle2 size={14} color="#059669" />
-            </div>
-            <div className="admin-flow-step-title">Promo Mall &amp; Inquiry</div>
-            <div className="admin-flow-step-metric tabular">
-              {data?.mallPromos?.length || 0} promo · {data?.inquiries?.length || 0} inquiry CRM
-            </div>
-          </button>
+        <div className="adm-tiles">
+          {tiles.map((t) => (
+            <button key={t.id} type="button" className="adm-tile" onClick={t.go}>
+              <span className={`adm-ico t-${t.n > 0 ? t.tone : 'mute'}`}><t.icon size={20} aria-hidden="true" /></span>
+              <strong className={`tabular c-${t.n > 0 ? t.tone : 'mute'}`}>{t.n}</strong>
+              <span>{t.label}</span>
+            </button>
+          ))}
         </div>
 
-        {/* EXECUTIVE KPI CARDS WITH ICON BADGES & COLLECTION METER */}
-        <div className="admin-kpi-grid tabular">
-          <div className="admin-kpi-card">
-            <div className="admin-kpi-head">
-              <span className="admin-kpi-label">Omzet Hotel Terkonfirmasi</span>
-              <span className="admin-kpi-icon gold"><TrendingUp size={16} /></span>
-            </div>
-            <strong className="admin-kpi-val">{formatIDR(stats.grossHotelVolume)}</strong>
-            <span className="admin-kpi-sub">
-              Lunas {collectionPct}% ({formatIDR(stats.paidRevenue)}) · Menunggu {formatIDR(stats.pendingRevenue)}
-            </span>
-            <div className="admin-meter-track" title={`Pelunasan ${collectionPct}%`}>
-              <div className="admin-meter-fill" style={{ width: `${collectionPct}%` }} />
-            </div>
-          </div>
-
-          <div className="admin-kpi-card">
-            <div className="admin-kpi-head">
-              <span className="admin-kpi-label">Reservasi Kamar</span>
-              <span className="admin-kpi-icon navy"><Building2 size={16} /></span>
-            </div>
-            <strong className="admin-kpi-val">{stats.confirmedBookings ?? 0} Aktif</strong>
-            <span className="admin-kpi-sub">
-              Total {stats.totalBookings ?? 0} · {stats.preCheckInsCount ?? 0} Express Pre-Check-In
-            </span>
-          </div>
-
-          <div className="admin-kpi-card">
-            <div className="admin-kpi-head">
-              <span className="admin-kpi-label">BPC Padel Indoor Lt. 4</span>
-              <span className="admin-kpi-icon emerald"><Trophy size={16} /></span>
-            </div>
-            <strong className="admin-kpi-val">{stats.padelBookingsCount ?? 0} Sesi</strong>
-            <span className="admin-kpi-sub">
-              Omzet {formatIDR(stats.padelRevenue)} · {data?.padelWaitlist?.length || 0} waitlist
-            </span>
-          </div>
-
-          <div className="admin-kpi-card">
-            <div className="admin-kpi-head">
-              <span className="admin-kpi-label">Basko Privilege &amp; Mall</span>
-              <span className="admin-kpi-icon amber"><Award size={16} /></span>
-            </div>
-            <strong className="admin-kpi-val">{stats.membersCount ?? 0} Member</strong>
-            <span className="admin-kpi-sub">
-              {(stats.totalPointsIssued ?? 0).toLocaleString('id-ID')} poin · {stats.mallReceiptsCount ?? 0} struk ({formatIDR(stats.mallReceiptsVolume)})
-            </span>
-          </div>
+        <div className="adm-stats">
+          {statCards.map((c) => (
+            <button key={c.id} type="button" className="adm-stat" aria-expanded={openStat === c.id} onClick={() => setOpenStat(openStat === c.id ? '' : c.id)}>
+              <span>{c.label} <ChevronRight size={16} aria-hidden="true" /></span>
+              <strong className="tabular">{c.value}</strong>
+              <small className="tabular">{c.note}</small>
+              {c.meter !== undefined && <i className="adm-meter"><i style={{ width: `${c.meter}%` }} /></i>}
+            </button>
+          ))}
         </div>
-
-        {/* 2-COLUMN COMMAND WORKSPACE: GROUPED SIDEBAR + MAIN PANE */}
-        <div className="admin-workspace-shell">
-          <aside className="admin-sidebar" aria-label="Navigasi Modul Admin">
-            <div>
-              <div className="admin-nav-group-title">Operasional Harian</div>
-              <div className="admin-nav-group-list">
-                <button type="button" className={`admin-nav-item ${tab === 'bookings' ? 'active' : ''}`} onClick={() => setTab('bookings')}>
-                  <span className="admin-nav-item-left"><Building2 size={14} /> Reservasi Hotel</span>
-                  <span className="admin-nav-count">{data?.bookings?.length || 0}</span>
-                </button>
-                <button type="button" className={`admin-nav-item ${tab === 'rooms' ? 'active' : ''}`} onClick={() => setTab('rooms')}>
-                  <span className="admin-nav-item-left"><Sliders size={14} /> Kuota &amp; Tarif</span>
-                  <span className="admin-nav-count">{data?.rooms?.length || 0}</span>
-                </button>
-                <button type="button" className={`admin-nav-item ${tab === 'padel' ? 'active' : ''}`} onClick={() => setTab('padel')}>
-                  <span className="admin-nav-item-left"><Trophy size={14} /> BPC Padel</span>
-                  <span className="admin-nav-count">{data?.padelBookings?.length || 0}</span>
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <div className="admin-nav-group-title">Loyalitas &amp; Shuttle</div>
-              <div className="admin-nav-group-list">
-                <button type="button" className={`admin-nav-item ${tab === 'members' ? 'active' : ''}`} onClick={() => setTab('members')}>
-                  <span className="admin-nav-item-left"><Award size={14} /> Kartu Member</span>
-                  <span className="admin-nav-count">{data?.members?.length || 0}</span>
-                </button>
-                <button type="button" className={`admin-nav-item ${tab === 'receipts' ? 'active' : ''}`} onClick={() => setTab('receipts')}>
-                  <span className="admin-nav-item-left"><Receipt size={14} /> Struk &amp; Shuttle</span>
-                  <span className="admin-nav-count">{(data?.mallReceipts?.length || 0) + (data?.shuttleReservations?.length || 0)}</span>
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <div className="admin-nav-group-title">Konten &amp; Integrasi</div>
-              <div className="admin-nav-group-list">
-                <button type="button" className={`admin-nav-item ${tab === 'promos' ? 'active' : ''}`} onClick={() => setTab('promos')}>
-                  <span className="admin-nav-item-left"><ShoppingBag size={14} /> Promo &amp; Logo Mall</span>
-                  <span className="admin-nav-count">{data?.mallPromos?.length || 0}</span>
-                </button>
-                <button type="button" className={`admin-nav-item ${tab === 'events' ? 'active' : ''}`} onClick={() => setTab('events')}>
-                  <span className="admin-nav-item-left"><Calendar size={14} /> Event Atrium</span>
-                  <span className="admin-nav-count">{data?.mallEvents?.length || 0}</span>
-                </button>
-                <button type="button" className={`admin-nav-item ${tab === 'inquiries' ? 'active' : ''}`} onClick={() => setTab('inquiries')}>
-                  <span className="admin-nav-item-left"><Megaphone size={14} /> Inquiry &amp; PMS</span>
-                  <span className="admin-nav-count">{data?.inquiries?.length || 0}</span>
-                </button>
-              </div>
-            </div>
-          </aside>
-
-          <div className="admin-workspace-main">
-        {/* TAB 1: HOTEL RESERVATIONS & PAYMENTS */}
-        {tab === 'bookings' && (
-          <div className="admin-panel">
-            <div className="admin-panel-toolbar">
-              <div className="search-box" style={{ maxWidth: 340 }}>
-                <Search size={15} color="var(--muted)" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari kode BSK, nama tamu, email, kamar..."
-                />
-              </div>
-              <div className="admin-status-filter-row">
-                {[
-                  { id: 'ALL', label: 'Semua' },
-                  { id: 'PENDING', label: 'Menunggu Bayar' },
-                  { id: 'PAID', label: 'Lunas' },
-                  { id: 'PRECHECKIN', label: 'Pre-Check-In' },
-                  { id: 'REFUND', label: `Perlu refund (${stats.refundsPending || 0})` },
-                  { id: 'CANCELLED', label: 'Batal / kedaluwarsa' }
-                ].map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    className={`pill ${bookingStatusFilter === f.id ? 'active' : ''}`}
-                    style={{ padding: '6px 12px', fontSize: 12 }}
-                    onClick={() => setBookingStatusFilter(f.id)}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {filteredBookings.length === 0 ? (
-              <div className="admin-empty">Tidak ada reservasi kamar yang sesuai filter saat ini.</div>
-            ) : (
-              <div className="admin-list">
-                {filteredBookings.map((b) => {
-                  const payBadge = formatPaymentBadge(b.payment, b.paymentMethod);
-                  const accentClass =
-                    b.status === 'cancelled' || b.status === 'expired'
-                      ? 'accent-cancelled'
-                      : payBadge.status === 'paid'
-                      ? 'accent-paid'
-                      : 'accent-pending';
-                  return (
-                    <div key={b.id} className={`admin-row-card ${accentClass}`}>
-                      <div className="admin-row-top">
-                        <div>
-                          <strong style={{ fontSize: 15.5, color: 'var(--brand)', letterSpacing: '0.03em' }}>
-                            {b.bookingCode}
-                          </strong>
-                          <span style={{ marginLeft: 8, fontSize: 13.5, fontWeight: 800, color: 'var(--ink)' }}>
-                            {b.guestName}
-                          </span>
-                          <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>
-                            {b.propertyName} · {b.roomName} ({b.ratePlanLabel}) · {formatDate(b.checkIn)} – {formatDate(b.checkOut)} ({b.nights} malam, {b.roomsCount} kamar)
-                          </div>
-                          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
-                            {b.guestEmail} · {b.guestPhone}
-                            {b.pmsSync && ` · PMS: ${b.pmsSync.status}`}
-                          </div>
-                          {b.preCheckIn && (
-                            <div style={{ fontSize: 12, color: '#065f46', fontWeight: 700, marginTop: 4 }}>
-                              Permintaan check-in: tiba {b.preCheckIn.etaTime} · {b.preCheckIn.bedPreference} · {b.preCheckIn.floorPreference}
-                              {b.preCheckIn.airportTransfer ? ' · Jemput BIM' : ''}
-                            </div>
-                          )}
-                        </div>
-
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5 }}>
-                          <strong className="tabular" style={{ fontSize: 16 }}>{formatIDR(b.totalPrice)}</strong>
-                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                            <span className={`status-pill ${bookingStatusView(b.status).className}`}>{bookingStatusView(b.status).label}</span>
-                            {(b.status === 'confirmed' || ['refund_pending', 'refunded'].includes(b.payment?.status)) && (
-                              <span
-                                className={`pay-status-chip tone-${payBadge.tone}`}
-                                style={payBadge.tone === 'hotel' ? { background: '#eef2ff', color: '#1e3a8a' } : undefined}
-                              >
-                                <CreditCard size={11} /> {payBadge.label}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {(['confirmed', 'pending_payment'].includes(b.status) || b.payment?.status === 'refund_pending') && (
-                        <div className="admin-row-actions">
-                          {['confirmed', 'pending_payment'].includes(b.status) && payBadge.status !== 'paid' &&
-                            confirmButton(`paid:${b.id}`, 'Tandai lunas', () => handleMarkPaid(b.id), 'btn btn-gold btn-sm')}
-                          {['confirmed', 'pending_payment'].includes(b.status) &&
-                            confirmButton(`cancel:${b.id}`, 'Batalkan pesanan', () => handleAdminCancel(b.id))}
-                          {b.payment?.status === 'refund_pending' &&
-                            confirmButton(`refund:${b.id}`, 'Dana sudah dikembalikan', () => act(b.id, `/api/admin/bookings/${encodeURIComponent(b.id)}/mark-refunded`, 'Pengembalian dana dicatat.'), 'btn btn-gold btn-sm')}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+        {openCard && (
+          <div className="adm-detail adm-stat-detail" role="region" aria-label={`Rincian ${openCard.label}`}>
+            {openCard.facts.map(([label, value]) => <Fact key={label} label={label}>{String(value)}</Fact>)}
           </div>
         )}
 
-        {/* TAB 2: ROOM QUOTA & RATE MANAGER (WITH ROOM PHOTO THUMBNAILS) */}
-        {tab === 'rooms' && (
-          <div className="admin-panel">
-            <div className="admin-panel-toolbar" style={{ marginBottom: 14 }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>Kuota Kamar &amp; Tarif Harian</h3>
-                <p style={{ margin: '3px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
-                  Kuota adalah jumlah kamar per malam yang boleh dijual lewat website. Perubahan langsung berlaku di halaman pemesanan.
-                </p>
-              </div>
-            </div>
-            <div className="admin-list">
-              {(data?.rooms || []).map((room) => {
-                const ed = roomEdits[room.id] || { availableUnits: room.availableUnits, basePrice: room.basePrice };
-                const quotaPct = Math.min(100, Math.round((Number(ed.availableUnits || 0) / 30) * 100));
-                return (
-                  <div key={room.id} className="admin-row-card">
-                    <div className="admin-room-edit-grid">
-                      <div className="admin-room-thumb-cell">
-                        {room.image && (
-                          <img src={room.image} alt={room.name} className="admin-room-thumb" />
-                        )}
-                        <div style={{ minWidth: 0 }}>
-                          <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--brand)', textTransform: 'uppercase' }}>
-                            {room.propertyName}
-                          </span>
-                          <h4 style={{ margin: '2px 0', fontSize: 15.5, fontWeight: 800 }}>{room.name}</h4>
-                          <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                            Tarif member: {formatIDR(memberNightlyRate(Number(ed.basePrice || 0), 'Classic'))} (Classic) – {formatIDR(memberNightlyRate(Number(ed.basePrice || 0), 'Platinum'))} (Platinum)
-                          </span>
-                          <div className="admin-meter-track" style={{ maxWidth: 180 }}>
-                            <div className="admin-meter-fill" style={{ width: `${quotaPct}%` }} />
-                          </div>
-                        </div>
-                      </div>
+        <nav className="adm-nav" aria-label="Bagian dashboard" id="adm-work">
+          {NAV.map(([id, label, Icon]) => (
+            <button key={id} type="button" className={tab === id ? 'on' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>
+              <Icon size={20} aria-hidden="true" />{label}
+            </button>
+          ))}
+        </nav>
 
-                      <div className="form-field">
-                        <label>Kuota Kamar</label>
+        {tab === 'bookings' && (
+          <section className="adm-panel">
+            <Head title="Pesanan kamar" count={bookings.length} />
+            <div className="adm-filter">
+              <label className="search-box">
+                <Search size={16} aria-hidden="true" />
+                <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Cari nama atau kode" aria-label="Cari kode, nama tamu, email, atau kamar" />
+              </label>
+              {bookingFilters.map(([id, label]) => (
+                <button key={id} type="button" className={`pill ${bookingStatusFilter === id ? 'active' : ''}`} aria-pressed={bookingStatusFilter === id} onClick={() => setBookingStatusFilter(id)}>{label}</button>
+              ))}
+            </div>
+            {filteredBookings.length === 0 && <div className="adm-empty">Tidak ada pesanan di sini.</div>}
+            {filteredBookings.map((b) => {
+              const look = bookingLook(b);
+              const live = ['confirmed', 'pending_payment'].includes(b.status);
+              const refund = b.payment?.status === 'refund_pending';
+              const unpaid = live && b.payment?.status !== 'paid';
+              return (
+                <Row
+                  key={b.id}
+                  {...look}
+                  title={b.guestName}
+                  sub={`${b.roomName} · ${shortStay(b.checkIn, b.checkOut)}`}
+                  amount={formatIDR(b.totalPrice)}
+                  actions={(unpaid || refund) && (
+                    <>
+                      {unpaid && confirmButton(`paid:${b.id}`, 'Tandai lunas', () => handleMarkPaid(b.id), mainBtn)}
+                      {refund && confirmButton(`refund:${b.id}`, 'Dana sudah dikembalikan', () => act(b.id, `/api/admin/bookings/${encodeURIComponent(b.id)}/mark-refunded`, 'Pengembalian dana dicatat.'), mainBtn)}
+                    </>
+                  )}
+                >
+                  <Fact label="Kode">{b.bookingCode}</Fact>
+                  <Fact label="Kontak">{b.guestPhone}<br />{b.guestEmail}</Fact>
+                  <Fact label="Menginap">{b.propertyName}<br />{formatDate(b.checkIn)} – {formatDate(b.checkOut)}<br />{b.nights} malam, {b.roomsCount} kamar</Fact>
+                  <Fact label="Paket">{b.ratePlanLabel}</Fact>
+                  <Fact label="Status">{bookingStatusView(b.status).label}<br />{formatPaymentBadge(b.payment, b.paymentMethod).label}</Fact>
+                  {b.pmsSync && <Fact label="Sistem hotel">PMS: {b.pmsSync.status}</Fact>}
+                  {b.preCheckIn && (
+                    <Fact label="Permintaan check-in">
+                      Tiba {b.preCheckIn.etaTime} · {b.preCheckIn.bedPreference} · {b.preCheckIn.floorPreference}{b.preCheckIn.airportTransfer ? ' · Jemput BIM' : ''}
+                    </Fact>
+                  )}
+                  {live && <div className="adm-detail-actions">{confirmButton(`cancel:${b.id}`, 'Batalkan pesanan', () => handleAdminCancel(b.id), dangerBtn)}</div>}
+                </Row>
+              );
+            })}
+          </section>
+        )}
+
+        {tab === 'rooms' && (
+          <section className="adm-panel">
+            <Head title="Kuota & tarif" count={data?.rooms?.length || 0} info="Kuota adalah jumlah kamar per malam yang boleh dijual lewat website. Perubahan langsung berlaku di halaman pemesanan." />
+            {(data?.rooms || []).map((room) => {
+              const ed = roomEdits[room.id] || { availableUnits: room.availableUnits, basePrice: room.basePrice };
+              return (
+                <Row
+                  key={room.id}
+                  icon={Building2}
+                  media={room.image ? <img src={room.image} alt="" className="adm-thumb" /> : null}
+                  title={room.name}
+                  sub={room.propertyName}
+                  actions={<div className="adm-room-edit"><div className="form-field">
+                        <label>Kuota</label>
                         <input
                           type="number"
                           min={0}
@@ -1180,7 +1020,7 @@ export default function AdminDashboard({
                       </div>
 
                       <div className="form-field">
-                        <label>Tarif Dasar (Rp / Malam)</label>
+                        <label>Tarif (Rp)</label>
                         <input
                           type="number"
                           min={200000}
@@ -1198,178 +1038,113 @@ export default function AdminDashboard({
                       <button
                         type="button"
                         className="btn btn-primary btn-sm"
-                        style={{ alignSelf: 'end', height: 42 }}
+                        
                         disabled={busyId === room.id}
                         onClick={() => handleSaveRoom(room.id)}
                       >
                         {busyId === room.id ? 'Menyimpan...' : 'Simpan'}
-                      </button>
-                    </div>
-                  </div>
+                      </button></div>}
+                >
+                  <Fact label="Tarif member Classic">{formatIDR(memberNightlyRate(Number(ed.basePrice || 0), 'Classic'))}</Fact>
+                  <Fact label="Tarif member Platinum">{formatIDR(memberNightlyRate(Number(ed.basePrice || 0), 'Platinum'))}</Fact>
+                </Row>
+              );
+            })}
+          </section>
+        )}
+
+        {tab === 'padel' && (
+          <>
+            <section className="adm-panel">
+              <Head title="Padel" count={padel.length} info="Lapangan BPC Lt. 4. Membatalkan pesanan otomatis melepas slotnya untuk pemain lain.">{exportButton('padel', 'padel')}</Head>
+              {padel.length === 0 && <div className="adm-empty">Belum ada pesanan lapangan.</div>}
+              {padel.map((p) => {
+                const cancelled = p.status === 'cancelled';
+                const refund = p.paymentStatus === 'refund_pending';
+                const paid = p.paymentStatus === 'paid';
+                const look = refund
+                  ? { icon: Undo2, tone: 'red', state: 'Perlu refund' }
+                  : cancelled
+                  ? { icon: Ban, tone: 'mute', state: 'Dibatalkan' }
+                  : paid
+                  ? { icon: CheckCircle2, tone: 'green', state: 'Lunas' }
+                  : { icon: Trophy, tone: 'gold', state: 'Bayar di lokasi' };
+                return (
+                  <Row
+                    key={p.id}
+                    {...look}
+                    title={p.playerName}
+                    sub={`${shortDay(p.date)} · ${p.timeLabel}`}
+                    amount={formatIDR(p.totalPrice)}
+                    actions={(refund || (!cancelled && !paid)) && (
+                      <>
+                        {refund && confirmButton(`refund:${p.id}`, 'Dana sudah dikembalikan', () => act(p.id, `/api/admin/padel/${encodeURIComponent(p.id)}/mark-refunded`, 'Pengembalian dana dicatat.'), mainBtn)}
+                        {!cancelled && !paid && confirmButton(`paid:${p.id}`, 'Tandai lunas', () => act(p.id, `/api/admin/padel/${encodeURIComponent(p.id)}/mark-paid`, 'Pembayaran padel dicatat lunas.'), mainBtn)}
+                      </>
+                    )}
+                  >
+                    <Fact label="Kode">{p.bookingCode}</Fact>
+                    <Fact label="Lapangan">{p.courtName}<br />{p.durationHours || 1} jam</Fact>
+                    <Fact label="Telepon">{p.playerPhone}</Fact>
+                    <Fact label="Tanggal">{formatDate(p.date)}</Fact>
+                    <Fact label="Cara bayar">{p.paymentChannelLabel || 'Bayar di lokasi'}</Fact>
+                    {!cancelled && <div className="adm-detail-actions">{confirmButton(`cancel:${p.id}`, 'Batalkan & lepas slot', () => handleAdminCancelPadel(p), dangerBtn)}</div>}
+                  </Row>
                 );
               })}
-            </div>
-          </div>
-        )}
+            </section>
 
-        {/* TAB 3: BPC PADEL SLOT BOOKINGS & WAITLIST */}
-        {tab === 'padel' && (
-          <div style={{ display: 'grid', gap: 18 }}>
-            <div className="admin-panel">
-              <div className="admin-panel-toolbar">
-                <div>
-                  <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
-                    Jadwal &amp; Booking Court BPC Padel ({(data?.padelBookings || []).length})
-                  </h3>
-                  <p style={{ margin: '3px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
-                    Kelola sesi lapangan Lt. 4 Full AC — pembatalan otomatis melepas slot agar bisa dipesan pemain lain.
-                  </p>
-                </div>
-                <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportCsv('padel')}>
-                  <Download size={13} /> Export CSV Padel
-                </button>
-              </div>
-              {(data?.padelBookings || []).length === 0 ? (
-                <div className="admin-empty">Belum ada booking slot BPC Padel Lt. 4 yang masuk.</div>
-              ) : (
-                <div className="admin-list">
-                  {(data?.padelBookings || []).map((p) => {
-                    const isCancelled = p.status === 'cancelled';
-                    return (
-                      <div key={p.id} className={`admin-row-card ${isCancelled ? 'accent-cancelled' : 'accent-paid'}`}>
-                        <div className="admin-row-top">
-                          <div>
-                            <strong style={{ color: 'var(--brand)' }}>{p.bookingCode}</strong> · <strong>{p.playerName}</strong>
-                            <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
-                              {p.courtName} · {formatDate(p.date)} ({p.timeLabel} WIB · {p.durationHours || 1} Jam) · {p.playerPhone}
-                            </div>
-                          </div>
-                          <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
-                            <strong className="tabular">{formatIDR(p.totalPrice)}</strong>
-                            <span className={`status-pill ${isCancelled ? 'status-cancelled' : 'status-confirmed'}`}>
-                              {isCancelled ? <Ban size={11} /> : <CheckCircle2 size={11} />}
-                              {isCancelled ? (p.paymentStatus === 'refund_pending' ? 'Batal, dana belum dikembalikan' : 'Dibatalkan') : p.paymentStatus === 'paid' ? 'Lunas' : p.paymentChannelLabel || 'Bayar di lokasi'}
-                            </span>
-                          </div>
-                        </div>
-                        {p.paymentStatus === 'refund_pending' && (
-                          <div className="admin-row-actions">
-                            {confirmButton(`refund:${p.id}`, 'Dana sudah dikembalikan', () => act(p.id, `/api/admin/padel/${encodeURIComponent(p.id)}/mark-refunded`, 'Pengembalian dana dicatat.'), 'btn btn-gold btn-sm')}
-                          </div>
+            <section className="adm-panel">
+              <Head title="Daftar tunggu" count={waitlist.length}>{exportButton('waitlist', 'daftar tunggu')}</Head>
+              {waitlist.length === 0 && <div className="adm-empty">Tidak ada yang menunggu.</div>}
+              {waitlist.map((w) => {
+                const contacted = w.status === 'contacted';
+                const cleanWa = String(w.playerPhone || '').replace(/[^0-9]/g, '').replace(/^0/, '62');
+                const waText = encodeURIComponent(
+                  `Halo ${w.playerName}, kabar baik dari BPC Padel Padang! Slot ${w.courtName} tanggal ${w.date} pukul ${w.timeLabel} WIB saat ini tersedia. Apakah ingin kami amankan?`
+                );
+                return (
+                  <Row
+                    key={w.id}
+                    icon={contacted ? CheckCircle2 : Clock}
+                    tone={contacted ? 'green' : 'gold'}
+                    title={w.playerName}
+                    sub={`${shortDay(w.date)} · ${w.timeLabel}`}
+                    state={contacted ? 'Dihubungi' : 'Menunggu'}
+                    actions={(
+                      <>
+                        {cleanWa && (
+                          <a href={`https://wa.me/${cleanWa}?text=${waText}`} target="_blank" rel="noopener noreferrer" className="btn btn-outline btn-sm">
+                            <MessageCircle size={14} /> WhatsApp
+                          </a>
                         )}
-                        {!isCancelled && (
-                          <div className="admin-row-actions">
-                            {p.paymentStatus !== 'paid' && confirmButton(`paid:${p.id}`, 'Tandai lunas', () => act(p.id, `/api/admin/padel/${encodeURIComponent(p.id)}/mark-paid`, 'Pembayaran padel dicatat lunas.'), 'btn btn-gold btn-sm')}
-                            {confirmButton(`cancel:${p.id}`, 'Batalkan & lepas slot', () => handleAdminCancelPadel(p))}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div className="admin-panel">
-              <div className="admin-panel-toolbar">
-                <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 800 }}>
-                  Antrean Waitlist Slot Kosong ({data?.padelWaitlist?.length || 0})
-                </h3>
-                <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportCsv('waitlist')}>
-                  <Download size={13} /> Export CSV Waitlist
-                </button>
-              </div>
-              {(data?.padelWaitlist || []).length === 0 ? (
-                <div className="admin-empty">Belum ada pemain di daftar tunggu (Waitlist) slot penuh.</div>
-              ) : (
-                <div className="admin-list">
-                  {(data?.padelWaitlist || []).map((w) => {
-                    const isContacted = w.status === 'contacted';
-                    const cleanWa = String(w.playerPhone || '').replace(/[^0-9]/g, '').replace(/^0/, '62');
-                    const waText = encodeURIComponent(
-                      `Halo ${w.playerName}, kabar baik dari BPC Padel Padang! Slot ${w.courtName} tanggal ${w.date} pukul ${w.timeLabel} WIB saat ini tersedia. Apakah ingin kami amankan?`
-                    );
-                    return (
-                      <div key={w.id} className={`admin-row-card ${isContacted ? 'accent-paid' : 'accent-pending'}`}>
-                        <div className="admin-row-top">
-                          <div>
-                            <strong>{w.playerName}</strong> · <span style={{ color: 'var(--brand)', fontWeight: 700 }}>{w.playerPhone}</span>
-                            <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>
-                              {w.courtName} · {w.date} ({w.timeLabel} WIB)
-                            </div>
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <span className="status-pill status-confirmed">
-                              {isContacted ? 'Sudah Dihubungi ✓' : 'Menunggu Slot'}
-                            </span>
-                            {cleanWa && (
-                              <a
-                                href={`https://wa.me/${cleanWa}?text=${waText}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="btn btn-outline btn-sm"
-                              >
-                                <MessageCircle size={12} /> WhatsApp
-                              </a>
-                            )}
-                            <button
-                              type="button"
-                              className={`btn btn-sm ${isContacted ? 'btn-outline' : 'btn-gold'}`}
-                              disabled={busyId === w.id}
-                              onClick={() => handleToggleWaitlistContacted(w)}
-                            >
-                              {isContacted ? 'Tandai Menunggu' : 'Tandai Dihubungi'}
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* TAB 4: BASKO PRIVILEGE MEMBERS & VIP CARD MANAGEMENT */}
-        {tab === 'members' && (
-          <div style={{ display: 'grid', gap: 16 }}>
-            <div className="admin-panel">
-              <div className="admin-panel-toolbar">
-                <div>
-                  <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
-                    Manajemen Kartu Member Basko Privilege ({(data?.members || []).length})
-                  </h3>
-                  <p style={{ margin: '3px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
-                    Terbitkan kartu baru, cari member, ubah level (Classic / Silver / Gold / Platinum), sesuaikan poin, &amp; pratinjau kartu + QR.
-                  </p>
-                </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className="btn btn-gold btn-sm"
-                    onClick={() => setShowNewMemberForm((v) => !v)}
+                        <button type="button" className={contacted ? 'btn btn-outline btn-sm' : mainBtn} disabled={busyId === w.id} onClick={() => handleToggleWaitlistContacted(w)}>
+                          {contacted ? 'Tandai Menunggu' : 'Tandai Dihubungi'}
+                        </button>
+                      </>
+                    )}
                   >
-                    <Plus size={13} /> {showNewMemberForm ? 'Tutup Form' : 'Terbitkan Kartu Member'}
-                  </button>
-                  <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportCsv('members')}>
-                    <Download size={13} /> Export CSV Member
-                  </button>
-                </div>
-              </div>
+                    <Fact label="Telepon">{w.playerPhone}</Fact>
+                    <Fact label="Lapangan">{w.courtName}</Fact>
+                  </Row>
+                );
+              })}
+            </section>
+          </>
+        )}
 
-              {showNewMemberForm && (
+        {tab === 'members' && (
+          <section className="adm-panel">
+            <Head title="Member" count={(data?.members || []).length} info="Terbitkan kartu, ubah level, sesuaikan poin, dan lihat kartu beserta QR-nya.">
+              {exportButton('members', 'member')}
+              <button type="button" className={mainBtn} onClick={() => setShowNewMemberForm((v) => !v)}>
+                <Plus size={15} /> {showNewMemberForm ? 'Tutup Form' : 'Kartu baru'}
+              </button>
+            </Head>
+            {showNewMemberForm && (
                 <form
                   onSubmit={handleCreateMember}
-                  style={{
-                    marginBottom: 18,
-                    padding: 16,
-                    borderRadius: 16,
-                    background: '#f8fafc',
-                    border: '1.5px solid var(--gold)',
-                    display: 'grid',
-                    gap: 12
-                  }}
+                  className="adm-form"
                 >
                   <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--ink)' }}>
                     Terbitkan Kartu Member Baru (Otomatis ID BSK &amp; QR Kasir)
@@ -1442,66 +1217,38 @@ export default function AdminDashboard({
                   </div>
                 </form>
               )}
-
-              {/* SEARCH & TIER FILTER BAR FOR SCALABLE MEMBER MANAGEMENT */}
-              <div className="admin-panel-toolbar" style={{ marginBottom: 14 }}>
-                <div className="search-box" style={{ maxWidth: 320 }}>
-                  <Search size={15} color="var(--muted)" />
-                  <input
-                    type="text"
-                    value={memberSearch}
-                    onChange={(e) => setMemberSearch(e.target.value)}
-                    placeholder="Cari nama, kode BSK, email, WA..."
-                  />
-                </div>
-                <div className="admin-status-filter-row">
-                  {['ALL', 'Platinum', 'Gold', 'Silver', 'Classic'].map((tierOpt) => (
-                    <button
-                      key={tierOpt}
-                      type="button"
-                      className={`pill ${memberTierFilter === tierOpt ? 'active' : ''}`}
-                      style={{ padding: '6px 12px', fontSize: 12 }}
-                      onClick={() => setMemberTierFilter(tierOpt)}
-                    >
-                      {tierOpt === 'ALL' ? 'Semua Level' : tierOpt}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {filteredMembers.length === 0 ? (
-                <div className="admin-empty">
-                  {(data?.members || []).length === 0
-                    ? 'Belum ada member Basko Privilege terdaftar. Klik “Terbitkan Kartu Member” untuk membuat kartu pertama.'
-                    : 'Tidak ada member yang sesuai pencarian atau filter level.'}
-                </div>
-              ) : (
-                <div className="admin-list">
-                  {filteredMembers.map((m) => {
-                    const key = m.uid || m.id;
-                    const ed = memberEdits[key] || { tier: m.tier || 'Classic', points: Number(m.points) || 0 };
-                    const isPreviewOpen = previewMemberUid === key;
-                    return (
-                      <div key={key} className="admin-row-card">
-                        <div className="admin-row-top">
-                          <div>
-                            <strong style={{ fontSize: 15 }}>{m.name || 'Member Basko'}</strong>
-                            <span className="gateway-pill" style={{ marginLeft: 8 }}>{(m.tier || 'Classic').toUpperCase()}</span>
-                            <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>
-                              ID: <strong>{m.code}</strong> {m.email ? `· ${m.email}` : ''} {m.whatsapp ? `· ${m.whatsapp}` : ''}
-                            </div>
-                          </div>
-                          <div style={{ textAlign: 'right' }} className="tabular">
-                            <strong style={{ color: 'var(--brand)', fontSize: 15 }}>
-                              {(Number(m.points) || 0).toLocaleString('id-ID')} poin
-                            </strong>
-                            <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                              {m.totalNights || 0} malam · {m.rsvpResort ? 'RSVP Resort Mei 2027 ✓' : 'Reguler'}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="admin-member-edit-row">
+            <div className="adm-filter">
+              <label className="search-box">
+                <Search size={16} aria-hidden="true" />
+                <input type="text" value={memberSearch} onChange={(e) => setMemberSearch(e.target.value)} placeholder="Cari nama atau kode" aria-label="Cari nama, kode, email, atau WhatsApp member" />
+              </label>
+              {['ALL', 'Platinum', 'Gold', 'Silver', 'Classic'].map((t) => (
+                <button key={t} type="button" className={`pill ${memberTierFilter === t ? 'active' : ''}`} aria-pressed={memberTierFilter === t} onClick={() => setMemberTierFilter(t)}>{t === 'ALL' ? 'Semua' : t}</button>
+              ))}
+            </div>
+            {filteredMembers.length === 0 && <div className="adm-empty">{(data?.members || []).length === 0 ? 'Belum ada member.' : 'Member tidak ditemukan.'}</div>}
+            {filteredMembers.map((m) => {
+              const key = m.uid || m.id;
+              const ed = memberEdits[key] || { tier: m.tier || 'Classic', points: Number(m.points) || 0 };
+              const isPreviewOpen = previewMemberUid === key;
+              return (
+                <React.Fragment key={key}>
+                  <Row
+                    icon={Award}
+                    title={m.name || 'Member Basko'}
+                    sub={m.code}
+                    state={m.tier || 'Classic'}
+                    amount={`${(Number(m.points) || 0).toLocaleString('id-ID')} poin`}
+                    actions={(
+                      <button type="button" className="btn btn-outline btn-sm" aria-expanded={isPreviewOpen} onClick={() => setPreviewMemberUid(isPreviewOpen ? '' : key)}>
+                        <CreditCard size={15} /> {isPreviewOpen ? 'Tutup Kartu' : 'Kartu & QR'}
+                      </button>
+                    )}
+                  >
+                    <Fact label="Email">{m.email}</Fact>
+                    <Fact label="WhatsApp">{m.whatsapp}</Fact>
+                    <Fact label="Menginap">{m.totalNights || 0} malam · {m.rsvpResort ? 'RSVP Resort Mei 2027' : 'Reguler'}</Fact>
+                    <div className="admin-member-edit-row">
                           <div className="admin-member-field">
                             <label>Level Kartu</label>
                             <select
@@ -1555,19 +1302,10 @@ export default function AdminDashboard({
                           >
                             +250 Poin
                           </button>
-
-                          <button
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            style={{ height: 36 }}
-                            onClick={() => setPreviewMemberUid(isPreviewOpen ? '' : key)}
-                          >
-                            <CreditCard size={13} /> {isPreviewOpen ? 'Tutup Kartu' : 'Kartu & QR'}
-                          </button>
-                        </div>
-
-                        {isPreviewOpen && (
-                          <div className="admin-member-card-preview">
+</div>
+                  </Row>
+                  {isPreviewOpen && (
+                    <div className="admin-member-card-preview">
                             <div className="admin-member-card-visual">
                               <img src={MEDIA.privilegeCard.primary} alt={`Kartu Basko Privilege ${m.name}`} />
                               <div className="admin-member-card-overlay">
@@ -1589,95 +1327,54 @@ export default function AdminDashboard({
                                   QR Kasir Hotel, Mall &amp; Padel
                                 </strong>
                                 Dicocokkan petugas dengan data member.
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
+</div></div></div>
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </section>
         )}
 
-        {/* TAB 8: AUDIT STRUK BELANJA MALL & VOUCHER */}
         {tab === 'receipts' && (
-          <div style={{ display: 'grid', gap: 18 }}>
-            <div className="admin-panel">
-              <div className="admin-panel-toolbar">
-                <div>
-                  <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
-                    Pemeriksaan Struk Belanja
-                  </h3>
-                  <p style={{ margin: '3px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
-                    Cocokkan struk dengan tenant, lalu setujui atau tolak. Poin baru masuk setelah disetujui.
-                  </p>
-                </div>
-                <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportCsv('receipts')}>
-                  <Download size={13} /> Export CSV Struk
-                </button>
-              </div>
-              {(data?.mallReceipts || []).length === 0 ? (
-                <div className="admin-empty">Belum ada klaim struk belanja mall yang masuk.</div>
-              ) : (
-                <div className="admin-list">
-                  {(data?.mallReceipts || []).map((r) => {
-                    const isRevoked = r.status === 'revoked' || r.status === 'rejected';
-                    const isPending = r.status === 'pending_review';
-                    return (
-                      <div key={r.id} className="admin-row-card">
-                        <div className="admin-row-top">
-                          <div>
-                            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                              <strong style={{ color: 'var(--brand)' }}>#{r.receiptNumber}</strong>
-                              <strong>{r.tenant}</strong>
-                              <span className="gateway-pill">
-                                {r.mallName || (r.mallId === 'basko-city-mall' ? 'Basko City Mall' : 'Basko Grand Mall')}
-                              </span>
-                              <span className={`status-pill ${isRevoked ? 'status-cancelled' : isPending ? 'status-pending' : 'status-confirmed'}`}>
-                                {isPending ? 'Perlu diperiksa' : r.status === 'rejected' ? 'Ditolak' : isRevoked ? 'Dibatalkan' : 'Poin masuk'}
-                              </span>
-                            </div>
-                            <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 3 }}>
-                              Member: {r.ownerEmail || r.ownerId} · Tanggal Belanja: {r.purchaseDate}
-                            </div>
-                            {isRevoked && r.revokedBy && (
-                              <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 3 }}>
-                                Dibatalkan oleh {r.revokedBy} ({r.revokeReason || 'Audit staf'})
-                              </div>
-                            )}
-                          </div>
-                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
-                            <div className="tabular" style={{ textAlign: 'right' }}>
-                              <strong>{formatIDR(r.amount)}</strong>
-                              <div style={{ fontSize: 12, color: isRevoked ? '#b91c1c' : '#065f46', fontWeight: 700 }}>
-                                {isPending ? 'Poin belum masuk' : r.status === 'rejected' ? 'Tanpa poin' : isRevoked ? 'Poin ditarik' : `+${r.pointsEarned} poin`}
-                              </div>
-                            </div>
-                            {isPending && (
-                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                                {confirmButton(`approve:${r.id}`, 'Setujui', () => act(r.id, `/api/admin/receipts/${encodeURIComponent(r.id)}/review`, 'Struk disetujui, poin masuk.', { decision: 'approve' }), 'btn btn-gold btn-sm')}
-                                {confirmButton(`reject:${r.id}`, 'Tolak', () => act(r.id, `/api/admin/receipts/${encodeURIComponent(r.id)}/review`, 'Struk ditolak.', { decision: 'reject' }))}
-                              </div>
-                            )}
-                            {r.status === 'credited' && confirmButton(`revoke:${r.id}`, 'Batalkan poin', () => handleRevokeReceipt(r))}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+          <>
+            <section className="adm-panel">
+              <Head title="Struk belanja" count={receipts.length} info="Cocokkan struk dengan tenant, lalu setujui atau tolak. Poin baru masuk setelah disetujui.">{exportButton('receipts', 'struk')}</Head>
+              {receipts.length === 0 && <div className="adm-empty">Belum ada struk.</div>}
+              {receipts.map((r) => {
+                const pending = r.status === 'pending_review';
+                const rejected = r.status === 'rejected';
+                const revoked = r.status === 'revoked';
+                const review = (decision, message) => act(r.id, `/api/admin/receipts/${encodeURIComponent(r.id)}/review`, message, { decision });
+                return (
+                  <Row
+                    key={r.id}
+                    icon={pending ? Receipt : rejected || revoked ? Ban : CheckCircle2}
+                    tone={pending ? 'gold' : rejected || revoked ? 'mute' : 'green'}
+                    title={r.tenant}
+                    sub={r.mallName || mallName(r.mallId)}
+                    state={pending ? 'Perlu diperiksa' : rejected ? 'Ditolak' : revoked ? 'Poin ditarik' : `+${r.pointsEarned} poin`}
+                    amount={formatIDR(r.amount)}
+                    actions={pending && (
+                      <>
+                        {confirmButton(`approve:${r.id}`, 'Setujui', () => review('approve', 'Struk disetujui, poin masuk.'), mainBtn)}
+                        {confirmButton(`reject:${r.id}`, 'Tolak', () => review('reject', 'Struk ditolak.'))}
+                      </>
+                    )}
+                  >
+                    <Fact label="Nomor struk">{r.receiptNumber}</Fact>
+                    <Fact label="Tanggal belanja">{formatDate(r.purchaseDate)}</Fact>
+                    <Fact label="Member">{r.ownerEmail || r.ownerId}</Fact>
+                    {(rejected || revoked) && r.revokedBy && <Fact label="Dibatalkan oleh">{r.revokedBy} ({r.revokeReason || 'Audit staf'})</Fact>}
+                    {r.status === 'credited' && <div className="adm-detail-actions">{confirmButton(`revoke:${r.id}`, 'Batalkan poin', () => handleRevokeReceipt(r), dangerBtn)}</div>}
+                  </Row>
+                );
+              })}
+            </section>
 
-            <div className="admin-panel">
-              <h3 style={{ margin: '0 0 12px', fontSize: 17, fontWeight: 800 }}>
-                Voucher Mal ({data?.vouchers?.length || 0})
-              </h3>
+            <section className="adm-panel">
+              <Head title="Voucher mal" count={vouchers.length} />
               <form
-                style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end', marginBottom: 14 }}
+                className="adm-inline"
                 onSubmit={async (e) => {
                   e.preventDefault();
                   if (await act('redeem', '/api/admin/vouchers/redeem', `Voucher ${redeemCode} sudah dipakai.`, { code: redeemCode })) setRedeemCode('');
@@ -1689,161 +1386,109 @@ export default function AdminDashboard({
                 </div>
                 <button type="submit" className="btn btn-gold" disabled={busyId === 'redeem'}>{busyId === 'redeem' ? 'Memeriksa…' : 'Pakai voucher'}</button>
               </form>
-              {(data?.vouchers || []).length === 0 ? (
-                <div className="admin-empty">Belum ada voucher promo mall yang diklaim pengunjung.</div>
-              ) : (
-                <div className="admin-list">
-                  {(data?.vouchers || []).map((v) => (
-                    <div key={v.id} className="admin-row-card">
-                      <div className="admin-row-top">
-                        <div>
-                          <strong style={{ color: 'var(--brand)' }}>{v.voucherCode}</strong> · <strong>{v.tenant}</strong>
-                          <span className="gateway-pill" style={{ marginLeft: 8 }}>{v.mallName}</span>
-                          <div style={{ fontSize: 13, color: 'var(--ink-2)', marginTop: 3 }}>{v.title}</div>
-                          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
-                            Member: {v.ownerEmail || v.ownerId} · Berlaku: {v.period}
-                          </div>
-                        </div>
-                        <span className={`status-pill ${v.status === 'active' ? 'status-confirmed' : 'status-cancelled'}`}>
-                          {v.status === 'redeemed' ? 'Sudah dipakai' : v.status === 'expired' ? 'Kedaluwarsa' : 'Aktif'}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+              {vouchers.length === 0 && <div className="adm-empty">Belum ada voucher diklaim.</div>}
+              {vouchers.map((v) => (
+                <Row
+                  key={v.id}
+                  icon={Ticket}
+                  tone={v.status === 'active' ? 'gold' : 'mute'}
+                  title={v.voucherCode}
+                  sub={v.tenant}
+                  state={v.status === 'redeemed' ? 'Sudah dipakai' : v.status === 'expired' ? 'Kedaluwarsa' : 'Aktif'}
+                >
+                  <Fact label="Promo">{v.title}</Fact>
+                  <Fact label="Mal">{v.mallName}</Fact>
+                  <Fact label="Berlaku">{v.period}</Fact>
+                  <Fact label="Member">{v.ownerEmail || v.ownerId}</Fact>
+                </Row>
+              ))}
+            </section>
 
-            <div className="admin-panel">
-              <div className="admin-panel-toolbar">
-                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
-                  Manifest Basko Free Shuttle · Hotel/BGM ⇄ BCM ({data?.shuttleReservations?.length || 0})
-                </h3>
-                <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportCsv('shuttle')}>
-                  <Download size={13} /> Export CSV Shuttle
-                </button>
-              </div>
-              {(data?.shuttleReservations || []).length === 0 ? (
-                <div className="admin-empty">Belum ada reservasi kursi Free Shuttle yang masuk.</div>
-              ) : (
-                <div className="admin-list">
-                  {(data?.shuttleReservations || []).map((s) => (
-                    <div key={s.id} className="admin-row-card">
-                      <div className="admin-row-top">
-                        <div>
-                          <strong style={{ color: 'var(--brand)' }}>{s.passCode}</strong> · <strong>{s.passengerName}</strong>
-                          <span className="gateway-pill" style={{ marginLeft: 8 }}>{s.seats} Kursi · GRATIS</span>
-                          <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 3 }}>
-                            {s.routeLabel} · {s.date} pukul <strong>{s.departureTime} WIB</strong> {s.passengerPhone ? `· ${s.passengerPhone}` : ''}
-                          </div>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <span className={`status-pill ${s.status === 'cancelled' ? 'status-cancelled' : 'status-confirmed'}`}>
-                            {s.status === 'cancelled' ? <Ban size={11} /> : <CheckCircle2 size={11} />}
-                            {s.status === 'cancelled' ? 'Dibatalkan' : s.status === 'boarded' ? 'Sudah Naik ✓' : 'Boarding Aktif'}
-                          </span>
-                          {s.status !== 'cancelled' && (
-                            <button
-                              type="button"
-                              className={`btn btn-sm ${s.status === 'boarded' ? 'btn-outline' : 'btn-gold'}`}
-                              disabled={busyId === s.id}
-                              onClick={() => handleToggleShuttleBoarded(s)}
-                            >
-                              {s.status === 'boarded' ? 'Batal Naik' : 'Tandai Naik'}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+            <section className="adm-panel">
+              <Head title="Shuttle gratis" count={shuttle.length} info="Rute Hotel / Basko Grand Mall ke Basko City Mall dan sebaliknya.">{exportButton('shuttle', 'shuttle')}</Head>
+              {shuttle.length === 0 && <div className="adm-empty">Belum ada penumpang.</div>}
+              {shuttle.map((s) => {
+                const boarded = s.status === 'boarded';
+                const cancelled = s.status === 'cancelled';
+                return (
+                  <Row
+                    key={s.id}
+                    icon={cancelled ? Ban : boarded ? CheckCircle2 : Bus}
+                    tone={cancelled ? 'mute' : boarded ? 'green' : 'gold'}
+                    title={s.passengerName}
+                    sub={`${shortDay(s.date)} · ${s.departureTime}`}
+                    state={cancelled ? 'Dibatalkan' : boarded ? 'Sudah naik' : 'Belum naik'}
+                    actions={!cancelled && (
+                      <button type="button" className={boarded ? 'btn btn-outline btn-sm' : mainBtn} disabled={busyId === s.id} onClick={() => handleToggleShuttleBoarded(s)}>
+                        {boarded ? 'Batal Naik' : 'Tandai Naik'}
+                      </button>
+                    )}
+                  >
+                    <Fact label="Kode">{s.passCode}</Fact>
+                    <Fact label="Kursi">{s.seats} kursi, gratis</Fact>
+                    <Fact label="Rute">{s.routeLabel}</Fact>
+                    <Fact label="Telepon">{s.passengerPhone}</Fact>
+                  </Row>
+                );
+              })}
+            </section>
+          </>
         )}
 
-        {/* TAB 5: INQUIRIES CRM & GATEWAY INTEGRATION */}
         {tab === 'inquiries' && (
-          <div style={{ display: 'grid', gap: 18 }}>
-            <div className="admin-panel">
-              <div className="admin-panel-toolbar">
-                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>Pengajuan Ballroom, MICE &amp; Leasing Mall</h3>
-                <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportCsv('inquiries')}>
-                  <Download size={13} /> Export CSV Inquiry
-                </button>
-              </div>
-              {(data?.inquiries || []).length === 0 ? (
-                <div className="admin-empty">Belum ada pengajuan inquiry masuk.</div>
-              ) : (
-                <div className="admin-list">
-                  {(data?.inquiries || []).map((inq) => (
-                    <div key={inq.id} className="admin-row-card">
-                      <div className="admin-row-top">
-                        <div>
-                          <strong>{inq.propertyName}</strong>
-                          <div style={{ fontSize: 13, color: 'var(--ink-2)', marginTop: 4 }}>{inq.notes}</div>
-                          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
-                            PIC: {inq.contactName} · {inq.contactPhone} · {inq.contactEmail}
-                            {inq.eventDate ? ` · Rencana: ${inq.eventDate}` : ''}
-                          </div>
-                        </div>
-                        <select
+          <>
+            <section className="adm-panel">
+              <Head title="Inquiry" count={inquiries.length} info="Pengajuan ballroom, MICE, dan sewa tempat di mal.">{exportButton('inquiries', 'inquiry')}</Head>
+              {inquiries.length === 0 && <div className="adm-empty">Belum ada pengajuan.</div>}
+              {inquiries.map((inq) => (
+                <Row
+                  key={inq.id}
+                  icon={Megaphone}
+                  tone={(inq.status || 'received') === 'received' ? 'gold' : 'green'}
+                  title={inq.contactName}
+                  sub={inq.propertyName}
+                  actions={<select
                           aria-label="Status inquiry"
                           value={inq.status || 'received'}
                           disabled={busyId === inq.id}
                           onChange={(e) => handleInquiryStatus(inq.id, e.target.value)}
-                          style={{ border: '1px solid var(--border-strong)', borderRadius: 10, padding: '8px 10px', fontSize: 12.5, fontWeight: 700, background: '#fff' }}
                         >
                           <option value="received">Baru Masuk</option>
                           <option value="contacted">Sudah Dihubungi</option>
                           <option value="proposal_sent">Proposal Terkirim</option>
                           <option value="closed">Selesai / Deal</option>
-                        </select>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="admin-panel">
-              <h3 style={{ margin: '0 0 10px', fontSize: 17, fontWeight: 800 }}>Pembayaran &amp; sistem hotel</h3>
-              <div className="admin-integration-grid">
-                <div className="admin-int-item">
-                  <strong>Xendit Invoice v2</strong>
-                  <span>Status: {gw.xenditConfigured ? 'Aktif' : 'Belum dipasang'}</span>
-                  <code>Webhook: /api/webhooks/xendit</code>
-                </div>
-                <div className="admin-int-item">
-                  <strong>Duitku Payment v2</strong>
-                  <span>Status: {gw.duitkuConfigured ? `Aktif (${gw.duitkuEnv})` : 'Belum dipasang'}</span>
-                  <code>Callback: /api/webhooks/duitku</code>
-                </div>
-                <div className="admin-int-item">
-                  <strong>PMS / ERP Hotel Sync</strong>
-                  <span>Status: {gw.pmsWebhookConfigured ? 'Tersambung' : 'Belum tersambung. Data bisa diunduh sebagai CSV'}</span>
-                  <code>Export: /api/admin/bookings-export?format=csv</code>
-                </div>
-              </div>
-            </div>
-          </div>
+                        </select>}
+                >
+                  <Fact label="Kontak">{inq.contactPhone}<br />{inq.contactEmail}</Fact>
+                  {inq.eventDate && <Fact label="Rencana">{formatDate(inq.eventDate)}</Fact>}
+                  <Fact label="Kebutuhan">{inq.notes}</Fact>
+                </Row>
+              ))}
+            </section>
+            <section className="adm-panel">
+              <Head title="Pembayaran & sistem hotel" />
+              {[
+                ['Xendit', gw.xenditConfigured, 'Aktif', 'Belum dipasang', 'Webhook', '/api/webhooks/xendit'],
+                ['Duitku', gw.duitkuConfigured, `Aktif (${gw.duitkuEnv})`, 'Belum dipasang', 'Callback', '/api/webhooks/duitku'],
+                ['Sistem hotel (PMS)', gw.pmsWebhookConfigured, 'Tersambung', 'Belum tersambung', 'Unduh data', '/api/admin/bookings-export?format=csv']
+              ].map(([name, on, yes, no, label, path]) => (
+                <Row key={name} icon={on ? CheckCircle2 : CreditCard} tone={on ? 'green' : 'mute'} title={name} state={on ? yes : no}>
+                  <Fact label={label}>{path}</Fact>
+                </Row>
+              ))}
+            </section>
+          </>
         )}
 
-        {/* TAB 6: MALL PROMO & TENANT LOGO CMS */}
         {tab === 'promos' && (
-          <div className="admin-panel">
-            <div className="admin-panel-toolbar" style={{ marginBottom: 14 }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>
-                  Kelola Promo &amp; Logo Tenant Mall
-                </h3>
-                <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--muted)' }}>
-                  Pilih tenant resmi Basko City Mall / Basko Grand Mall, pasang logo (preset, unggah file PNG/SVG, atau URL HTTPS), dan publikasikan promo langsung ke website publik.
-                </p>
-              </div>
-            </div>
-
-            <form className="admin-promo-form-card" onSubmit={handleSubmitMallPromo}>
+          <section className="adm-panel">
+            <Head title="Promo mal" count={data?.mallPromos?.length || 0} info="Pilih tenant, pasang logo, lalu publikasikan promo langsung ke website.">
+              <button type="button" className={mainBtn} onClick={() => setFormOpen(formOpen === 'promo' ? '' : 'promo')}>
+                <Plus size={15} /> {formOpen === 'promo' ? 'Tutup Form' : 'Promo baru'}
+              </button>
+            </Head>
+            {formOpen === 'promo' && (
+              <form className="admin-promo-form-card" onSubmit={handleSubmitMallPromo}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <strong style={{ fontSize: 14.5, color: 'var(--ink)' }}>
                   {editingPromoId ? 'Edit Promo & Logo Tenant' : 'Tambah Promo & Logo Tenant Baru'}
@@ -1855,6 +1500,7 @@ export default function AdminDashboard({
                     onClick={() => {
                       setEditingPromoId('');
                       setPromoForm(EMPTY_PROMO_FORM);
+                      setFormOpen('');
                     }}
                   >
                     Batal Edit
@@ -2049,105 +1695,47 @@ export default function AdminDashboard({
                 </button>
               </div>
             </form>
-
-            {/* FILTER & LIST EXISTING PROMOS */}
-            <div className="admin-panel-toolbar">
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button type="button" className={`pill ${promoMallFilter === 'ALL' ? 'active' : ''}`} onClick={() => setPromoMallFilter('ALL')}>
-                  Semua ({data?.mallPromos?.length || 0})
-                </button>
-                <button type="button" className={`pill ${promoMallFilter === 'basko-city-mall' ? 'active' : ''}`} onClick={() => setPromoMallFilter('basko-city-mall')}>
-                  Basko City Mall
-                </button>
-                <button type="button" className={`pill ${promoMallFilter === 'basko-grand-mall' ? 'active' : ''}`} onClick={() => setPromoMallFilter('basko-grand-mall')}>
-                  Basko Grand Mall
-                </button>
-              </div>
-            </div>
-
-            {filteredMallPromos.length === 0 ? (
-              <div className="admin-empty">Belum ada promo mall tersimpan.</div>
-            ) : (
-              <div className="admin-list">
-                {filteredMallPromos.map((pr) => (
-                  <div key={pr.id} className="admin-row-card">
-                    <div className="admin-row-top">
-                      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flex: 1, minWidth: 220 }}>
-                        <div className="promo-tenant-logo-box">
-                          {pr.logoUrl ? (
-                            <img src={pr.logoUrl} alt={`Logo ${pr.tenant}`} />
-                          ) : (
-                            <span className="promo-tenant-fallback">{(pr.tenant || 'B').slice(0, 2).toUpperCase()}</span>
-                          )}
-                        </div>
-                        <div>
-                          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                            <strong style={{ fontSize: 15 }}>{pr.tenant}</strong>
-                            <span className="gateway-pill">
-                              {pr.mallId === 'basko-city-mall' ? 'Basko City Mall' : 'Basko Grand Mall'}
-                            </span>
-                            {pr.unit && <span className="promo-tenant-unit">Unit {pr.unit}</span>}
-                            <span className={`status-pill ${pr.active === false ? 'status-cancelled' : 'status-confirmed'}`}>
-                              {pr.active === false ? 'Disembunyikan' : 'Aktif'}
-                            </span>
-                          </div>
-                          <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--ink)', marginTop: 4 }}>
-                            [{pr.tag}] {pr.title}
-                          </div>
-                          <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>{pr.desc}</div>
-                          <div style={{ fontSize: 12, color: 'var(--brand)', fontWeight: 700, marginTop: 4 }}>{pr.period}</div>
-                        </div>
-                      </div>
-
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-sm"
-                          onClick={() => handleEditMallPromo(pr)}
-                        >
-                          <Pencil size={13} /> Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-sm"
-                          disabled={busyId === pr.id}
-                          onClick={() => handleToggleMallPromoActive(pr)}
-                        >
-                          {pr.active === false ? 'Aktifkan' : 'Sembunyikan'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-sm"
-                          style={{ color: '#b91c1c', borderColor: '#fecaca' }}
-                          disabled={busyId === pr.id}
-                          onClick={() => handleDeleteMallPromo(pr)}
-                        >
-                          <Trash2 size={13} /> Hapus
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
             )}
-          </div>
+            <div className="adm-filter">
+              {[['ALL', 'Semua'], ['basko-city-mall', 'Basko City Mall'], ['basko-grand-mall', 'Basko Grand Mall']].map(([id, label]) => (
+                <button key={id} type="button" className={`pill ${promoMallFilter === id ? 'active' : ''}`} aria-pressed={promoMallFilter === id} onClick={() => setPromoMallFilter(id)}>{label}</button>
+              ))}
+            </div>
+            {filteredMallPromos.length === 0 && <div className="adm-empty">Belum ada promo.</div>}
+            {filteredMallPromos.map((pr) => (
+              <Row
+                key={pr.id}
+                icon={ShoppingBag}
+                media={pr.logoUrl ? <span className="adm-logo"><img src={pr.logoUrl} alt="" /></span> : null}
+                tone={pr.active === false ? 'mute' : 'green'}
+                title={pr.tenant}
+                sub={mallName(pr.mallId)}
+                state={pr.active === false ? 'Disembunyikan' : 'Aktif'}
+                actions={(
+                  <button type="button" className="btn btn-outline btn-sm" onClick={() => handleEditMallPromo(pr)}><Pencil size={14} /> Edit</button>
+                )}
+              >
+                <Fact label="Promo">[{pr.tag}] {pr.title}</Fact>
+                <Fact label="Isi">{pr.desc}</Fact>
+                <Fact label="Berlaku">{pr.period}{pr.unit ? ` · Unit ${pr.unit}` : ''}</Fact>
+                <div className="adm-detail-actions">
+                  <button type="button" className="btn btn-outline btn-sm" disabled={busyId === pr.id} onClick={() => handleToggleMallPromoActive(pr)}>{pr.active === false ? 'Aktifkan' : 'Sembunyikan'}</button>
+                  <button type="button" className={dangerBtn} disabled={busyId === pr.id} onClick={() => handleDeleteMallPromo(pr)}><Trash2 size={14} /> Hapus</button>
+                </div>
+              </Row>
+            ))}
+          </section>
         )}
 
-        {/* TAB 7: MALL ATRIUM EVENTS CALENDAR CMS */}
         {tab === 'events' && (
-          <div className="admin-panel">
-            <div className="admin-panel-toolbar" style={{ marginBottom: 14 }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>
-                  Kelola Kalender Event Atrium &amp; Komunitas
-                </h3>
-                <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--muted)' }}>
-                  Publikasikan agenda pameran, bazar kuliner Minang, turnamen mini padel, atau event akhir pekan di Basko City Mall &amp; Basko Grand Mall — lengkap dengan tombol simpan Google Calendar otomatis.
-                </p>
-              </div>
-            </div>
-
-            <form className="admin-promo-form-card" onSubmit={handleSubmitMallEvent}>
+          <section className="adm-panel">
+            <Head title="Event mal" count={data?.mallEvents?.length || 0} info="Agenda pameran, bazar, turnamen, dan acara akhir pekan yang tampil di halaman mal.">
+              <button type="button" className={mainBtn} onClick={() => setFormOpen(formOpen === 'event' ? '' : 'event')}>
+                <Plus size={15} /> {formOpen === 'event' ? 'Tutup Form' : 'Event baru'}
+              </button>
+            </Head>
+            {formOpen === 'event' && (
+              <form className="admin-promo-form-card" onSubmit={handleSubmitMallEvent}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <strong style={{ fontSize: 14.5, color: 'var(--ink)' }}>
                   {editingEventId ? 'Edit Event Atrium' : 'Tambah Event Atrium Baru'}
@@ -2159,6 +1747,7 @@ export default function AdminDashboard({
                     onClick={() => {
                       setEditingEventId('');
                       setEventForm(EMPTY_EVENT_FORM);
+                      setFormOpen('');
                     }}
                   >
                     Batal Edit
@@ -2263,47 +1852,28 @@ export default function AdminDashboard({
                 </button>
               </div>
             </form>
-
-            <div className="admin-list">
-              {(data?.mallEvents || []).map((ev) => (
-                <div key={ev.id} className="admin-row-card">
-                  <div className="admin-row-top">
-                    <div style={{ flex: 1, minWidth: 220 }}>
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <strong style={{ fontSize: 15 }}>{ev.title}</strong>
-                        <span className="gateway-pill">
-                          {ev.mallId === 'basko-city-mall' ? 'Basko City Mall' : 'Basko Grand Mall'}
-                        </span>
-                        {ev.sample && <span className="sample-tag">CONTOH</span>}
-                        <span className="promo-tenant-unit">{ev.category}</span>
-                      </div>
-                      <div style={{ fontSize: 12.5, color: 'var(--brand)', fontWeight: 700, marginTop: 4 }}>
-                        {ev.dateLabel} · {ev.location}
-                      </div>
-                      <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>{ev.desc}</div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      <button type="button" className="btn btn-outline btn-sm" onClick={() => handleEditMallEvent(ev)}>
-                        <Pencil size={13} /> Edit
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        style={{ color: '#b91c1c', borderColor: '#fecaca' }}
-                        disabled={busyId === ev.id}
-                        onClick={() => handleDeleteMallEvent(ev)}
-                      >
-                        <Trash2 size={13} /> Hapus
-                      </button>
-                    </div>
-                  </div>
+            )}
+            {(data?.mallEvents || []).length === 0 && <div className="adm-empty">Belum ada event.</div>}
+            {(data?.mallEvents || []).map((ev) => (
+              <Row
+                key={ev.id}
+                icon={Calendar}
+                title={ev.title}
+                sub={mallName(ev.mallId)}
+                state={ev.sample ? 'Contoh' : ''}
+                actions={<button type="button" className="btn btn-outline btn-sm" onClick={() => handleEditMallEvent(ev)}><Pencil size={14} /> Edit</button>}
+              >
+                <Fact label="Jadwal">{ev.dateLabel}</Fact>
+                <Fact label="Lokasi">{ev.location}</Fact>
+                <Fact label="Kategori">{ev.category}</Fact>
+                <Fact label="Isi">{ev.desc}</Fact>
+                <div className="adm-detail-actions">
+                  <button type="button" className={dangerBtn} disabled={busyId === ev.id} onClick={() => handleDeleteMallEvent(ev)}><Trash2 size={14} /> Hapus</button>
                 </div>
-              ))}
-            </div>
-          </div>
+              </Row>
+            ))}
+          </section>
         )}
-          </div>
-        </div>
       </div>
     </main>
   );
