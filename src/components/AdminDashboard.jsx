@@ -11,7 +11,6 @@ import {
   CheckCircle2,
   Ban,
   Search,
-  ExternalLink,
   Sliders,
   ArrowLeft,
   ShoppingBag,
@@ -21,55 +20,32 @@ import {
   Upload,
   Calendar,
   Receipt,
-  Eye,
   ArrowRight,
-  Sparkles,
   TrendingUp,
   Printer,
   MessageCircle
 } from 'lucide-react';
-import {
-  auth,
-  signInWithGoogle,
-  getStandaloneUrl,
-  isEmbeddedPreview
-} from '../firebase.js';
-import { SEED_TENANTS, TENANT_LOGO_PRESETS, MEDIA } from '../data/seedData.js';
-import { ADMIN_OPERATIONAL_FLOW, buildAdminPreviewOverview } from '../data/adminPreviewData.js';
+import { auth, ensureSignedIn } from '../firebase.js';
+import { SEED_TENANTS, TENANT_LOGO_PRESETS } from '../data/seedData.js';
+import { MEMBER_TIERS as TIERS, memberNightlyRate } from '../data/membership.js';
 import { getTenantBrandInfo } from '../data/tenantBrands.js';
 import { apiFetch } from '../lib/api.js';
-import { formatPaymentBadge } from '../lib/voucherUtils.js';
+import { formatIDR, formatDate } from '../lib/format.js';
+import { bookingStatusView, formatPaymentBadge } from '../lib/voucherUtils.js';
+import { wibDate } from '../lib/wib.js';
 import QrBadge from './QrBadge.jsx';
+import SignInError from './SignInError.jsx';
 
-const MEMBER_TIERS = ['Classic', 'Silver', 'Gold', 'Platinum'];
+const MEMBER_TIERS = TIERS.map((t) => t.name);
 
 const EMPTY_MEMBER_FORM = {
   name: '',
   email: '',
   whatsapp: '',
-  tier: 'Gold',
-  points: 500,
+  tier: 'Classic',
+  points: 0,
   rsvpResort: false
 };
-
-const BACKEND_MODULES_PREVIEW = [
-  'Reservasi Hotel & Xendit/Duitku',
-  'Kuota & Tarif Kamar Real-Time',
-  'Slot BPC Padel & Waitlist',
-  'Terbit & Edit Kartu Member VIP',
-  'Audit Struk Mall & Voucher O2O',
-  'Manifest Basko Free Shuttle',
-  'CMS Promo & Logo Tenant Mall',
-  'Event Atrium, Inquiry & PMS Sync'
-];
-
-function formatIDR(num) {
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    maximumFractionDigits: 0
-  }).format(num || 0);
-}
 
 const EMPTY_PROMO_FORM = {
   mallId: 'basko-city-mall',
@@ -79,10 +55,10 @@ const EMPTY_PROMO_FORM = {
   unit: 'GF 4',
   logoUrl: '/images/logos/uniqlo.svg',
   websiteUrl: 'https://www.uniqlo.com/id/id/',
-  tag: 'SEASON SALE',
+  tag: 'PROMO TENANT',
   title: '',
   desc: '',
-  period: 'Berlaku Bulan Ini',
+  period: '',
   active: true
 };
 
@@ -91,9 +67,9 @@ const EMPTY_EVENT_FORM = {
   title: '',
   category: 'ATRIUM EVENT',
   location: 'Main Atrium Maroko · GF Basko City Mall',
-  dateLabel: 'Sabtu – Minggu · 11.00 – 21.00 WIB',
+  dateLabel: '',
   desc: '',
-  ctaNote: 'Gratis Masuk · Bonus Poin Basko Privilege',
+  ctaNote: '',
   externalUrl: '',
   active: true
 };
@@ -107,14 +83,14 @@ export default function AdminDashboard({
 }) {
   const [tab, setTab] = useState('bookings');
   const [data, setData] = useState(null);
-  const [previewMode, setPreviewMode] = useState(false);
   const [bookingStatusFilter, setBookingStatusFilter] = useState('ALL');
   const [memberSearch, setMemberSearch] = useState('');
   const [memberTierFilter, setMemberTierFilter] = useState('ALL');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [forbidden, setForbidden] = useState(false);
-  const [popupFallback, setPopupFallback] = useState(false);
+  const [redeemCode, setRedeemCode] = useState('');
+  const [confirmKey, setConfirmKey] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [busyId, setBusyId] = useState('');
   const [toast, setToast] = useState('');
@@ -128,8 +104,6 @@ export default function AdminDashboard({
   const [promoMallFilter, setPromoMallFilter] = useState('ALL');
   const [eventForm, setEventForm] = useState(EMPTY_EVENT_FORM);
   const [editingEventId, setEditingEventId] = useState('');
-
-  const isPreview = Boolean(previewMode && (!user || forbidden));
 
   const showToast = (msg) => {
     setToast(msg);
@@ -155,21 +129,6 @@ export default function AdminDashboard({
     setMemberEdits(initialMemberEdits);
   }, []);
 
-  const enterPreviewMode = useCallback(() => {
-    const demo = buildAdminPreviewOverview();
-    setPreviewMode(true);
-    setErrorMsg('');
-    setData(demo);
-    hydrateEditsFromOverview(demo);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [hydrateEditsFromOverview]);
-
-  const guardPreviewWrite = () => {
-    if (!isPreview) return false;
-    showToast('Mode Preview Visual (Simulasi) — Klik "Masuk Google Admin" untuk menyimpan perubahan ke Firestore.');
-    return true;
-  };
-
   const loadOverview = useCallback(async () => {
     if (!auth.currentUser) return;
     setLoading(true);
@@ -177,7 +136,6 @@ export default function AdminDashboard({
     setForbidden(false);
     try {
       const res = await apiFetch('/api/admin/overview', { requireAuth: true });
-      setPreviewMode(false);
       setData(res);
       hydrateEditsFromOverview(res);
     } catch (err) {
@@ -193,35 +151,55 @@ export default function AdminDashboard({
   useEffect(() => {
     if (user) {
       loadOverview();
-    } else if (!previewMode) {
+    } else {
       setData(null);
       setForbidden(false);
     }
-  }, [user, previewMode, loadOverview]);
+  }, [user, loadOverview]);
 
   async function handleAdminSignIn() {
     setErrorMsg('');
-    setPopupFallback(false);
     try {
-      await signInWithGoogle();
+      await ensureSignedIn();
     } catch (err) {
-      const code = err?.code || '';
-      if (
-        isEmbeddedPreview() ||
-        code === 'auth/popup-blocked' ||
-        code === 'auth/popup-closed-by-user' ||
-        code === 'auth/unauthorized-domain'
-      ) {
-        setPopupFallback(true);
-        setErrorMsg('Pop-up login diblokir. Buka halaman ini di tab browser baru untuk masuk.');
-      } else {
-        setErrorMsg('Gagal masuk dengan akun Google.');
-      }
+      setErrorMsg(err);
     }
   }
 
+  // Tindakan admin sederhana: panggil server, beri kabar, muat ulang.
+  async function act(id, path, message, body) {
+    setBusyId(id);
+    setErrorMsg('');
+    setConfirmKey('');
+    try {
+      await apiFetch(path, { method: 'POST', requireAuth: true, body });
+      showToast(message);
+      await loadOverview();
+      return true;
+    } catch (err) {
+      setErrorMsg(err.message);
+      return false;
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  // Tindakan yang memengaruhi uang atau pesanan tamu perlu dua kali tekan.
+  function confirmButton(key, label, onYes, className = 'btn btn-outline btn-sm') {
+    const id = key.split(':')[1];
+    if (confirmKey !== key) {
+      return <button type="button" className={className} disabled={busyId === id} onClick={() => setConfirmKey(key)}>{busyId === id ? 'Menyimpan…' : label}</button>;
+    }
+    return (
+      <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+        <strong style={{ fontSize: 13 }}>{label}?</strong>
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => { setConfirmKey(''); onYes(); }}>Ya</button>
+        <button type="button" className="btn btn-outline btn-sm" onClick={() => setConfirmKey('')}>Tidak</button>
+      </span>
+    );
+  }
+
   async function handleExportCsv(dataset = 'bookings') {
-    if (guardPreviewWrite()) return;
     if (!auth.currentUser) return;
     const key = typeof dataset === 'string' && dataset ? dataset : 'bookings';
     const endpoint =
@@ -239,7 +217,7 @@ export default function AdminDashboard({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `basko-padang-${key}-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `basko-padang-${key}-${wibDate()}.csv`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -251,7 +229,6 @@ export default function AdminDashboard({
   }
 
   async function handleRevokeReceipt(receipt) {
-    if (guardPreviewWrite()) return;
     if (!receipt?.id) return;
     setBusyId(receipt.id);
     setErrorMsg('');
@@ -271,7 +248,6 @@ export default function AdminDashboard({
   }
 
   async function handleToggleShuttleBoarded(sh) {
-    if (guardPreviewWrite()) return;
     if (!sh?.id) return;
     setBusyId(sh.id);
     setErrorMsg('');
@@ -294,7 +270,6 @@ export default function AdminDashboard({
   }
 
   async function handleAdminCancelPadel(p) {
-    if (guardPreviewWrite()) return;
     if (!p?.id) return;
     setBusyId(p.id);
     setErrorMsg('');
@@ -313,7 +288,6 @@ export default function AdminDashboard({
   }
 
   async function handleToggleWaitlistContacted(w) {
-    if (guardPreviewWrite()) return;
     if (!w?.id) return;
     setBusyId(w.id);
     setErrorMsg('');
@@ -336,14 +310,13 @@ export default function AdminDashboard({
   }
 
   async function handleMarkPaid(bookingId) {
-    if (guardPreviewWrite()) return;
     setBusyId(bookingId);
     try {
       await apiFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/mark-paid`, {
         method: 'POST',
         requireAuth: true
       });
-      showToast('Pembayaran ditandai LUNAS & tersinkronisasi ke PMS Outbox.');
+      showToast('Pembayaran ditandai lunas.');
       await loadOverview();
     } catch (err) {
       setErrorMsg(err?.message || 'Gagal menandai lunas.');
@@ -353,7 +326,6 @@ export default function AdminDashboard({
   }
 
   async function handleAdminCancel(bookingId) {
-    if (guardPreviewWrite()) return;
     setBusyId(bookingId);
     try {
       await apiFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/cancel`, {
@@ -370,7 +342,6 @@ export default function AdminDashboard({
   }
 
   async function handleSaveRoom(roomId) {
-    if (guardPreviewWrite()) return;
     const ed = roomEdits[roomId];
     if (!ed) return;
     setBusyId(roomId);
@@ -383,7 +354,7 @@ export default function AdminDashboard({
           basePrice: Number(ed.basePrice)
         }
       });
-      showToast('Kuota & tarif kamar diperbarui real-time di Firestore.');
+      showToast('Kuota & tarif kamar tersimpan.');
       onCatalogUpdated?.();
       await loadOverview();
     } catch (err) {
@@ -395,7 +366,6 @@ export default function AdminDashboard({
 
   async function handleCreateMember(e) {
     e.preventDefault();
-    if (guardPreviewWrite()) return;
     setErrorMsg('');
     setBusyId('new-member');
     try {
@@ -411,7 +381,7 @@ export default function AdminDashboard({
           rsvpResort: Boolean(newMemberForm.rsvpResort)
         }
       });
-      showToast(`Kartu VIP ${res?.member?.code || ''} (${res?.member?.tier || newMemberForm.tier}) berhasil diterbitkan.`);
+      showToast(`Kartu ${res?.member?.code || ''} (${res?.member?.tier || newMemberForm.tier}) berhasil diterbitkan.`);
       setNewMemberForm(EMPTY_MEMBER_FORM);
       setShowNewMemberForm(false);
       await loadOverview();
@@ -419,14 +389,13 @@ export default function AdminDashboard({
         setPreviewMemberUid(res.member.uid || res.member.id);
       }
     } catch (err) {
-      setErrorMsg(err?.message || 'Gagal menerbitkan kartu member VIP.');
+      setErrorMsg(err?.message || 'Gagal menerbitkan kartu member.');
     } finally {
       setBusyId('');
     }
   }
 
   async function handleSaveMember(uid) {
-    if (guardPreviewWrite()) return;
     const ed = memberEdits[uid];
     if (!ed || !uid) return;
     setBusyId(`member-${uid}`);
@@ -450,7 +419,6 @@ export default function AdminDashboard({
   }
 
   async function handleQuickBonusPoints(m, delta) {
-    if (guardPreviewWrite()) return;
     const uid = m.uid || m.id;
     if (!uid) return;
     setBusyId(`bonus-${uid}`);
@@ -471,7 +439,6 @@ export default function AdminDashboard({
   }
 
   async function handleInquiryStatus(inqId, nextStatus) {
-    if (guardPreviewWrite()) return;
     setBusyId(inqId);
     try {
       await apiFetch(`/api/admin/inquiries/${encodeURIComponent(inqId)}`, {
@@ -566,7 +533,6 @@ export default function AdminDashboard({
 
   async function handleSubmitMallPromo(e) {
     e.preventDefault();
-    if (guardPreviewWrite()) return;
     setBusyId('promo-form');
     setErrorMsg('');
     try {
@@ -612,7 +578,6 @@ export default function AdminDashboard({
   }
 
   async function handleToggleMallPromoActive(pr) {
-    if (guardPreviewWrite()) return;
     setBusyId(pr.id);
     try {
       await apiFetch(`/api/admin/mall-promos/${encodeURIComponent(pr.id)}`, {
@@ -631,7 +596,6 @@ export default function AdminDashboard({
   }
 
   async function handleDeleteMallPromo(pr) {
-    if (guardPreviewWrite()) return;
     setBusyId(pr.id);
     try {
       await apiFetch(`/api/admin/mall-promos/${encodeURIComponent(pr.id)}`, {
@@ -654,7 +618,6 @@ export default function AdminDashboard({
 
   async function handleSubmitMallEvent(e) {
     e.preventDefault();
-    if (guardPreviewWrite()) return;
     setBusyId('event-form');
     setErrorMsg('');
     try {
@@ -692,7 +655,6 @@ export default function AdminDashboard({
   }
 
   async function handleDeleteMallEvent(ev) {
-    if (guardPreviewWrite()) return;
     setBusyId(ev.id);
     try {
       await apiFetch(`/api/admin/mall-events/${encodeURIComponent(ev.id)}`, {
@@ -718,13 +680,15 @@ export default function AdminDashboard({
     const list = data?.bookings || [];
     return list.filter((b) => {
       if (bookingStatusFilter === 'PAID') {
-        if (b.status === 'cancelled' || b.payment?.status !== 'paid') return false;
+        if (b.payment?.status !== 'paid') return false;
       } else if (bookingStatusFilter === 'PENDING') {
-        if (b.status === 'cancelled' || b.payment?.status === 'paid') return false;
+        if (!['confirmed', 'pending_payment'].includes(b.status) || b.payment?.status === 'paid') return false;
+      } else if (bookingStatusFilter === 'REFUND') {
+        if (b.payment?.status !== 'refund_pending') return false;
       } else if (bookingStatusFilter === 'PRECHECKIN') {
         if (!b.preCheckIn) return false;
       } else if (bookingStatusFilter === 'CANCELLED') {
-        if (b.status !== 'cancelled') return false;
+        if (!['cancelled', 'expired'].includes(b.status)) return false;
       }
       if (!q) return true;
       return (
@@ -753,122 +717,25 @@ export default function AdminDashboard({
     });
   }, [data?.members, memberSearch, memberTierFilter]);
 
-  // Unauthenticated or Non-Admin Executive Split Gate (with 1-Click Read-Only Visual Preview Tour)
-  if ((!user || forbidden) && !previewMode) {
+  if (!user || forbidden) {
     return (
       <main className="admin-gate-section">
-        <div className="container" style={{ maxWidth: 1120 }}>
-          <div className="admin-gate-split">
-            {/* LEFT: DARK OBSIDIAN-NAVY OPERATIONAL FLOW SHOWCASE */}
-            <div className="admin-gate-showcase">
-              <img
-                src={MEDIA.grandBaskoHero.primary}
-                alt=""
-                aria-hidden="true"
-                className="admin-gate-showcase-bg"
-              />
-              <div>
-                <span className="admin-cmd-pill gold" style={{ marginBottom: 12 }}>
-                  <Sparkles size={12} /> BASKO PADANG · COMMAND CENTER
-                </span>
-                <h1 style={{ margin: '0 0 8px', fontSize: 'clamp(24px, 2.8vw, 32px)', fontWeight: 800, lineHeight: 1.18, letterSpacing: '-0.02em', color: '#fff' }}>
-                  Alur Operasional Terpadu <span className="serif" style={{ color: 'var(--gold-bright)' }}>Hotel, Mall, Padel &amp; Member.</span>
-                </h1>
-                <p style={{ margin: 0, fontSize: 13.5, color: 'rgba(255,255,255,0.75)', lineHeight: 1.6 }}>
-                  Satu konsol real-time di Cloud Firestore Enterprise untuk mengontrol reservasi, pelunasan Xendit/Duitku, kartu member metal VIP, dan konten promo mall.
-                </p>
-              </div>
-
-              <div className="admin-gate-flow-list">
-                {ADMIN_OPERATIONAL_FLOW.map((item) => (
-                  <div key={item.step} className="admin-gate-flow-item">
-                    <span className="admin-gate-flow-num">{item.step}</span>
-                    <div>
-                      <strong>{item.title}</strong>
-                      <span>{item.desc}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="admin-gate-vip-strip">
-                <img
-                  src={MEDIA.privilegeCard.primary}
-                  alt="Kartu Metal Basko Privilege"
-                  className="admin-gate-vip-thumb"
-                />
-                <div style={{ fontSize: 12.5, lineHeight: 1.45 }}>
-                  <strong style={{ color: 'var(--gold-bright)', display: 'block' }}>
-                    Penerbitan Kartu VIP &amp; QR Kasir Aktif
-                  </strong>
-                  <span style={{ color: 'rgba(255,255,255,0.78)' }}>
-                    Kelola level Classic → Platinum, saldo poin &amp; export laporan CSV PMS 1-klik.
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* RIGHT: CRISP EXECUTIVE LOGIN & 8-MODULE READINESS CONSOLE */}
-            <div className="admin-gate-auth">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
-                <div className="admin-gate-icon" style={{ marginBottom: 0 }}>
-                  <ShieldCheck size={26} />
-                </div>
-                <div>
-                  <span className="section-kicker" style={{ display: 'block', marginBottom: 2 }}>
-                    Operations Console · 8 Modul Aktif
-                  </span>
-                  <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: 'var(--ink)' }}>
-                    Masuk Dashboard Staf &amp; Admin
-                  </h2>
-                </div>
-              </div>
-
-              <p style={{ margin: '0 0 16px', fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.6 }}>
-                {forbidden
-                  ? `Akun ${user?.email} belum terdaftar di ADMIN_EMAILS Basko Padang. Anda tetap dapat melihat simulasi alur dashboard di bawah, atau hubungi admin untuk aktivasi akses staf.`
-                  : 'Masuk dengan akun Google manajemen/staf Basko Padang untuk mengelola data transaksi real-time, atau lihat preview visual 8 tab dashboard sekarang:'}
-              </p>
-
-              <div className="admin-modules-preview-grid">
-                {BACKEND_MODULES_PREVIEW.map((mod) => (
-                  <div key={mod} className="admin-module-chip">
-                    <CheckCircle2 size={14} color="#059669" style={{ flexShrink: 0 }} />
-                    <span>{mod}</span>
-                  </div>
-                ))}
-              </div>
-
-              {errorMsg && (
-                <div className="alert-box alert-error" role="alert" style={{ textAlign: 'left', marginBottom: 16 }}>
-                  <div>{errorMsg}</div>
-                  {popupFallback && (
-                    <a href={getStandaloneUrl()} target="_blank" rel="noopener noreferrer" className="btn btn-outline btn-sm" style={{ marginTop: 10 }}>
-                      <ExternalLink size={14} /> Buka di Tab Baru
-                    </a>
-                  )}
-                </div>
+        <div className="container" style={{ maxWidth: 480 }}>
+          <div className="admin-gate-auth" style={{ borderRadius: 20 }}>
+            <h1 style={{ margin: '0 0 8px', fontSize: 24, fontWeight: 800 }}>Masuk admin</h1>
+            <p style={{ margin: '0 0 16px', fontSize: 14, color: 'var(--ink-2)', lineHeight: 1.6 }}>
+              {forbidden ? `Akun ${user?.email} belum punya akses admin.` : 'Khusus petugas Basko Padang. Gunakan akun Google yang sudah didaftarkan.'}
+            </p>
+            {!forbidden && <SignInError error={errorMsg} style={{ marginBottom: 14 }} />}
+            <div style={{ display: 'grid', gap: 10 }}>
+              {!user && (
+                <button type="button" className="btn btn-primary btn-lg" style={{ justifyContent: 'center' }} onClick={handleAdminSignIn}>
+                  <ShieldCheck size={16} /> Masuk dengan Google
+                </button>
               )}
-
-              <div style={{ display: 'grid', gap: 10 }}>
-                {!user && (
-                  <button type="button" className="btn btn-primary btn-lg" style={{ justifyContent: 'center' }} onClick={handleAdminSignIn}>
-                    <ShieldCheck size={16} /> Masuk Google (Admin / Staf)
-                  </button>
-                )}
-                <button
-                  id="admin-preview-tour-btn"
-                  type="button"
-                  className="btn btn-gold"
-                  style={{ justifyContent: 'center' }}
-                  onClick={enterPreviewMode}
-                >
-                  <Eye size={15} /> Lihat Preview Visual Dashboard (8 Tab)
-                </button>
-                <button type="button" className="btn btn-outline" style={{ justifyContent: 'center' }} onClick={onBackHome}>
-                  <ArrowLeft size={14} /> Kembali ke Beranda Basko Padang
-                </button>
-              </div>
+              <button type="button" className="btn btn-outline" style={{ justifyContent: 'center' }} onClick={onBackHome}>
+                <ArrowLeft size={14} /> Kembali ke beranda
+              </button>
             </div>
           </div>
         </div>
@@ -890,43 +757,22 @@ export default function AdminDashboard({
   return (
     <main className="section-tight" style={{ background: '#f8fafc', minHeight: 'calc(100vh - 76px)' }}>
       <div className="container">
-        {isPreview && (
-          <div className="admin-preview-banner" role="status">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Eye size={16} />
-              <span>
-                <strong>Mode Preview Visual (Simulasi UI):</strong> Jelajahi seluruh alur 8 tab Admin. Masuk Google Admin untuk mengelola data real Firestore.
-              </span>
-            </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {!user && (
-                <button type="button" className="btn btn-primary btn-sm" onClick={handleAdminSignIn}>
-                  Masuk Google Admin
-                </button>
-              )}
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => setPreviewMode(false)}>
-                Kembali ke Login
-              </button>
-            </div>
-          </div>
-        )}
-
         {/* DARK OBSIDIAN-NAVY EXECUTIVE COMMAND BANNER */}
         <div className="admin-cmd-banner">
           <div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
               <span className="admin-cmd-pill gold">
-                <ShieldCheck size={12} /> BASKO PADANG · COMMAND CENTER
+                <ShieldCheck size={12} /> ADMIN BASKO PADANG
               </span>
               <span className="admin-cmd-pill">
-                Gateway: {gw.activeProvider === 'xendit' ? 'Xendit Live' : gw.activeProvider === 'duitku' ? 'Duitku Live' : 'Xendit / Duitku Ready'}
+                Gateway: {gw.activeProvider === 'xendit' ? 'Xendit Live' : gw.activeProvider === 'duitku' ? 'Duitku Live' : 'belum aktif'}
               </span>
               <span className="admin-cmd-pill">
-                PMS: {gw.pmsWebhookConfigured ? 'Webhook Aktif' : 'Firestore Outbox'}
+                PMS: {gw.pmsWebhookConfigured ? 'tersambung' : 'belum tersambung'}
               </span>
             </div>
             <h1 style={{ margin: '0 0 4px', fontSize: 'clamp(22px, 2.8vw, 31px)', fontWeight: 800, letterSpacing: '-0.02em', color: '#fff' }}>
-              Dashboard Operasional &amp; Backend
+              Dashboard Operasional
             </h1>
             <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.72)' }}>
               Akses aktif: <strong style={{ color: '#fff' }}>{data?.adminEmail || user?.email}</strong>
@@ -942,13 +788,13 @@ export default function AdminDashboard({
                 setShowNewMemberForm(true);
               }}
             >
-              <Plus size={14} /> Kartu Member VIP
+              <Plus size={14} /> Kartu Member
             </button>
             <button
               type="button"
               className="btn btn-sm"
               style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)' }}
-              onClick={() => (isPreview ? enterPreviewMode() : loadOverview())}
+              onClick={loadOverview}
               disabled={loading}
             >
               <RefreshCw size={14} /> {loading ? 'Memuat...' : 'Segarkan'}
@@ -957,7 +803,7 @@ export default function AdminDashboard({
               type="button"
               className="btn btn-sm"
               style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)' }}
-              onClick={() => (guardPreviewWrite() ? null : handleExportCsv('bookings'))}
+              onClick={() => handleExportCsv('bookings')}
             >
               <Download size={14} /> Export CSV
             </button>
@@ -981,8 +827,30 @@ export default function AdminDashboard({
 
         {errorMsg && (
           <div className="alert-box alert-error" role="alert" style={{ marginBottom: 16 }}>
-            {errorMsg}
+            {errorMsg.message || errorMsg}
           </div>
+        )}
+
+        {data?.paymentIncidents?.length > 0 && (
+          <details className="alert-box alert-error" style={{ marginBottom: 16 }}>
+            <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
+              {data.paymentIncidents.length} pemberitahuan pembayaran perlu dicek
+            </summary>
+            <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+              {data.paymentIncidents.map((x) => (
+                <li key={x.id}>
+                  {x.bookingCode || 'Tanpa kode'} · {formatIDR(Number(x.amount) || 0)} · {x.provider} ·{' '}
+                  {{
+                    paid_twice: 'dibayar dua kali: di hotel dan online',
+                    amount_mismatch: 'jumlah tidak sama dengan tagihan',
+                    currency_mismatch: 'mata uang berbeda',
+                    reference_mismatch: 'nomor tagihan tidak cocok',
+                    payment_not_found: 'pesanan tidak ditemukan'
+                  }[x.reason] || x.reason}
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
 
         {/* INTERACTIVE 4-STAGE VISUAL OPERATIONAL FLOW PIPELINE */}
@@ -1013,7 +881,7 @@ export default function AdminDashboard({
             </div>
             <div className="admin-flow-step-title">Bayar, Struk &amp; Boarding</div>
             <div className="admin-flow-step-metric tabular">
-              {stats.mallReceiptsCount ?? 0} struk · {data?.shuttleReservations?.length || 0} shuttle
+              {stats.mallReceiptsPending ?? 0} struk perlu diperiksa · {stats.refundsPending ?? 0} refund
             </div>
           </button>
 
@@ -1026,7 +894,7 @@ export default function AdminDashboard({
               <span className="admin-flow-step-badge">03 · LOYALITAS</span>
               <ArrowRight size={14} color="var(--gold)" />
             </div>
-            <div className="admin-flow-step-title">Kartu Member VIP</div>
+            <div className="admin-flow-step-title">Kartu Member</div>
             <div className="admin-flow-step-metric tabular">
               {stats.membersCount ?? 0} member · {(stats.totalPointsIssued ?? 0).toLocaleString('id-ID')} poin
             </div>
@@ -1123,7 +991,7 @@ export default function AdminDashboard({
               <div className="admin-nav-group-title">Loyalitas &amp; Shuttle</div>
               <div className="admin-nav-group-list">
                 <button type="button" className={`admin-nav-item ${tab === 'members' ? 'active' : ''}`} onClick={() => setTab('members')}>
-                  <span className="admin-nav-item-left"><Award size={14} /> Kartu Member VIP</span>
+                  <span className="admin-nav-item-left"><Award size={14} /> Kartu Member</span>
                   <span className="admin-nav-count">{data?.members?.length || 0}</span>
                 </button>
                 <button type="button" className={`admin-nav-item ${tab === 'receipts' ? 'active' : ''}`} onClick={() => setTab('receipts')}>
@@ -1172,7 +1040,8 @@ export default function AdminDashboard({
                   { id: 'PENDING', label: 'Menunggu Bayar' },
                   { id: 'PAID', label: 'Lunas' },
                   { id: 'PRECHECKIN', label: 'Pre-Check-In' },
-                  { id: 'CANCELLED', label: 'Dibatalkan' }
+                  { id: 'REFUND', label: `Perlu refund (${stats.refundsPending || 0})` },
+                  { id: 'CANCELLED', label: 'Batal / kedaluwarsa' }
                 ].map((f) => (
                   <button
                     key={f.id}
@@ -1194,7 +1063,7 @@ export default function AdminDashboard({
                 {filteredBookings.map((b) => {
                   const payBadge = formatPaymentBadge(b.payment, b.paymentMethod);
                   const accentClass =
-                    b.status === 'cancelled'
+                    b.status === 'cancelled' || b.status === 'expired'
                       ? 'accent-cancelled'
                       : payBadge.status === 'paid'
                       ? 'accent-paid'
@@ -1210,7 +1079,7 @@ export default function AdminDashboard({
                             {b.guestName}
                           </span>
                           <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>
-                            {b.propertyName} · {b.roomName} ({b.ratePlanLabel}) · {b.checkIn} → {b.checkOut} ({b.nights} mlm, {b.roomsCount} kmr)
+                            {b.propertyName} · {b.roomName} ({b.ratePlanLabel}) · {formatDate(b.checkIn)} – {formatDate(b.checkOut)} ({b.nights} malam, {b.roomsCount} kamar)
                           </div>
                           <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
                             {b.guestEmail} · {b.guestPhone}
@@ -1218,7 +1087,7 @@ export default function AdminDashboard({
                           </div>
                           {b.preCheckIn && (
                             <div style={{ fontSize: 12, color: '#065f46', fontWeight: 700, marginTop: 4 }}>
-                              Express Check-In: Tiba {b.preCheckIn.etaTime} · {b.preCheckIn.bedPreference} · {b.preCheckIn.floorPreference}
+                              Permintaan check-in: tiba {b.preCheckIn.etaTime} · {b.preCheckIn.bedPreference} · {b.preCheckIn.floorPreference}
                               {b.preCheckIn.airportTransfer ? ' · Jemput BIM' : ''}
                             </div>
                           )}
@@ -1227,11 +1096,8 @@ export default function AdminDashboard({
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5 }}>
                           <strong className="tabular" style={{ fontSize: 16 }}>{formatIDR(b.totalPrice)}</strong>
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                            <span className={`status-pill ${b.status === 'cancelled' ? 'status-cancelled' : 'status-confirmed'}`}>
-                              {b.status === 'cancelled' ? <Ban size={11} /> : <CheckCircle2 size={11} />}
-                              {b.status === 'cancelled' ? 'Dibatalkan' : 'Aktif'}
-                            </span>
-                            {b.status !== 'cancelled' && (
+                            <span className={`status-pill ${bookingStatusView(b.status).className}`}>{bookingStatusView(b.status).label}</span>
+                            {(b.status === 'confirmed' || ['refund_pending', 'refunded'].includes(b.payment?.status)) && (
                               <span
                                 className={`pay-status-chip tone-${payBadge.tone}`}
                                 style={payBadge.tone === 'hotel' ? { background: '#eef2ff', color: '#1e3a8a' } : undefined}
@@ -1243,26 +1109,14 @@ export default function AdminDashboard({
                         </div>
                       </div>
 
-                      {b.status === 'confirmed' && (
+                      {(['confirmed', 'pending_payment'].includes(b.status) || b.payment?.status === 'refund_pending') && (
                         <div className="admin-row-actions">
-                          {payBadge.status !== 'paid' && (
-                            <button
-                              type="button"
-                              className="btn btn-gold btn-sm"
-                              disabled={busyId === b.id}
-                              onClick={() => (guardPreviewWrite() ? null : handleMarkPaid(b.id))}
-                            >
-                              <CheckCircle2 size={13} /> {busyId === b.id ? 'Menyimpan...' : 'Tandai Lunas'}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            disabled={busyId === b.id}
-                            onClick={() => (guardPreviewWrite() ? null : handleAdminCancel(b.id))}
-                          >
-                            Batalkan Reservasi
-                          </button>
+                          {['confirmed', 'pending_payment'].includes(b.status) && payBadge.status !== 'paid' &&
+                            confirmButton(`paid:${b.id}`, 'Tandai lunas', () => handleMarkPaid(b.id), 'btn btn-gold btn-sm')}
+                          {['confirmed', 'pending_payment'].includes(b.status) &&
+                            confirmButton(`cancel:${b.id}`, 'Batalkan pesanan', () => handleAdminCancel(b.id))}
+                          {b.payment?.status === 'refund_pending' &&
+                            confirmButton(`refund:${b.id}`, 'Dana sudah dikembalikan', () => act(b.id, `/api/admin/bookings/${encodeURIComponent(b.id)}/mark-refunded`, 'Pengembalian dana dicatat.'), 'btn btn-gold btn-sm')}
                         </div>
                       )}
                     </div>
@@ -1280,7 +1134,7 @@ export default function AdminDashboard({
               <div>
                 <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>Kuota Kamar &amp; Tarif Harian</h3>
                 <p style={{ margin: '3px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
-                  Ubah kuota kamar dan tarif dasar — langsung tersinkron ke halaman booking publik &amp; Firestore.
+                  Kuota adalah jumlah kamar per malam yang boleh dijual lewat website. Perubahan langsung berlaku di halaman pemesanan.
                 </p>
               </div>
             </div>
@@ -1296,12 +1150,12 @@ export default function AdminDashboard({
                           <img src={room.image} alt={room.name} className="admin-room-thumb" />
                         )}
                         <div style={{ minWidth: 0 }}>
-                          <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--brand)', textTransform: 'uppercase' }}>
+                          <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--brand)', textTransform: 'uppercase' }}>
                             {room.propertyName}
                           </span>
                           <h4 style={{ margin: '2px 0', fontSize: 15.5, fontWeight: 800 }}>{room.name}</h4>
                           <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                            Member -12%: {formatIDR(Math.round(Number(ed.basePrice || 0) * 0.88))}
+                            Tarif member: {formatIDR(memberNightlyRate(Number(ed.basePrice || 0), 'Classic'))} (Classic) – {formatIDR(memberNightlyRate(Number(ed.basePrice || 0), 'Platinum'))} (Platinum)
                           </span>
                           <div className="admin-meter-track" style={{ maxWidth: 180 }}>
                             <div className="admin-meter-fill" style={{ width: `${quotaPct}%` }} />
@@ -1346,7 +1200,7 @@ export default function AdminDashboard({
                         className="btn btn-primary btn-sm"
                         style={{ alignSelf: 'end', height: 42 }}
                         disabled={busyId === room.id}
-                        onClick={() => (guardPreviewWrite() ? null : handleSaveRoom(room.id))}
+                        onClick={() => handleSaveRoom(room.id)}
                       >
                         {busyId === room.id ? 'Menyimpan...' : 'Simpan'}
                       </button>
@@ -1387,28 +1241,26 @@ export default function AdminDashboard({
                           <div>
                             <strong style={{ color: 'var(--brand)' }}>{p.bookingCode}</strong> · <strong>{p.playerName}</strong>
                             <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
-                              {p.courtName} · {p.date} ({p.timeLabel} WIB · {p.durationHours || 1} Jam) · {p.playerPhone}
+                              {p.courtName} · {formatDate(p.date)} ({p.timeLabel} WIB · {p.durationHours || 1} Jam) · {p.playerPhone}
                             </div>
                           </div>
                           <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
                             <strong className="tabular">{formatIDR(p.totalPrice)}</strong>
                             <span className={`status-pill ${isCancelled ? 'status-cancelled' : 'status-confirmed'}`}>
                               {isCancelled ? <Ban size={11} /> : <CheckCircle2 size={11} />}
-                              {isCancelled ? 'Dibatalkan' : `${p.paymentChannelLabel || 'Terkonfirmasi'}`}
+                              {isCancelled ? (p.paymentStatus === 'refund_pending' ? 'Batal, dana belum dikembalikan' : 'Dibatalkan') : p.paymentStatus === 'paid' ? 'Lunas' : p.paymentChannelLabel || 'Bayar di lokasi'}
                             </span>
                           </div>
                         </div>
+                        {p.paymentStatus === 'refund_pending' && (
+                          <div className="admin-row-actions">
+                            {confirmButton(`refund:${p.id}`, 'Dana sudah dikembalikan', () => act(p.id, `/api/admin/padel/${encodeURIComponent(p.id)}/mark-refunded`, 'Pengembalian dana dicatat.'), 'btn btn-gold btn-sm')}
+                          </div>
+                        )}
                         {!isCancelled && (
                           <div className="admin-row-actions">
-                            <button
-                              type="button"
-                              className="btn btn-outline btn-sm"
-                              style={{ color: '#b91c1c', borderColor: '#fecaca' }}
-                              disabled={busyId === p.id}
-                              onClick={() => handleAdminCancelPadel(p)}
-                            >
-                              <Ban size={12} /> {busyId === p.id ? 'Melepas Slot...' : 'Batalkan & Lepas Slot'}
-                            </button>
+                            {p.paymentStatus !== 'paid' && confirmButton(`paid:${p.id}`, 'Tandai lunas', () => act(p.id, `/api/admin/padel/${encodeURIComponent(p.id)}/mark-paid`, 'Pembayaran padel dicatat lunas.'), 'btn btn-gold btn-sm')}
+                            {confirmButton(`cancel:${p.id}`, 'Batalkan & lepas slot', () => handleAdminCancelPadel(p))}
                           </div>
                         )}
                       </div>
@@ -1489,7 +1341,7 @@ export default function AdminDashboard({
                     Manajemen Kartu Member Basko Privilege ({(data?.members || []).length})
                   </h3>
                   <p style={{ margin: '3px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
-                    Terbitkan kartu VIP baru, cari member, ubah level (Classic / Silver / Gold / Platinum), sesuaikan poin, &amp; pratinjau kartu metal + QR kasir.
+                    Terbitkan kartu baru, cari member, ubah level (Classic / Silver / Gold / Platinum), sesuaikan poin, &amp; pratinjau kartu + QR.
                   </p>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -1498,7 +1350,7 @@ export default function AdminDashboard({
                     className="btn btn-gold btn-sm"
                     onClick={() => setShowNewMemberForm((v) => !v)}
                   >
-                    <Plus size={13} /> {showNewMemberForm ? 'Tutup Form' : 'Terbitkan Kartu Member VIP'}
+                    <Plus size={13} /> {showNewMemberForm ? 'Tutup Form' : 'Terbitkan Kartu Member'}
                   </button>
                   <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportCsv('members')}>
                     <Download size={13} /> Export CSV Member
@@ -1520,7 +1372,7 @@ export default function AdminDashboard({
                   }}
                 >
                   <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--ink)' }}>
-                    Terbitkan Kartu Member VIP Baru (Otomatis ID BSK &amp; QR Kasir)
+                    Terbitkan Kartu Member Baru (Otomatis ID BSK &amp; QR Kasir)
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 10 }}>
                     <div className="form-field">
@@ -1582,7 +1434,7 @@ export default function AdminDashboard({
                         checked={newMemberForm.rsvpResort}
                         onChange={(e) => setNewMemberForm((f) => ({ ...f, rsvpResort: e.target.checked }))}
                       />
-                      Undangan VIP Pre-Opening Basko City Resort (Mei 2027)
+                      Minta kabar peresmian Basko Resort (29 Mei 2027)
                     </label>
                     <button type="submit" className="btn btn-primary btn-sm" disabled={busyId === 'new-member'}>
                       <Award size={13} /> {busyId === 'new-member' ? 'Menerbitkan...' : 'Terbitkan Kartu Sekarang'}
@@ -1620,7 +1472,7 @@ export default function AdminDashboard({
               {filteredMembers.length === 0 ? (
                 <div className="admin-empty">
                   {(data?.members || []).length === 0
-                    ? 'Belum ada member Basko Privilege terdaftar. Klik “Terbitkan Kartu Member VIP” untuk membuat kartu pertama.'
+                    ? 'Belum ada member Basko Privilege terdaftar. Klik “Terbitkan Kartu Member” untuk membuat kartu pertama.'
                     : 'Tidak ada member yang sesuai pencarian atau filter level.'}
                 </div>
               ) : (
@@ -1710,7 +1562,7 @@ export default function AdminDashboard({
                             style={{ height: 36 }}
                             onClick={() => setPreviewMemberUid(isPreviewOpen ? '' : key)}
                           >
-                            <CreditCard size={13} /> {isPreviewOpen ? 'Tutup Kartu' : 'Kartu Metal & QR'}
+                            <CreditCard size={13} /> {isPreviewOpen ? 'Tutup Kartu' : 'Kartu & QR'}
                           </button>
                         </div>
 
@@ -1719,7 +1571,7 @@ export default function AdminDashboard({
                             <div className="admin-member-card-visual">
                               <img src={MEDIA.privilegeCard.primary} alt={`Kartu Basko Privilege ${m.name}`} />
                               <div className="admin-member-card-overlay">
-                                <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.14em', color: 'var(--gold-bright)', textTransform: 'uppercase' }}>
+                                <span style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.14em', color: 'var(--gold-bright)', textTransform: 'uppercase' }}>
                                   {(m.tier || 'Classic')} MEMBER
                                 </span>
                                 <strong style={{ fontSize: 14, letterSpacing: '0.08em', color: '#fff', marginTop: 2 }}>
@@ -1736,7 +1588,7 @@ export default function AdminDashboard({
                                 <strong style={{ color: 'var(--gold-bright)', display: 'block', marginBottom: 3 }}>
                                   QR Kasir Hotel, Mall &amp; Padel
                                 </strong>
-                                Tunjukkan ke resepsionis atau kasir tenant Basko Padang untuk verifikasi diskon member otomatis.
+                                Dicocokkan petugas dengan data member.
                               </div>
                             </div>
                           </div>
@@ -1757,10 +1609,10 @@ export default function AdminDashboard({
               <div className="admin-panel-toolbar">
                 <div>
                   <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
-                    Audit Struk Belanja Mall → Poin Basko Privilege
+                    Pemeriksaan Struk Belanja
                   </h3>
                   <p style={{ margin: '3px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
-                    Verifikasi klaim struk BCM/BGM. Jika ditemukan struk duplikat atau tidak valid, klik <strong>Batalkan Poin</strong> untuk memotong saldo poin member secara atomik.
+                    Cocokkan struk dengan tenant, lalu setujui atau tolak. Poin baru masuk setelah disetujui.
                   </p>
                 </div>
                 <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportCsv('receipts')}>
@@ -1772,7 +1624,8 @@ export default function AdminDashboard({
               ) : (
                 <div className="admin-list">
                   {(data?.mallReceipts || []).map((r) => {
-                    const isRevoked = r.status === 'revoked';
+                    const isRevoked = r.status === 'revoked' || r.status === 'rejected';
+                    const isPending = r.status === 'pending_review';
                     return (
                       <div key={r.id} className="admin-row-card">
                         <div className="admin-row-top">
@@ -1783,16 +1636,15 @@ export default function AdminDashboard({
                               <span className="gateway-pill">
                                 {r.mallName || (r.mallId === 'basko-city-mall' ? 'Basko City Mall' : 'Basko Grand Mall')}
                               </span>
-                              <span className={`status-pill ${isRevoked ? 'status-cancelled' : 'status-confirmed'}`}>
-                                {isRevoked ? <Ban size={11} /> : <CheckCircle2 size={11} />}
-                                {isRevoked ? 'Dibatalkan' : 'Terkredit'}
+                              <span className={`status-pill ${isRevoked ? 'status-cancelled' : isPending ? 'status-pending' : 'status-confirmed'}`}>
+                                {isPending ? 'Perlu diperiksa' : r.status === 'rejected' ? 'Ditolak' : isRevoked ? 'Dibatalkan' : 'Poin masuk'}
                               </span>
                             </div>
                             <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 3 }}>
                               Member: {r.ownerEmail || r.ownerId} · Tanggal Belanja: {r.purchaseDate}
                             </div>
                             {isRevoked && r.revokedBy && (
-                              <div style={{ fontSize: 11.5, color: '#b91c1c', marginTop: 3 }}>
+                              <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 3 }}>
                                 Dibatalkan oleh {r.revokedBy} ({r.revokeReason || 'Audit staf'})
                               </div>
                             )}
@@ -1801,20 +1653,16 @@ export default function AdminDashboard({
                             <div className="tabular" style={{ textAlign: 'right' }}>
                               <strong>{formatIDR(r.amount)}</strong>
                               <div style={{ fontSize: 12, color: isRevoked ? '#b91c1c' : '#065f46', fontWeight: 700 }}>
-                                {isRevoked ? `-${r.pointsEarned} poin ditarik` : `+${r.pointsEarned} poin`}
+                                {isPending ? 'Poin belum masuk' : r.status === 'rejected' ? 'Tanpa poin' : isRevoked ? 'Poin ditarik' : `+${r.pointsEarned} poin`}
                               </div>
                             </div>
-                            {!isRevoked && (
-                              <button
-                                type="button"
-                                className="btn btn-outline btn-sm"
-                                style={{ color: '#b91c1c', borderColor: '#fecaca' }}
-                                disabled={busyId === r.id}
-                                onClick={() => handleRevokeReceipt(r)}
-                              >
-                                <Ban size={12} /> {busyId === r.id ? 'Memproses...' : 'Batalkan Poin'}
-                              </button>
+                            {isPending && (
+                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                {confirmButton(`approve:${r.id}`, 'Setujui', () => act(r.id, `/api/admin/receipts/${encodeURIComponent(r.id)}/review`, 'Struk disetujui, poin masuk.', { decision: 'approve' }), 'btn btn-gold btn-sm')}
+                                {confirmButton(`reject:${r.id}`, 'Tolak', () => act(r.id, `/api/admin/receipts/${encodeURIComponent(r.id)}/review`, 'Struk ditolak.', { decision: 'reject' }))}
+                              </div>
                             )}
+                            {r.status === 'credited' && confirmButton(`revoke:${r.id}`, 'Batalkan poin', () => handleRevokeReceipt(r))}
                           </div>
                         </div>
                       </div>
@@ -1826,8 +1674,21 @@ export default function AdminDashboard({
 
             <div className="admin-panel">
               <h3 style={{ margin: '0 0 12px', fontSize: 17, fontWeight: 800 }}>
-                Voucher Promo Mall Diklaim ({data?.vouchers?.length || 0})
+                Voucher Mal ({data?.vouchers?.length || 0})
               </h3>
+              <form
+                style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end', marginBottom: 14 }}
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (await act('redeem', '/api/admin/vouchers/redeem', `Voucher ${redeemCode} sudah dipakai.`, { code: redeemCode })) setRedeemCode('');
+                }}
+              >
+                <div className="form-field" style={{ flex: '1 1 220px', maxWidth: 320 }}>
+                  <label htmlFor="redeem-code">Kode voucher dari pelanggan</label>
+                  <input id="redeem-code" type="text" required value={redeemCode} onChange={(e) => setRedeemCode(e.target.value.trim().toUpperCase())} />
+                </div>
+                <button type="submit" className="btn btn-gold" disabled={busyId === 'redeem'}>{busyId === 'redeem' ? 'Memeriksa…' : 'Pakai voucher'}</button>
+              </form>
               {(data?.vouchers || []).length === 0 ? (
                 <div className="admin-empty">Belum ada voucher promo mall yang diklaim pengunjung.</div>
               ) : (
@@ -1843,8 +1704,8 @@ export default function AdminDashboard({
                             Member: {v.ownerEmail || v.ownerId} · Berlaku: {v.period}
                           </div>
                         </div>
-                        <span className="status-pill status-confirmed">
-                          <CheckCircle2 size={11} /> Aktif
+                        <span className={`status-pill ${v.status === 'active' ? 'status-confirmed' : 'status-cancelled'}`}>
+                          {v.status === 'redeemed' ? 'Sudah dipakai' : v.status === 'expired' ? 'Kedaluwarsa' : 'Aktif'}
                         </span>
                       </div>
                     </div>
@@ -1946,21 +1807,21 @@ export default function AdminDashboard({
             </div>
 
             <div className="admin-panel">
-              <h3 style={{ margin: '0 0 10px', fontSize: 17, fontWeight: 800 }}>Kesiapan Integrasi Payment Gateway &amp; PMS Hotel</h3>
+              <h3 style={{ margin: '0 0 10px', fontSize: 17, fontWeight: 800 }}>Pembayaran &amp; sistem hotel</h3>
               <div className="admin-integration-grid">
                 <div className="admin-int-item">
                   <strong>Xendit Invoice v2</strong>
-                  <span>Status: {gw.xenditConfigured ? 'Aktif (Production)' : 'Siap Diaktifkan (Sandbox)'}</span>
+                  <span>Status: {gw.xenditConfigured ? 'Aktif' : 'Belum dipasang'}</span>
                   <code>Webhook: /api/webhooks/xendit</code>
                 </div>
                 <div className="admin-int-item">
                   <strong>Duitku Payment v2</strong>
-                  <span>Status: {gw.duitkuConfigured ? `Aktif (${gw.duitkuEnv})` : 'Siap Diaktifkan (Sandbox)'}</span>
+                  <span>Status: {gw.duitkuConfigured ? `Aktif (${gw.duitkuEnv})` : 'Belum dipasang'}</span>
                   <code>Callback: /api/webhooks/duitku</code>
                 </div>
                 <div className="admin-int-item">
                   <strong>PMS / ERP Hotel Sync</strong>
-                  <span>Status: {gw.pmsWebhookConfigured ? 'Push Webhook Aktif' : 'Firestore pms_outbox + CSV Export'}</span>
+                  <span>Status: {gw.pmsWebhookConfigured ? 'Tersambung' : 'Belum tersambung. Data bisa diunduh sebagai CSV'}</span>
                   <code>Export: /api/admin/bookings-export?format=csv</code>
                 </div>
               </div>
@@ -2234,7 +2095,7 @@ export default function AdminDashboard({
                             [{pr.tag}] {pr.title}
                           </div>
                           <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>{pr.desc}</div>
-                          <div style={{ fontSize: 11.5, color: 'var(--brand)', fontWeight: 700, marginTop: 4 }}>{pr.period}</div>
+                          <div style={{ fontSize: 12, color: 'var(--brand)', fontWeight: 700, marginTop: 4 }}>{pr.period}</div>
                         </div>
                       </div>
 
@@ -2413,6 +2274,7 @@ export default function AdminDashboard({
                         <span className="gateway-pill">
                           {ev.mallId === 'basko-city-mall' ? 'Basko City Mall' : 'Basko Grand Mall'}
                         </span>
+                        {ev.sample && <span className="sample-tag">CONTOH</span>}
                         <span className="promo-tenant-unit">{ev.category}</span>
                       </div>
                       <div style={{ fontSize: 12.5, color: 'var(--brand)', fontWeight: 700, marginTop: 4 }}>

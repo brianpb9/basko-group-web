@@ -1,9 +1,11 @@
-import crypto from 'node:crypto';
 import { SEED_ROOMS, BOOKING_ADDONS } from '../data/seedData.js';
+import { computeTierName, getTier, memberNightlyRate, pointsForAmount, PADEL_MEMBER_DISCOUNT_PCT } from '../data/membership.js';
+import { wibYearMonth } from '../lib/wib.js';
+import { randomCode } from './loyalty.js';
 
 export const RATE_PLANS = {
   room_only: { id: 'room_only', label: 'Room Only · Tarif Fleksibel', priceKey: 'basePrice' },
-  member_rate: { id: 'member_rate', label: 'Basko Privilege Member (-12%)', priceKey: 'memberPrice' },
+  member_rate: { id: 'member_rate', label: 'Tarif Member Basko Privilege', priceKey: 'basePrice' },
   breakfast: { id: 'breakfast', label: 'Termasuk Sarapan Bajamba', priceKey: 'breakfastPrice' },
   stay_shop: { id: 'stay_shop', label: 'Paket Stay & Shop Basko Mall', priceKey: 'stayShopPrice' }
 };
@@ -16,6 +18,7 @@ export const ALLOWED_INQUIRY_VENUES = new Set([
   'Grand Basko Hotel — Grand Ballroom',
   'Grand Basko Hotel — Bajamba Restaurant & Wellness',
   'Basko City Resort — Event & Sky Lounge',
+  'Basko Resort — Event & Minat Menginap',
   'Basko City Mall — Leasing & Atrium Event',
   'Basko Grand Mall — Leasing & Atrium Event'
 ]);
@@ -49,19 +52,8 @@ export function datesOverlap(startA, endA, startB, endB) {
   return startA < endB && startB < endA;
 }
 
-export function generateBookingCode() {
-  const d = new Date();
-  const yy = String(d.getUTCFullYear()).slice(-2);
-  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const rand = crypto.randomInt(1000, 9999);
-  return `BSK-${yy}${mm}-${rand}`;
-}
-
 export function computeMemberTier(totalNights = 0, totalSpend = 0) {
-  if (totalNights >= 20 || totalSpend >= 40000000) return 'Platinum';
-  if (totalNights >= 10 || totalSpend >= 20000000) return 'Gold';
-  if (totalNights >= 4 || totalSpend >= 7500000) return 'Silver';
-  return 'Classic';
+  return computeTierName(totalNights, totalSpend);
 }
 
 export function makeMemberCode(uid, seedFallback = '') {
@@ -131,7 +123,7 @@ export function evaluatePromoCode(rawCode, { roomSubtotal = 0, nights = 1 } = {}
   };
 }
 
-export function computeAuthoritativeQuote({ room, ratePlan, checkIn, checkOut, roomsCount = 1, addonIds = [], promoCode = '' }) {
+export function computeAuthoritativeQuote({ room, ratePlan, checkIn, checkOut, roomsCount = 1, addonIds = [], promoCode = '', memberTier = null }) {
   if (!room) {
     return { error: 'Tipe kamar tidak ditemukan.' };
   }
@@ -159,8 +151,14 @@ export function computeAuthoritativeQuote({ room, ratePlan, checkIn, checkOut, r
     }
   }
 
-  const nightlyRate = Math.trunc(Number(room[plan.priceKey] || room.basePrice));
   const basePrice = Math.trunc(Number(room.basePrice));
+  if (!Number.isFinite(basePrice) || basePrice <= 0) {
+    return { error: 'Harga kamar ini belum tersedia. Hubungi hotel untuk pemesanan.' };
+  }
+  const isMemberRate = plan.id === 'member_rate';
+  const nightlyRate = isMemberRate
+    ? memberNightlyRate(basePrice, memberTier)
+    : Math.trunc(Number(room[plan.priceKey] || basePrice));
   const roomSubtotal = nightlyRate * nights * roomsNum;
   const addonsTotal = uniqueAddons.reduce((sum, a) => sum + Math.trunc(a.price), 0);
 
@@ -171,21 +169,22 @@ export function computeAuthoritativeQuote({ room, ratePlan, checkIn, checkOut, r
   const promoDiscount = promoResult.promoDiscount || 0;
 
   const subtotal = Math.max(50000, roomSubtotal + addonsTotal - promoDiscount);
-  const memberSavings = ratePlan === 'member_rate' ? Math.round(basePrice * nights * roomsNum * 0.12) : 0;
+  const memberSavings = isMemberRate ? (basePrice - nightlyRate) * nights * roomsNum : 0;
   const discount = memberSavings + promoDiscount;
   const taxAndService = Math.round(subtotal * 0.11);
   const totalPrice = subtotal + taxAndService;
   // Basko Privilege Board PDF rule: Rp 10.000 = 1 poin (worth Rp 200)
-  const pointsEarned = Math.floor(totalPrice / 10000);
+  const pointsEarned = pointsForAmount(totalPrice);
 
   return {
     room,
-    plan,
+    plan: isMemberRate ? { ...plan, label: `Tarif Member ${getTier(memberTier).name} (-${getTier(memberTier).discountPct}%)` } : plan,
     nights,
     roomsCount: roomsNum,
     nightlyRate,
     roomSubtotal,
     addons: uniqueAddons.map((a) => a.label),
+    addonIds: uniqueAddons.map((a) => a.id),
     addonsTotal,
     promoCode: promoResult.promo?.code || '',
     promoLabel: promoResult.promo?.label || '',
@@ -292,7 +291,7 @@ export function computePadelQuote({ hours = [], isMember = false, addons = {} })
     tiers.add(info.tier);
   }
 
-  const memberDiscount = isMember ? Math.round(courtSubtotal * 0.1) : 0;
+  const memberDiscount = isMember ? Math.round((courtSubtotal * PADEL_MEMBER_DISCOUNT_PCT) / 100) : 0;
 
   let addonsTotal = 0;
   const normalizedAddons = [];
@@ -310,7 +309,7 @@ export function computePadelQuote({ hours = [], isMember = false, addons = {} })
 
   const totalPrice = Math.max(0, courtSubtotal - memberDiscount + addonsTotal);
   const perPlayer4 = Math.ceil(totalPrice / 4);
-  const pointsEarned = Math.floor(totalPrice / 10000);
+  const pointsEarned = pointsForAmount(totalPrice);
 
   const isContiguous = cleanHours.every((h, idx) => idx === 0 || h === cleanHours[idx - 1] + 1);
   const timeLabel = isContiguous
@@ -332,81 +331,15 @@ export function computePadelQuote({ hours = [], isMember = false, addons = {} })
   };
 }
 
-export const SEED_PADEL_OPEN_MATCHES = [
-  {
-    id: 'open-morning-fun',
-    title: 'Morning Fun Padel · Padang Community',
-    level: 'Pemula / All Level',
-    courtId: 'court-1',
-    courtName: 'Court 1 · Panoramic Indoor Full AC',
-    dateOffsetDays: 1,
-    timeLabel: '08:00–10:00',
-    durationHours: 2,
-    pricePerPlayer: 140000,
-    maxPlayers: 4,
-    hostName: 'Raka Pratama',
-    players: [
-      { uid: 'seed-host-1', name: 'Raka Pratama', role: 'Host' },
-      { uid: 'seed-p-2', name: 'Dina Sari', role: 'Player' }
-    ],
-    notes: 'Santai & seru, cocok untuk pemula maupun yang baru coba padel di Padang!',
-    status: 'open'
-  },
-  {
-    id: 'open-afterwork-mix',
-    title: 'After-Work Mixed Doubles · Full AC',
-    level: 'Intermediate',
-    courtId: 'court-2',
-    courtName: 'Court 2 · Panoramic Indoor Full AC',
-    dateOffsetDays: 1,
-    timeLabel: '18:00–20:00',
-    durationHours: 2,
-    pricePerPlayer: 175000,
-    maxPlayers: 4,
-    hostName: 'Andi Minang',
-    players: [
-      { uid: 'seed-host-2', name: 'Andi Minang', role: 'Host' },
-      { uid: 'seed-p-3', name: 'Putri Rahma', role: 'Player' },
-      { uid: 'seed-p-4', name: 'Fajar Hidayat', role: 'Player' }
-    ],
-    notes: 'Kurang 1 pemain lagi! Bola baru sudah siap, habis main lanjut nongkrong di BCM.',
-    status: 'open'
-  },
-  {
-    id: 'open-weekend-comp',
-    title: 'Padang Night Rally · Competitive',
-    level: 'Intermediate+',
-    courtId: 'court-1',
-    courtName: 'Court 1 · Panoramic Indoor Full AC',
-    dateOffsetDays: 2,
-    timeLabel: '20:00–22:00',
-    durationHours: 2,
-    pricePerPlayer: 175000,
-    maxPlayers: 4,
-    hostName: 'Bram Wijaya',
-    players: [
-      { uid: 'seed-host-3', name: 'Bram Wijaya', role: 'Host' },
-      { uid: 'seed-p-5', name: 'Reza Alfarizi', role: 'Player' }
-    ],
-    notes: 'Americano / Mexicano mini format, 2 jam nonstop di Court 1 Full AC.',
-    status: 'open'
-  }
-];
+// Ruang "cari teman main" contoh dari versi lama, berisi nama orang rekaan. Tidak ditampilkan lagi.
+export const LEGACY_SAMPLE_MATCH_IDS = new Set(['open-morning-fun', 'open-afterwork-mix', 'open-weekend-comp']);
 
-export function generatePadelCode() {
-  const d = new Date();
-  const yy = String(d.getUTCFullYear()).slice(-2);
-  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const rand = crypto.randomInt(1000, 9999);
-  return `BPC-${yy}${mm}-${rand}`;
+export function generatePadelCode(nowMs = Date.now()) {
+  return `BPC-${wibYearMonth(nowMs)}-${randomCode(6)}`;
 }
 
-export function generateShuttleCode() {
-  const d = new Date();
-  const yy = String(d.getUTCFullYear()).slice(-2);
-  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const rand = crypto.randomInt(1000, 9999);
-  return `SHL-${yy}${mm}-${rand}`;
+export function generateShuttleCode(nowMs = Date.now()) {
+  return `SHL-${wibYearMonth(nowMs)}-${randomCode(6)}`;
 }
 
 export function findRoomById(roomId, roomsList = SEED_ROOMS) {

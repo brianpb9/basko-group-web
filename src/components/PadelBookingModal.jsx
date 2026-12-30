@@ -1,65 +1,46 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   X,
   Calendar,
   Trophy,
   Check,
-  Sparkles,
-  ExternalLink,
   Copy,
   Users,
   MessageCircle,
   Clock,
   Wind,
-  Bus,
   Plus,
   Minus,
   Bell
 } from 'lucide-react';
-import { auth, signInWithGoogle, getStandaloneUrl, isEmbeddedPreview } from '../firebase.js';
+import { ensureSignedIn } from '../firebase.js';
+import { PADEL_MEMBER_DISCOUNT_PCT, pointsForAmount } from '../data/membership.js';
 import { apiFetch } from '../lib/api.js';
+import { formatIDR, formatDate } from '../lib/format.js';
+import { useDialog } from '../lib/useDialog.js';
+import { addDays, wibDate } from '../lib/wib.js';
 import QrBadge from './QrBadge.jsx';
-
-const DEFAULT_PADEL_ADDONS = [
-  { id: 'racket', label: 'Sewa Raket Padel Pro', unitLabel: 'raket', price: 45000, maxQty: 4 },
-  { id: 'balls', label: 'Tabung Bola Padel Baru (3 Bola)', unitLabel: 'tabung', price: 85000, maxQty: 3 },
-  { id: 'coach', label: 'Coach / Sparring Partner (1 Jam)', unitLabel: 'sesi', price: 180000, maxQty: 1 }
-];
+import SignInError from './SignInError.jsx';
 
 const TIME_FILTERS = [
   { id: 'all', label: 'Semua Jam' },
   { id: 'morning', label: 'Pagi (06–11)' },
   { id: 'midday', label: 'Siang (12–15)' },
-  { id: 'prime', label: 'Prime Malam (16–22)' }
+  { id: 'prime', label: 'Sore & malam (16–22)' }
 ];
 
 const DAY_NAMES_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 const MONTH_SHORT_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
-function formatIDR(num) {
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    maximumFractionDigits: 0
-  }).format(num || 0);
-}
-
-function getTodayIso(offsetDays = 0) {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  return d.toISOString().slice(0, 10);
-}
-
 function buildNextSevenDays() {
   return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date();
-    d.setDate(d.getDate() + i);
-    const iso = d.toISOString().slice(0, 10);
+    const iso = addDays(wibDate(), i);
+    const d = new Date(`${iso}T00:00:00Z`);
     return {
       iso,
-      topLabel: i === 0 ? 'Hari Ini' : i === 1 ? 'Besok' : DAY_NAMES_ID[d.getDay()],
-      dayNum: d.getDate(),
-      monthLabel: MONTH_SHORT_ID[d.getMonth()]
+      topLabel: i === 0 ? 'Hari Ini' : i === 1 ? 'Besok' : DAY_NAMES_ID[d.getUTCDay()],
+      dayNum: d.getUTCDate(),
+      monthLabel: MONTH_SHORT_ID[d.getUTCMonth()]
     };
   });
 }
@@ -74,25 +55,24 @@ function formatSelectedTimeRange(hours) {
   return `${sorted.map((h) => `${String(h).padStart(2, '0')}:00`).join(', ')} WIB`;
 }
 
-export default function PadelBookingModal({ user, memberProfile, onClose, onBooked }) {
+export default function PadelBookingModal({ user, memberProfile, onClose, onBooked, onOpenMembership }) {
+  useDialog(onClose);
   const sevenDays = useMemo(() => buildNextSevenDays(), []);
   const [step, setStep] = useState(1); // 1: Schedule & Add-ons (Courtside), 2: Player & Pay, 3: E-Ticket
   const [date, setDate] = useState(sevenDays[0].iso);
   const [courts, setCourts] = useState([]);
-  const [addonsCatalog, setAddonsCatalog] = useState(DEFAULT_PADEL_ADDONS);
+  const [addonsCatalog, setAddonsCatalog] = useState([]);
   const [activeCourtId, setActiveCourtId] = useState('court-1');
   const [timeFilter, setTimeFilter] = useState('all');
   const [selectedHours, setSelectedHours] = useState([]);
-  const [addonQty, setAddonQty] = useState({ racket: 0, balls: 0, coach: 0 });
+  const [addonQty, setAddonQty] = useState({});
   const [showSplit4, setShowSplit4] = useState(true);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [playerName, setPlayerName] = useState(memberProfile?.name || user?.displayName || '');
   const [playerPhone, setPlayerPhone] = useState(memberProfile?.whatsapp || '');
   const [notes, setNotes] = useState('');
-  const [paymentChannel, setPaymentChannel] = useState('qris');
   const [submitting, setSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [popupFallback, setPopupFallback] = useState(false);
+  const [errorMsg, setErrorMsg] = useState(null);
   const [confirmed, setConfirmed] = useState(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [waitlistSlot, setWaitlistSlot] = useState(null);
@@ -100,20 +80,22 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
   const [waitlistMsg, setWaitlistMsg] = useState('');
   const [waitlistBusy, setWaitlistBusy] = useState(false);
 
+  const latestDate = useRef('');
   const loadSlots = useCallback(async (targetDate) => {
+    latestDate.current = targetDate;
     setLoadingSlots(true);
-    setErrorMsg('');
+    setCourts([]);
+    setSelectedHours([]);
+    setWaitlistSlot(null);
     try {
       const res = await apiFetch(`/api/padel/slots?date=${encodeURIComponent(targetDate)}`);
+      if (latestDate.current !== targetDate) return;
       setCourts(res.courts || []);
-      if (Array.isArray(res.addons) && res.addons.length) {
-        setAddonsCatalog(res.addons);
-      }
-      setSelectedHours([]);
+      setAddonsCatalog(res.addons || []);
     } catch (err) {
-      setErrorMsg(err?.message || 'Gagal memuat jadwal lapangan.');
+      if (latestDate.current === targetDate) setErrorMsg(err.message);
     } finally {
-      setLoadingSlots(false);
+      if (latestDate.current === targetDate) setLoadingSlots(false);
     }
   }, []);
 
@@ -122,7 +104,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
   }, [date, loadSlots]);
 
   const activeCourt = courts.find((c) => c.id === activeCourtId) || courts[0];
-  const isMember = Boolean(user || memberProfile?.active);
+  const isMember = Boolean(memberProfile?.active);
 
   const filteredSlots = useMemo(() => {
     const all = activeCourt?.slots || [];
@@ -139,7 +121,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
         return prev.filter((h) => h !== hour);
       }
       if (prev.length >= 4) {
-        setErrorMsg('Maksimal 4 jam per transaksi booking (gaya keranjang Courtside).');
+        setErrorMsg('Maksimal 4 jam per booking.');
         return prev;
       }
       return [...prev, hour].sort((a, b) => a - b);
@@ -160,14 +142,14 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
       const found = slots.find((s) => s.hour === h);
       if (found) courtSubtotal += found.price;
     }
-    const memberDiscount = isMember ? Math.round(courtSubtotal * 0.1) : 0;
+    const memberDiscount = isMember ? Math.round((courtSubtotal * PADEL_MEMBER_DISCOUNT_PCT) / 100) : 0;
     const addonsTotal = addonsCatalog.reduce(
       (sum, item) => sum + (addonQty[item.id] || 0) * item.price,
       0
     );
     const totalPrice = Math.max(0, courtSubtotal - memberDiscount + addonsTotal);
     const perPlayer4 = Math.ceil(totalPrice / 4);
-    const estPoints = Math.floor(totalPrice / 10000);
+    const estPoints = isMember ? pointsForAmount(totalPrice) : 0;
     return { courtSubtotal, memberDiscount, addonsTotal, totalPrice, perPlayer4, estPoints };
   }, [activeCourt, selectedHours, isMember, addonsCatalog, addonQty]);
 
@@ -178,14 +160,8 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
     setWaitlistMsg('');
     setWaitlistBusy(true);
     try {
-      let currentUser = auth.currentUser;
-      if (!currentUser) {
-        currentUser = await signInWithGoogle();
-        if (!currentUser) {
-          setWaitlistBusy(false);
-          return;
-        }
-      }
+      const currentUser = await ensureSignedIn();
+      if (!currentUser) return;
       await apiFetch('/api/padel/waitlist', {
         method: 'POST',
         requireAuth: true,
@@ -197,10 +173,10 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
           playerPhone: waitlistPhone.trim() || playerPhone.trim()
         }
       });
-      setWaitlistMsg(`Notifikasi aktif! Staf BPC akan menghubungi WhatsApp Anda jika ${waitlistSlot.timeLabel} WIB kosong.`);
+      setWaitlistMsg(`Tercatat. Petugas BPC akan menghubungi WhatsApp Anda bila ${waitlistSlot.timeLabel} WIB kosong.`);
       setWaitlistSlot(null);
     } catch (err) {
-      setErrorMsg(err?.message || 'Gagal mendaftar antrean slot.');
+      setErrorMsg(err);
     } finally {
       setWaitlistBusy(false);
     }
@@ -208,8 +184,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
 
   async function handleConfirm(e) {
     e.preventDefault();
-    setErrorMsg('');
-    setPopupFallback(false);
+    setErrorMsg(null);
     if (selectedHours.length === 0) {
       setErrorMsg('Pilih minimal 1 jam bermain yang tersedia.');
       return;
@@ -220,26 +195,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
     }
     setSubmitting(true);
     try {
-      let currentUser = auth.currentUser;
-      if (!currentUser) {
-        try {
-          currentUser = await signInWithGoogle();
-          if (!currentUser) {
-            setSubmitting(false);
-            return;
-          }
-        } catch (authErr) {
-          const code = authErr?.code || '';
-          if (isEmbeddedPreview() || code === 'auth/popup-blocked' || code === 'auth/popup-closed-by-user') {
-            setPopupFallback(true);
-            setErrorMsg('Masuk 1-klik Google diperlukan untuk mengunci slot court. Buka di tab baru jika pop-up terblokir.');
-          } else {
-            setErrorMsg('Gagal masuk dengan Google.');
-          }
-          setSubmitting(false);
-          return;
-        }
-      }
+      if (!(await ensureSignedIn())) return;
 
       const res = await apiFetch('/api/padel/bookings', {
         method: 'POST',
@@ -252,15 +208,18 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
           addons: addonQty,
           playerName: playerName.trim(),
           playerPhone: playerPhone.trim(),
-          paymentChannel,
           notes: notes.trim()
         }
       });
       setConfirmed(res);
       setStep(3);
-      onBooked?.(res.booking, res.member);
+      onBooked?.();
     } catch (err) {
-      setErrorMsg(err?.message || 'Gagal mengunci slot lapangan.');
+      setErrorMsg(err);
+      if (err.status === 409) {
+        await loadSlots(date);
+        setStep(1);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -274,10 +233,9 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
       `🎾 *Ayo Main Padel di BPC Padang!*`,
       `Kode Booking: *${b.bookingCode}*`,
       `Lapangan: ${b.courtName}`,
-      `Jadwal: ${b.date} · ${b.timeLabel} WIB (${b.durationHours || 1} Jam)`,
-      `Lokasi: Lt. 4 Grand Basko Hotel & Mall, Padang (Indoor Full AC)`,
-      `Estimasi Patungan (4 Orang): *${formatIDR(per4)} / orang*`,
-      `Sudah termasuk 2 dus air mineral + akses gym + Free Shuttle ke Basko City Mall!`
+      `Jadwal: ${formatDate(b.date)} · ${b.timeLabel} WIB (${b.durationHours || 1} Jam)`,
+      `Lokasi: Lt. 4 Grand Basko Hotel & Mall, Padang`,
+      `Estimasi Patungan (4 Orang): *${formatIDR(per4)} / orang*`
     ].join('\n');
     return `https://wa.me/?text=${encodeURIComponent(msg)}`;
   }, [confirmed]);
@@ -290,8 +248,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
             <h3>Booking Court · BPC Padel Padang</h3>
             <div style={{ fontSize: 12.5, color: 'var(--muted)', display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 2 }}>
               <span><Wind size={12} style={{ display: 'inline', verticalAlign: 'middle' }} /> Lt. 4 Indoor Full AC</span>
-              <span>· Free 2 Dus Air &amp; Gym</span>
-              <span>· <Bus size={12} style={{ display: 'inline', verticalAlign: 'middle' }} /> Free Shuttle ke BCM</span>
+              <span>· Bayar di lokasi</span>
             </div>
           </div>
           <button type="button" className="icon-close" onClick={onClose} aria-label="Tutup">
@@ -302,20 +259,11 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
         <div className="modal-body">
           <div className="step-indicator">
             <div className={`step-pill ${step === 1 ? 'active' : step > 1 ? 'done' : ''}`}>1. Jadwal &amp; Court</div>
-            <div className={`step-pill ${step === 2 ? 'active' : step > 2 ? 'done' : ''}`}>2. Pemain &amp; Bayar</div>
-            <div className={`step-pill ${step === 3 ? 'active' : ''}`}>3. E-Ticket &amp; Undang</div>
+            <div className={`step-pill ${step === 2 ? 'active' : step > 2 ? 'done' : ''}`}>2. Data Pemain</div>
+            <div className={`step-pill ${step === 3 ? 'active' : ''}`}>3. E-Ticket</div>
           </div>
 
-          {errorMsg && (
-            <div className="alert-box alert-error" role="alert">
-              <div>{errorMsg}</div>
-              {popupFallback && (
-                <a href={getStandaloneUrl()} target="_blank" rel="noopener noreferrer" className="btn btn-outline btn-sm" style={{ marginTop: 10 }}>
-                  <ExternalLink size={14} /> Buka di Tab Baru
-                </a>
-              )}
-            </div>
-          )}
+          <SignInError error={errorMsg} />
 
           {waitlistMsg && (
             <div className="alert-box" style={{ background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46', marginBottom: 12 }}>
@@ -336,9 +284,9 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
                     <input
                       type="date"
                       aria-label="Pilih tanggal kalender"
-                      min={getTodayIso(0)}
+                      min={wibDate()}
                       value={date}
-                      onChange={(e) => setDate(e.target.value)}
+                      onChange={(e) => e.target.value && setDate(e.target.value)}
                       style={{ border: '1px solid var(--border-strong)', borderRadius: 8, padding: '3px 8px', fontSize: 12, fontWeight: 700 }}
                     />
                   </label>
@@ -362,10 +310,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
 
               {/* Court Selector Cards with Live Open Slot Counter */}
               <div className="courtside-court-grid">
-                {(courts.length ? courts : [
-                  { id: 'court-1', name: 'Court 1 · Panoramic Indoor Full AC', slots: [] },
-                  { id: 'court-2', name: 'Court 2 · Panoramic Indoor Full AC', slots: [] }
-                ]).map((c) => {
+                {courts.map((c) => {
                   const openCount = (c.slots || []).filter((s) => s.available).length;
                   const active = activeCourtId === c.id;
                   return (
@@ -385,8 +330,8 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
                         </strong>
                         <span className="courtside-avail-badge tabular">{openCount} slot kosong</span>
                       </div>
-                      <span style={{ fontSize: 11.5, color: active ? 'rgba(255,255,255,0.82)' : 'var(--muted)' }}>
-                        Panoramic Glass · Indoor Full AC · Pro WPT Turf
+                      <span style={{ fontSize: 12, color: active ? 'rgba(255,255,255,0.82)' : 'var(--muted)' }}>
+                        Indoor Full AC
                       </span>
                     </button>
                   );
@@ -397,9 +342,11 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
                   <div>
-                    <strong style={{ fontSize: 13.5 }}>Tap Jam Bermain (Bisa Pilih 1–4 Jam Sekaligus)</strong>
-                    <div style={{ fontSize: 11.5, color: 'var(--emerald-ink)', fontWeight: 700 }}>
-                      {isMember ? 'Diskon Member Basko -10% Aktif Otomatis' : 'Login Member Basko otomatis hemat 10%'}
+                    <strong style={{ fontSize: 13.5 }}>Pilih jam bermain (1–4 jam)</strong>
+                    <div style={{ fontSize: 12, color: 'var(--emerald-ink)', fontWeight: 700 }}>
+                      {isMember
+                        ? `Harga sudah dipotong ${PADEL_MEMBER_DISCOUNT_PCT}% untuk member`
+                        : <button type="button" onClick={onOpenMembership} style={{ border: 0, background: 'none', padding: 0, font: 'inherit', color: 'inherit', textDecoration: 'underline', cursor: 'pointer' }}>Daftar member gratis, hemat {PADEL_MEMBER_DISCOUNT_PCT}%</button>}
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -408,7 +355,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
                         key={tf.id}
                         type="button"
                         className={`pill ${timeFilter === tf.id ? 'active' : ''}`}
-                        style={{ padding: '5px 10px', fontSize: 11.5 }}
+                        style={{ padding: '5px 10px', fontSize: 12 }}
                         onClick={() => setTimeFilter(tf.id)}
                       >
                         {tf.label}
@@ -419,7 +366,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
 
                 {loadingSlots ? (
                   <div style={{ padding: 20, textAlign: 'center', fontSize: 13, color: 'var(--muted)' }}>
-                    Mengecek ketersediaan court real-time...
+                    Memuat jadwal…
                   </div>
                 ) : (
                   <div className="padel-slot-grid tabular">
@@ -431,6 +378,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
                           key={slot.hour}
                           type="button"
                           className={`padel-slot-btn ${active ? 'selected' : ''} ${!slot.available ? 'booked' : ''}`}
+                          disabled={slot.past}
                           onClick={() => {
                             if (slot.available) {
                               setWaitlistSlot(null);
@@ -439,7 +387,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
                               setWaitlistSlot(slot);
                             }
                           }}
-                          title={slot.available ? 'Tap untuk pilih jam ini' : 'Terisi — tap untuk aktifkan notifikasi waitlist'}
+                          title={slot.past ? 'Jam ini sudah lewat' : slot.available ? 'Pilih jam ini' : 'Terisi. Ketuk untuk masuk daftar tunggu'}
                         >
                           <span className="padel-slot-time">
                             {slot.timeLabel}
@@ -448,9 +396,9 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
                           <span className="padel-slot-price">
                             {slot.available ? (
                               formatIDR(isMember ? slot.memberPrice : slot.price)
-                            ) : (
+                            ) : slot.past ? 'Lewat' : (
                               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                                <Bell size={10} /> Waitlist
+                                <Bell size={10} /> Terisi
                               </span>
                             )}
                           </span>
@@ -476,7 +424,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
                         style={{ flex: '1 1 180px', border: '1px solid var(--border-strong)', borderRadius: 9, padding: '7px 10px', fontSize: 13 }}
                       />
                       <button type="submit" className="btn btn-primary btn-sm" disabled={waitlistBusy}>
-                        {waitlistBusy ? 'Menyimpan...' : 'Aktifkan Bel Waitlist'}
+                        {waitlistBusy ? 'Menyimpan...' : 'Masuk daftar tunggu'}
                       </button>
                     </div>
                   </form>
@@ -486,7 +434,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
               {/* Courtside Equipment Rental & Coaching Add-ons */}
               <div className="courtside-addons-box">
                 <strong style={{ fontSize: 13.5, display: 'block', marginBottom: 8 }}>
-                  Perlengkapan &amp; Coach (Opsional · Ambil di Counter BPC Lt. 4)
+                  Perlengkapan &amp; pelatih (opsional)
                 </strong>
                 <div style={{ display: 'grid', gap: 8 }}>
                   {addonsCatalog.map((item) => {
@@ -495,7 +443,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
                       <div key={item.id} className="courtside-addon-row">
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>{item.label}</div>
-                          <div style={{ fontSize: 11.5, color: 'var(--muted)' }} className="tabular">
+                          <div style={{ fontSize: 12, color: 'var(--muted)' }} className="tabular">
                             {formatIDR(item.price)} / {item.unitLabel}
                           </div>
                         </div>
@@ -535,7 +483,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
                   </div>
                   {quote.memberDiscount > 0 && (
                     <div className="price-row" style={{ color: 'var(--emerald-ink)' }}>
-                      <span>Diskon Member Basko Privilege (-10%)</span>
+                      <span>Potongan member ({PADEL_MEMBER_DISCOUNT_PCT}%)</span>
                       <strong>-{formatIDR(quote.memberDiscount)}</strong>
                     </div>
                   )}
@@ -572,7 +520,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <span style={{ fontSize: 12, color: 'var(--muted)' }}>
                   {selectedHours.length
-                    ? `Siap kunci ${selectedHours.length} jam · +${quote.estPoints} poin Basko Privilege`
+                    ? `${selectedHours.length} jam dipilih${quote.estPoints ? ` · ${quote.estPoints} poin setelah lunas` : ''}`
                     : 'Pilih minimal 1 jam bermain di atas'}
                 </span>
                 <button
@@ -581,7 +529,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
                   disabled={selectedHours.length === 0}
                   onClick={() => setStep(2)}
                 >
-                  Lanjut ke Pembayaran ({selectedHours.length} Jam)
+                  Isi data pemain
                 </button>
               </div>
             </div>
@@ -591,7 +539,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
           {step === 2 && (
             <form onSubmit={handleConfirm} style={{ display: 'grid', gap: 16 }}>
               <div className="alert-box alert-info" style={{ marginBottom: 0 }}>
-                <strong>Ringkasan Slot:</strong> {activeCourt?.id === 'court-1' ? 'Court BPC 1' : 'Court BPC 2'} · {date} ·{' '}
+                <strong>Ringkasan Slot:</strong> {activeCourt?.id === 'court-1' ? 'Court BPC 1' : 'Court BPC 2'} · {formatDate(date)} ·{' '}
                 <strong>{formatSelectedTimeRange(selectedHours)}</strong> ({selectedHours.length} Jam) —{' '}
                 <strong>{formatIDR(quote.totalPrice)}</strong> ({formatIDR(quote.perPlayer4)}/orang)
               </div>
@@ -620,15 +568,6 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
                   />
                 </div>
                 <div className="form-field full">
-                  <label htmlFor="padel-pay">Metode Pembayaran (Instan)</label>
-                  <select id="padel-pay" value={paymentChannel} onChange={(e) => setPaymentChannel(e.target.value)}>
-                    <option value="qris">QRIS Instant (GoPay, OVO, DANA, m-Banking)</option>
-                    <option value="va_bca">BCA Virtual Account</option>
-                    <option value="va_mandiri">Mandiri Virtual Account</option>
-                    <option value="pay_at_hotel">Bayar di Counter BPC Lt. 4 (Tanpa DP)</option>
-                  </select>
-                </div>
-                <div className="form-field full">
                   <label htmlFor="padel-notes">Catatan / Nama Teman Main (Opsional)</label>
                   <input
                     id="padel-notes"
@@ -636,19 +575,19 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
                     maxLength={250}
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Contoh: 4 pemain, butuh Free Shuttle ke Basko City Mall setelah main"
+                    placeholder="Contoh: 4 pemain"
                   />
                 </div>
               </div>
 
               <div className="price-box tabular" style={{ marginTop: 0 }}>
                 <div className="price-row total" style={{ borderTop: 'none', paddingTop: 0, marginTop: 0 }}>
-                  <span>Total ({selectedHours.length} Jam + Add-ons)</span>
+                  <span>Total ({selectedHours.length} jam)</span>
                   <span>{formatIDR(quote.totalPrice)}</span>
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--emerald-ink)', fontWeight: 700, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
                   <span>Patungan 4 Pemain: {formatIDR(quote.perPlayer4)}/org</span>
-                  <span>+{quote.estPoints} poin Basko Privilege</span>
+                  <span>Bayar di BPC Padel saat datang</span>
                 </div>
               </div>
 
@@ -657,7 +596,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
                   Ubah Jam / Court
                 </button>
                 <button type="submit" className="btn btn-gold btn-lg" disabled={submitting}>
-                  {submitting ? 'Mengunci Slot...' : user ? 'Kunci Slot Court Sekarang' : 'Masuk Google & Kunci Slot'}
+                  {submitting ? 'Memproses…' : user ? 'Konfirmasi booking' : 'Masuk Google & konfirmasi'}
                 </button>
               </div>
             </form>
@@ -671,8 +610,8 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
                   <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
                     <QrBadge value={confirmed.booking.bookingCode} size={74} label={`QR E-Ticket ${confirmed.booking.bookingCode}`} />
                     <div>
-                      <div style={{ fontSize: 11, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold-bright)', fontWeight: 700 }}>
-                        E-Ticket Resmi BPC Padel Padang
+                      <div style={{ fontSize: 12, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold-bright)', fontWeight: 700 }}>
+                        E-Ticket BPC Padel
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                         <div className="voucher-code">{confirmed.booking.bookingCode}</div>
@@ -705,7 +644,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
                     <span>Tanggal &amp; Jam</span>
                     <strong>
                       <Clock size={12} style={{ display: 'inline', marginRight: 4 }} />
-                      {confirmed.booking.date} · {confirmed.booking.timeLabel} WIB
+                      {formatDate(confirmed.booking.date)} · {confirmed.booking.timeLabel} WIB
                     </strong>
                   </div>
                   <div>
@@ -730,7 +669,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                 <span style={{ fontSize: 13, color: 'var(--emerald-ink)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <Sparkles size={14} /> +{confirmed.pointsEarned || 0} Poin Basko Privilege masuk!
+                  Bayar {formatIDR(confirmed.booking.totalPrice)} di BPC Padel.{confirmed.pointsPending > 0 && ` ${confirmed.pointsPending} poin masuk setelah lunas.`}
                 </span>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <a

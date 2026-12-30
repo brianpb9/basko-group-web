@@ -91,40 +91,40 @@ export const PAYMENT_CHANNELS = [
   }
 ];
 
+// null bila kanal tidak dikenal. Pemanggil harus menolak, bukan mengganti diam-diam.
 export function resolvePaymentChannel(channelId, fallbackPaymentMethod = 'pay_at_hotel') {
-  const byId = PAYMENT_CHANNELS.find((c) => c.id === channelId);
-  if (byId) return byId;
-  if (fallbackPaymentMethod === 'credit_card') {
-    return PAYMENT_CHANNELS.find((c) => c.id === 'credit_card');
-  }
-  if (fallbackPaymentMethod === 'virtual_account') {
-    return PAYMENT_CHANNELS.find((c) => c.id === 'qris');
-  }
-  return PAYMENT_CHANNELS.find((c) => c.id === 'pay_at_hotel');
+  if (channelId) return PAYMENT_CHANNELS.find((c) => c.id === channelId) || null;
+  const fallbackId = { credit_card: 'credit_card', virtual_account: 'qris' }[fallbackPaymentMethod] || 'pay_at_hotel';
+  return PAYMENT_CHANNELS.find((c) => c.id === fallbackId);
 }
 
-export function getGatewayConfig() {
-  const requested = String(process.env.PAYMENT_PROVIDER || 'auto').toLowerCase().trim();
-  const hasXendit = Boolean(process.env.XENDIT_SECRET_KEY);
-  const hasDuitku = Boolean(process.env.DUITKU_MERCHANT_CODE && process.env.DUITKU_API_KEY);
+// Pembayaran online hanya aktif bila PAYMENT_PROVIDER dipilih dengan sengaja DAN semua kuncinya lengkap,
+// termasuk token webhook. Tanpa itu, website hanya menawarkan bayar di hotel.
+export function getGatewayConfig(env = process.env) {
+  const requested = String(env.PAYMENT_PROVIDER || '').toLowerCase().trim();
+  const xenditConfigured = Boolean(env.XENDIT_SECRET_KEY && env.XENDIT_WEBHOOK_TOKEN);
+  const duitkuConfigured = Boolean(env.DUITKU_MERCHANT_CODE && env.DUITKU_API_KEY);
+  const demo = env.BASKO_DEMO === '1' && !env.K_SERVICE;
 
-  let activeProvider = 'sandbox';
-  if (requested === 'xendit' && hasXendit) activeProvider = 'xendit';
-  else if (requested === 'duitku' && hasDuitku) activeProvider = 'duitku';
-  else if (requested === 'auto') {
-    if (hasXendit) activeProvider = 'xendit';
-    else if (hasDuitku) activeProvider = 'duitku';
-  }
+  let activeProvider = 'none';
+  if (demo) activeProvider = 'demo';
+  else if (requested === 'xendit' && xenditConfigured) activeProvider = 'xendit';
+  else if (requested === 'duitku' && duitkuConfigured) activeProvider = 'duitku';
 
   return {
     activeProvider,
-    sandboxMode: activeProvider === 'sandbox',
-    supportedProviders: ['xendit', 'duitku', 'sandbox'],
-    xenditConfigured: hasXendit,
-    duitkuConfigured: hasDuitku,
-    duitkuEnv: process.env.DUITKU_ENV === 'production' ? 'production' : 'sandbox',
-    pmsWebhookConfigured: Boolean(process.env.PMS_WEBHOOK_URL)
+    onlinePaymentEnabled: activeProvider !== 'none',
+    sandboxMode: activeProvider === 'demo',
+    supportedProviders: ['xendit', 'duitku'],
+    xenditConfigured,
+    duitkuConfigured,
+    duitkuEnv: env.DUITKU_ENV === 'production' ? 'production' : 'sandbox',
+    pmsWebhookConfigured: Boolean(env.PMS_WEBHOOK_URL)
   };
+}
+
+export function availableChannels(cfg = getGatewayConfig()) {
+  return PAYMENT_CHANNELS.filter((c) => c.id === 'pay_at_hotel' || cfg.onlinePaymentEnabled);
 }
 
 function safeEqual(a, b) {
@@ -134,16 +134,9 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function buildSandboxVa(prefix, phoneSeed = '') {
-  const digits = String(phoneSeed || '').replace(/\D/g, '').slice(-8).padStart(8, '8');
-  const tail = String(crypto.randomInt(100, 999));
-  return `${prefix}${digits}${tail}`;
-}
-
-export async function createGatewayPayment({ booking, channel, baseUrl, preferredProvider }) {
-  const cfg = getGatewayConfig();
+export async function createGatewayPayment({ booking, channel, baseUrl, cfg = getGatewayConfig() }) {
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + 60 * 60 * 1000).toISOString(); // 60 minutes
+  const expiresAt = booking.holdExpiresAt || new Date(now.getTime() + 60 * 60 * 1000).toISOString();
 
   if (channel.id === 'pay_at_hotel') {
     return {
@@ -169,10 +162,7 @@ export async function createGatewayPayment({ booking, channel, baseUrl, preferre
     };
   }
 
-  // Determine runtime provider (allow switching between xendit/duitku if configured)
-  let provider = cfg.activeProvider;
-  if (preferredProvider === 'xendit' && cfg.xenditConfigured) provider = 'xendit';
-  if (preferredProvider === 'duitku' && cfg.duitkuConfigured) provider = 'duitku';
+  const provider = cfg.activeProvider;
 
   // 1) LIVE XENDIT INVOICE API v2
   if (provider === 'xendit') {
@@ -199,12 +189,14 @@ export async function createGatewayPayment({ booking, channel, baseUrl, preferre
         Authorization: `Basic ${authHeader}`,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15000)
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       throw new Error(data?.message || `Xendit invoice error (HTTP ${resp.status})`);
     }
+    if (!data.id || !data.invoice_url) throw new Error('Xendit tidak mengembalikan tagihan yang lengkap');
     return {
       paymentId: booking.id,
       bookingId: booking.id,
@@ -217,7 +209,7 @@ export async function createGatewayPayment({ booking, channel, baseUrl, preferre
       amount: booking.totalPrice,
       currency: 'IDR',
       status: 'pending',
-      reference: data.id || `XND-${booking.bookingCode}`,
+      reference: data.id,
       invoiceUrl: data.invoice_url || null,
       vaNumber: data.available_banks?.[0]?.bank_account_number || null,
       qrString: null,
@@ -260,12 +252,14 @@ export async function createGatewayPayment({ booking, channel, baseUrl, preferre
     const resp = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15000)
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok || (data.statusCode && data.statusCode !== '00')) {
       throw new Error(data?.statusMessage || data?.Message || `Duitku inquiry error (HTTP ${resp.status})`);
     }
+    if (!data.reference) throw new Error('Duitku tidak mengembalikan nomor referensi');
     return {
       paymentId: booking.id,
       bookingId: booking.id,
@@ -278,7 +272,7 @@ export async function createGatewayPayment({ booking, channel, baseUrl, preferre
       amount: booking.totalPrice,
       currency: 'IDR',
       status: 'pending',
-      reference: data.reference || `DTK-${booking.bookingCode}`,
+      reference: data.reference,
       invoiceUrl: data.paymentUrl || null,
       vaNumber: data.vaNumber || null,
       qrString: data.qrString || null,
@@ -289,35 +283,32 @@ export async function createGatewayPayment({ booking, channel, baseUrl, preferre
     };
   }
 
-  // 3) BUILT-IN SANDBOX GATEWAY (Xendit / Duitku plug-and-play ready)
-  const sandboxProvider = preferredProvider === 'duitku' ? 'duitku_sandbox' : 'xendit_sandbox';
-  const vaNumber = channel.vaPrefix ? buildSandboxVa(channel.vaPrefix, booking.guestPhone) : null;
-  const qrString =
-    channel.id === 'qris'
-      ? `00020101021226590014ID.CO.BASKOPADANG.WWW0215ID${booking.bookingCode.replace(/[^A-Z0-9]/g, '')}520470115303360540${booking.totalPrice}5802ID5917GRAND BASKO HOTEL6006PADANG6304BSK1`
-      : null;
+  // 3) MODE DEMO: tanpa nomor VA atau QRIS tiruan, supaya tidak ada yang mencoba mentransfer uang.
+  if (provider === 'demo') {
+    return {
+      paymentId: booking.id,
+      bookingId: booking.id,
+      bookingCode: booking.bookingCode,
+      ownerId: booking.ownerId,
+      provider: 'demo',
+      sandboxMode: true,
+      channelId: channel.id,
+      channelLabel: channel.label,
+      amount: booking.totalPrice,
+      currency: 'IDR',
+      status: 'pending',
+      reference: `DEMO-${booking.bookingCode}`,
+      invoiceUrl: null,
+      vaNumber: null,
+      qrString: null,
+      expiresAt,
+      paidAt: null,
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString()
+    };
+  }
 
-  return {
-    paymentId: booking.id,
-    bookingId: booking.id,
-    bookingCode: booking.bookingCode,
-    ownerId: booking.ownerId,
-    provider: sandboxProvider,
-    sandboxMode: true,
-    channelId: channel.id,
-    channelLabel: channel.label,
-    amount: booking.totalPrice,
-    currency: 'IDR',
-    status: 'pending',
-    reference: `INV-${sandboxProvider === 'duitku_sandbox' ? 'DTK' : 'XND'}-${booking.bookingCode}`,
-    invoiceUrl: null,
-    vaNumber,
-    qrString,
-    expiresAt,
-    paidAt: null,
-    createdAt: now.toISOString(),
-    updatedAt: now.toISOString()
-  };
+  throw new Error('Pembayaran online belum diaktifkan');
 }
 
 export function verifyXenditWebhook(callbackToken) {

@@ -119,10 +119,10 @@ const FLOOR_BLUEPRINTS = {
           {
             id: 'bcm-2f-lifestyle',
             label: 'Lifestyle & Akses Resort',
-            short: 'Blibli · Elzatta · Gabino · Lift Basko City Resort Lt. 3–4',
+            short: 'Blibli · Elzatta · Gabino · Lift Basko Resort Lt. 3–4',
             x: 18, y: 168, w: 604, h: 88,
             accent: '#0f766e',
-            wayfinding: 'Koridor Selatan Lt. 2 · Koneksi Basko City Resort (2027)',
+            wayfinding: 'Koridor Selatan Lt. 2 · Koneksi Basko Resort (2027)',
             keywords: ['blibli', 'elzatta', 'gabino', 'ob fit', 'naughty', 'minoshe', 'kebab', 'reddog']
           }
         ]
@@ -237,7 +237,7 @@ const FLOOR_BLUEPRINTS = {
           {
             id: 'bgm-2f-padel-lift',
             label: 'Akses Lift → BPC Padel Padang (Lantai 4 Full AC)',
-            short: '2 Lapangan Padel Indoor Full AC · Rating 5.0 ★ AYO · Free Gym',
+            short: '2 Lapangan Padel Indoor Full AC',
             x: 18, y: 168, w: 604, h: 88,
             accent: '#b08630',
             wayfinding: 'Naik Lift Utama ke Lantai 4 · Langsung ke BPC Padel Club',

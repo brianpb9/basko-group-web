@@ -10,19 +10,28 @@ export function formatPaymentBadge(payment, fallbackMethod = 'pay_at_hotel') {
       : 'Bayar di Hotel'
   );
 
-  if (status === 'paid') {
-    return { status, label: `Lunas · ${channelLabel}`, tone: 'paid' };
-  }
-  if (status === 'pay_at_hotel') {
-    return { status, label: 'Bayar di Hotel saat Check-In', tone: 'hotel' };
-  }
-  if (status === 'expired' || status === 'failed') {
-    return { status, label: 'Invoice Kedaluwarsa', tone: 'danger' };
-  }
-  if (status === 'cancelled') {
-    return { status, label: 'Dibatalkan', tone: 'muted' };
-  }
-  return { status: 'pending', label: `Menunggu Pembayaran · ${channelLabel}`, tone: 'pending' };
+  const fixed = {
+    paid: ['Lunas', 'paid'],
+    pay_at_hotel: ['Bayar di hotel saat check-in', 'hotel'],
+    expired: ['Batas bayar lewat', 'danger'],
+    failed: ['Pembayaran gagal', 'danger'],
+    cancelled: ['Tidak ditagih', 'muted'],
+    refund_pending: ['Menunggu pengembalian dana', 'pending'],
+    refunded: ['Dana sudah dikembalikan', 'muted']
+  }[status];
+  if (!fixed) return { status: 'pending', label: `Menunggu pembayaran · ${channelLabel}`, tone: 'pending' };
+  return { status, label: status === 'paid' ? `Lunas · ${channelLabel}` : fixed[0], tone: fixed[1] };
+}
+
+const BOOKING_STATUS = {
+  confirmed: { label: 'Terkonfirmasi', className: 'status-confirmed' },
+  pending_payment: { label: 'Menunggu pembayaran', className: 'status-pending' },
+  expired: { label: 'Kedaluwarsa', className: 'status-cancelled' },
+  cancelled: { label: 'Dibatalkan', className: 'status-cancelled' }
+};
+
+export function bookingStatusView(status) {
+  return BOOKING_STATUS[status] || { label: 'Perlu dicek', className: 'status-pending' };
 }
 
 export function getPropertyMapsUrl(propertyId, propertyName = '') {
@@ -41,20 +50,17 @@ export function buildWhatsAppVoucherUrl(booking, payment) {
   }).format(booking?.totalPrice || 0);
 
   const lines = [
-    `Halo Tim Reservasi *${booking?.propertyName || 'Grand Basko Hotel Padang'}*,`,
-    `Saya ingin mengonfirmasi E-Voucher reservasi resmi:`,
+    `*E-Voucher ${booking?.propertyName || 'Grand Basko Hotel Padang'}*`,
     ``,
     `• *Kode Booking:* ${booking?.bookingCode || '-'}`,
     `• *Nama Tamu:* ${booking?.guestName || '-'}`,
     `• *Tipe Kamar:* ${booking?.roomName || '-'} (${booking?.ratePlanLabel || '-'})`,
     `• *Tanggal:* ${booking?.checkIn || '-'} s/d ${booking?.checkOut || '-'} (${booking?.nights || 1} malam, ${booking?.roomsCount || 1} kamar)`,
     `• *Total:* ${priceText}`,
-    `• *Status Pembayaran:* ${payBadge.label}`,
-    ``,
-    `Terima kasih!`
+    `• *Status Pembayaran:* ${payBadge.label}`
   ];
-  // Grand Basko Hotel Padang Official Front Office / Reservation WhatsApp
-  return `https://wa.me/627514488888?text=${encodeURIComponent(lines.join('\n'))}`;
+  // Tamu memilih sendiri penerimanya (diri sendiri atau teman seperjalanan).
+  return `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`;
 }
 
 export function downloadBookingCalendarIcs(booking) {
@@ -64,7 +70,7 @@ export function downloadBookingCalendarIcs(booking) {
   const uid = `${booking.bookingCode || Date.now()}@baskopadang.com`;
   const location =
     booking.propertyId === 'basko-city-resort'
-      ? 'Basko City Resort, Jl. By Pass KM 9, Kalumbuk, Padang, Sumatera Barat'
+      ? 'Basko Resort, Jl. By Pass KM 9, Kalumbuk, Padang, Sumatera Barat'
       : 'Grand Basko Hotel Padang, Jl. Prof. Dr. Hamka No. 2A, Air Tawar, Padang, Sumatera Barat';
 
   const summary = `Menginap di ${booking.propertyName} (${booking.bookingCode})`;

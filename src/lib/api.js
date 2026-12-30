@@ -1,37 +1,31 @@
 import { auth } from '../firebase.js';
 
-export async function apiFetch(path, { method = 'GET', body, requireAuth = false } = {}) {
-  const headers = { Accept: 'application/json' };
-  if (body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
+// requireAuth: true = wajib masuk; 'optional' = kirim identitas bila sudah masuk.
+// Error dari server membawa status dan code; error jaringan tidak punya status.
+export async function apiFetch(path, { method = 'GET', body, requireAuth = false, headers: extra = {} } = {}) {
+  const headers = { Accept: 'application/json', ...extra };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (requireAuth) {
     const currentUser = auth.currentUser;
-    if (!currentUser) {
+    if (currentUser) headers.Authorization = `Bearer ${await currentUser.getIdToken()}`;
+    else if (requireAuth !== 'optional') {
       const err = new Error('Silakan masuk dengan akun Google terlebih dahulu.');
       err.status = 401;
       throw err;
     }
-    const idToken = await currentUser.getIdToken();
-    headers.Authorization = `Bearer ${idToken}`;
   }
 
-  const resp = await fetch(path, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined
-  });
-
-  let data = null;
+  let resp;
   try {
-    data = await resp.json();
+    resp = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
   } catch {
-    data = null;
+    throw new Error('Koneksi internet terputus. Periksa jaringan lalu coba lagi.');
   }
-
+  const data = await resp.json().catch(() => null);
   if (!resp.ok) {
     const err = new Error(data?.error || `Permintaan gagal (${resp.status})`);
     err.status = resp.status;
+    err.code = data?.code;
     err.data = data;
     throw err;
   }

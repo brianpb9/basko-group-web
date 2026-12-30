@@ -1,12 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
-import { collection, getDocs, onSnapshot, query, where, orderBy } from 'firebase/firestore';
 import {
   MapPin,
   Calendar,
   Users,
   Search,
-  Star,
   Check,
   Building2,
   ShoppingBag,
@@ -28,18 +25,10 @@ import {
   ArrowLeft,
   ExternalLink,
   Trophy,
-  Megaphone,
   Receipt,
   Briefcase
 } from 'lucide-react';
-import {
-  auth,
-  db,
-  OperationType,
-  handleFirestoreError,
-  signInWithGoogle,
-  signOutUser
-} from './firebase.js';
+import { auth, DEMO_USERS, IS_DEMO, ensureSignedIn, onUserChanged, signInDemo, signOutUser } from './firebase.js';
 import {
   MEDIA,
   MALLS,
@@ -47,8 +36,6 @@ import {
   HOTEL_POLICIES,
   SEED_ROOMS,
   SEED_TENANTS,
-  SEED_MALL_PROMOS,
-  SEED_MALL_EVENTS,
   SUMBAR_TOURISM
 } from './data/seedData.js';
 import { getTenantBrandInfo } from './data/tenantBrands.js';
@@ -59,7 +46,10 @@ import {
   normalizePathname,
   routeForView
 } from './data/seoRoutes.js';
+import { getTier, memberNightlyRate } from './data/membership.js';
 import { apiFetch } from './lib/api.js';
+import { formatIDR, formatDate } from './lib/format.js';
+import { addDays, wibDate } from './lib/wib.js';
 import SmartImage from './components/SmartImage.jsx';
 import FloatingConcierge from './components/FloatingConcierge.jsx';
 import WeekendPlanner from './components/WeekendPlanner.jsx';
@@ -77,26 +67,16 @@ const AdminDashboard = lazy(() => import('./components/AdminDashboard.jsx'));
 const MallFloorMap = lazy(() => import('./components/MallFloorMap.jsx'));
 const ReceiptClaimModal = lazy(() => import('./components/ReceiptClaimModal.jsx'));
 
-function formatIDR(num) {
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    maximumFractionDigits: 0
-  }).format(num || 0);
-}
-
-function getDefaultDate(offsetDays) {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  return d.toISOString().slice(0, 10);
-}
-
-function addDays(isoDate, days) {
-  const d = new Date(`${isoDate}T00:00:00Z`);
-  if (Number.isNaN(d.getTime())) return getDefaultDate(days);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
+const RESORT_ID = 'basko-city-resort';
+const RESORT_INQUIRY = { type: 'corporate_mice', property: 'Basko Resort — Event & Minat Menginap' };
+const cardLink = (open) => ({
+  role: 'link',
+  tabIndex: 0,
+  onClick: open,
+  onKeyDown: (e) => { if (e.key === 'Enter') open(); }
+});
+const EMPTY_ACCOUNT = { bookings: [], padelBookings: [], vouchers: [], inquiries: [], shuttleReservations: [], member: null };
+const getDefaultDate = (offsetDays) => addDays(wibDate(), offsetDays);
 
 function calcNights(checkIn, checkOut) {
   const start = new Date(checkIn);
@@ -105,77 +85,6 @@ function calcNights(checkIn, checkOut) {
   return Number.isFinite(diff) && diff > 0 ? diff : 1;
 }
 
-const SYNERGY_PROGRAMS = [
-  {
-    id: 'stay_shop',
-    num: '01 · STAY + SHOP',
-    tabTitle: 'Hotel & Mall',
-    tabSub: 'Akses 45 m & voucher belanja',
-    kicker: 'Hospitality × Retail',
-    headline: 'Menginap, Belanja & Nonton dalam Satu Kawasan.',
-    desc: 'Grand Basko Hotel menyatu langsung dengan Basko Grand Mall, sementara Basko City Resort hadir di Lt. 3 & 4 Basko City Mall.',
-    points: [
-      'Paket Stay & Shop termasuk sarapan Bajamba & voucher belanja mall.',
-      'Akses langsung ke Uniqlo, Cinema XXI The Premiere & 83 tenant.',
-      'Member Basko Privilege dapat diskon s.d. 15% di resto & tenant mall.'
-    ],
-    ctaLabel: 'Buka Portal Hotel & Resort',
-    targetView: 'hospitality',
-    image: MEDIA.baskoCityMallAlt.primary
-  },
-  {
-    id: 'stay_play',
-    num: '02 · STAY + PLAY',
-    tabTitle: 'Hotel & Padel',
-    tabSub: 'Padel Full AC Lt. 4 & Free Gym',
-    kicker: 'Hospitality × Sports Club',
-    headline: 'Dari Kamar Bintang 5 Langsung ke Court Padel Full AC.',
-    desc: 'BPC Padang hadir di Lantai 4 Grand Basko Hotel & Mall — lapangan padel indoor Full AC pertama di atas hotel & mall di Padang.',
-    points: [
-      'Rating 5.0 di AYO dengan 2 court karpet sintetis premium Full AC.',
-      'Tarif promo mulai Rp 280.000/sesi + termasuk 2 dus air & akses gym.',
-      'Relaksasi langsung usai main di kolam renang hotel & Nata Spa (-20% member).'
-    ],
-    ctaLabel: 'Buka Portal BPC Padel',
-    targetView: 'padel',
-    image: MEDIA.bpcPadelAlt.primary
-  },
-  {
-    id: 'stay_explore',
-    num: '03 · STAY + EXPLORE',
-    tabTitle: 'Wisata Sumbar',
-    tabSub: 'Mandeh, Pagaruyung & Harau',
-    kicker: 'Gerbang Pariwisata Sumatera Barat',
-    headline: 'Basecamp Terbaik Menjelajahi Keindahan Ranah Minang.',
-    desc: 'Hanya 30 menit dari Bandara Minangkabau, hotel & mall Basko Group menjadi titik awal ternyaman menuju ikon wisata Sumatera Barat.',
-    points: [
-      '9 menit ke Pantai Padang & Kota Tua, 15 menit ke Dermaga Mentawai.',
-      'Day-trip nyaman ke Kawasan Bahari Mandeh, Istano Pagaruyung & Lembah Harau.',
-      'Layanan concierge, transport bandara & diskon 10% member untuk paket wisata.'
-    ],
-    ctaLabel: 'Eksplor Pariwisata Sumbar',
-    targetView: 'tourism',
-    image: MEDIA.sumbarMandeh.primary
-  },
-  {
-    id: 'mice_group',
-    num: '04 · MICE + EVENT',
-    tabTitle: 'Ballroom & MICE',
-    tabSub: 'Kapasitas hingga 1.200 tamu',
-    kicker: 'Corporate × Wedding × Leasing',
-    headline: 'Satu Pintu Ballroom 1.200 Tamu, Kamar & Atrium Event.',
-    desc: 'Satu tim terpadu untuk konferensi nasional, pernikahan megah, pameran atrium mall, hingga gathering korporasi.',
-    points: [
-      'Grand Ballroom 1.200 tamu lengkap dengan blok kamar Grand Basko Hotel.',
-      'Jamuan kuliner Minangkabau & internasional oleh tim Bajamba Restaurant.',
-      'Bisa dipadukan dengan corporate padel BPC Lt. 4 & wisata Sumatera Barat.'
-    ],
-    ctaLabel: 'Ajukan Proposal Acara / Leasing',
-    targetView: 'inquiry',
-    image: MEDIA.grandBallroom.primary
-  }
-];
-
 export default function App() {
   const initialRoutePath = typeof window !== 'undefined' ? normalizePathname(window.location.pathname) : '/';
   const initialRoute = SEO_ROUTES[initialRoutePath] || SEO_ROUTES['/'];
@@ -183,29 +92,21 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [rooms, setRooms] = useState(SEED_ROOMS);
   const [tenants, setTenants] = useState(SEED_TENANTS);
-  const [mallPromos, setMallPromos] = useState(SEED_MALL_PROMOS);
-  const [mallEvents, setMallEvents] = useState(SEED_MALL_EVENTS);
+  const [mallPromos, setMallPromos] = useState([]);
+  const [mallEvents, setMallEvents] = useState([]);
   const [copiedCorpCode, setCopiedCorpCode] = useState(false);
   const [showReceiptClaim, setShowReceiptClaim] = useState(false);
   const directoryRef = useRef(null);
-  const [bookings, setBookings] = useState([]);
-  const [inquiries, setInquiries] = useState([]);
+  const [account, setAccount] = useState(EMPTY_ACCOUNT);
+  const [accountError, setAccountError] = useState('');
+  const { bookings, vouchers, member: memberProfile } = account;
 
   // Primary Portal View synced with clean SEO URLs: 'group' | 'hospitality' | 'malls' | 'padel' | 'tourism'
   const [activeView, setActiveView] = useState(initialRoute.view || 'group');
-  const [activeSynergyId, setActiveSynergyId] = useState('stay_shop');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Basko Privilege Membership State
   const [membershipModalTab, setMembershipModalTab] = useState(initialRoute.openMembership ? 'card' : null);
-  const [memberProfile, setMemberProfile] = useState(() => {
-    try {
-      const raw = localStorage.getItem('basko_privilege_profile');
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  });
 
   // Hotel Booking Capsule State (only rendered inside Hospitality portal)
   const [searchParams, setSearchParams] = useState({
@@ -237,7 +138,7 @@ export default function App() {
   const [tenantCategory, setTenantCategory] = useState('ALL');
   const [showAllTenants, setShowAllTenants] = useState(false);
 
-  // Real-time Firestore room availability map { [roomId]: { remainingUnits, bookedUnits, totalUnits, available } }
+  // Sisa kamar per tanggal dari server: { [roomId]: { remainingUnits, available } }
   const [availabilityMap, setAvailabilityMap] = useState({});
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
 
@@ -278,48 +179,51 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  const handleSaveMemberProfile = useCallback((profile) => {
-    setMemberProfile(profile);
+  const handleSaveMemberProfile = useCallback((member) => {
+    if (member) setAccount((prev) => ({ ...prev, member }));
+  }, []);
+
+  // Semua data pribadi datang dari server. Jawaban untuk akun yang sudah berganti dibuang.
+  const refreshAccount = useCallback(async () => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
     try {
-      if (profile) {
-        localStorage.setItem('basko_privilege_profile', JSON.stringify(profile));
-      } else {
-        localStorage.removeItem('basko_privilege_profile');
-      }
-    } catch {
-      // ignore storage errors
+      const res = await apiFetch('/api/my-bookings', { requireAuth: true });
+      if (auth.currentUser?.uid !== uid) return;
+      setAccount({ ...EMPTY_ACCOUNT, ...res });
+      setAccountError('');
+    } catch (err) {
+      if (auth.currentUser?.uid === uid) setAccountError(err.message);
     }
   }, []);
 
-  const refreshAvailability = useCallback(async (checkInArg, checkOutArg, propArg) => {
-    const ci = checkInArg || searchParams.checkIn;
-    const co = checkOutArg || searchParams.checkOut;
-    const pid = propArg || searchParams.propertyId || 'all';
+  const availabilityRequest = useRef(0);
+  const refreshAvailability = useCallback(async () => {
+    const { checkIn: ci, checkOut: co } = searchParams;
     if (!ci || !co || co <= ci) return;
+    const requestId = ++availabilityRequest.current;
     setAvailabilityLoading(true);
     try {
-      const params = new URLSearchParams({ checkIn: ci, checkOut: co, propertyId: pid });
-      const data = await apiFetch(`/api/availability?${params.toString()}`);
-      const list = Array.isArray(data?.availability) ? data.availability : Array.isArray(data?.rooms) ? data.rooms : [];
-      if (list.length) {
-        const nextMap = {};
-        for (const r of list) {
-          nextMap[r.roomId] = r;
-        }
-        setAvailabilityMap(nextMap);
-      }
-    } catch (err) {
-      console.warn('Availability fetch fallback:', err?.message || err);
+      const data = await apiFetch(`/api/availability?${new URLSearchParams({ checkIn: ci, checkOut: co })}`);
+      if (requestId !== availabilityRequest.current) return;
+      setAvailabilityMap(Object.fromEntries((data?.availability || []).map((r) => [r.roomId, r])));
+    } catch {
+      // Tidak tahu sisa kamar: jangan tampilkan angka lama. Server tetap memeriksa saat memesan.
+      if (requestId === availabilityRequest.current) setAvailabilityMap({});
     } finally {
-      setAvailabilityLoading(false);
+      if (requestId === availabilityRequest.current) setAvailabilityLoading(false);
     }
-  }, [searchParams.checkIn, searchParams.checkOut, searchParams.propertyId]);
+  }, [searchParams.checkIn, searchParams.checkOut]);
 
   useEffect(() => {
     if (activeView === 'hospitality') {
       refreshAvailability();
     }
   }, [activeView, refreshAvailability]);
+
+  const tenantCount = (mallId) => tenants.filter((t) => t.mallId === mallId).length;
+  const lowestRate = formatIDR(Math.min(...rooms.map((r) => Number(r.basePrice)).filter((n) => n > 0)));
+  const isResortView = searchParams.propertyId === RESORT_ID;
 
   const nights = useMemo(
     () => calcNights(searchParams.checkIn, searchParams.checkOut),
@@ -360,12 +264,12 @@ export default function App() {
       const resp = await fetch('/api/mall-promos');
       if (resp.ok) {
         const data = await resp.json();
-        if (Array.isArray(data?.promos) && data.promos.length) {
+        if (Array.isArray(data?.promos)) {
           setMallPromos(data.promos);
         }
       }
     } catch {
-      // Keep SEED_MALL_PROMOS fallback
+      // biarkan kosong
     }
   }, []);
 
@@ -374,12 +278,12 @@ export default function App() {
       const resp = await fetch('/api/mall-events');
       if (resp.ok) {
         const data = await resp.json();
-        if (Array.isArray(data?.events) && data.events.length) {
+        if (Array.isArray(data?.events)) {
           setMallEvents(data.events);
         }
       }
     } catch {
-      // Keep SEED_MALL_EVENTS fallback
+      // biarkan kosong
     }
   }, []);
 
@@ -392,26 +296,12 @@ export default function App() {
     let active = true;
     async function loadCatalog() {
       try {
-        const resp = await fetch('/api/catalog');
-        if (resp.ok) {
-          const data = await resp.json();
-          if (active && Array.isArray(data.rooms) && data.rooms.length) setRooms(data.rooms);
-          if (active && Array.isArray(data.tenants) && data.tenants.length) setTenants(data.tenants);
-          return;
-        }
-      } catch {
-        // Fallback to direct Firestore public catalog read
-      }
-      try {
-        const [roomsSnap, tenantsSnap] = await Promise.all([
-          getDocs(query(collection(db, 'rooms'), orderBy('sortOrder', 'asc'))),
-          getDocs(collection(db, 'tenants'))
-        ]);
+        const data = await apiFetch('/api/catalog');
         if (!active) return;
-        if (!roomsSnap.empty) setRooms(roomsSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
-        if (!tenantsSnap.empty) setTenants(tenantsSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        if (data?.rooms?.length) setRooms(data.rooms);
+        if (data?.tenants?.length) setTenants(data.tenants);
       } catch (err) {
-        console.warn('Catalog read fallback:', err?.message || err);
+        console.warn('Katalog memakai data bawaan:', err.message);
       }
     }
     loadCatalog();
@@ -420,104 +310,39 @@ export default function App() {
     };
   }, []);
 
-  // Mall O2O Claimed Promo Vouchers map { [title]: voucherDoc }
-  const [claimedVouchers, setClaimedVouchers] = useState({});
-  const [claimingPromoTitle, setClaimingPromoTitle] = useState('');
+  // Voucher yang masih berlaku, dicari lewat id promonya.
+  const claimedVouchers = useMemo(
+    () => Object.fromEntries(vouchers.filter((v) => v.status === 'active').map((v) => [v.promoId, v])),
+    [vouchers]
+  );
+  const [claimingPromoId, setClaimingPromoId] = useState('');
+  const [claimError, setClaimError] = useState(null);
   const [copiedVoucherCode, setCopiedVoucherCode] = useState('');
 
-  async function handleClaimMallPromo(mall, promo) {
-    setClaimingPromoTitle(promo.title);
+  async function handleClaimMallPromo(promo) {
+    setClaimingPromoId(promo.id);
+    setClaimError(null);
     try {
-      let currentUser = auth.currentUser;
-      if (!currentUser) {
-        currentUser = await signInWithGoogle();
-        if (!currentUser) return;
-      }
-      const res = await apiFetch('/api/vouchers/claim', {
-        method: 'POST',
-        requireAuth: true,
-        body: {
-          mallId: mall.id,
-          mallName: mall.name,
-          title: promo.title,
-          tenant: promo.tenant,
-          period: promo.period
-        }
-      });
-      if (res?.voucher) {
-        setClaimedVouchers((prev) => ({ ...prev, [`${mall.id}::${promo.title}`]: res.voucher }));
-      }
-    } catch {
-      setMembershipModalTab('card');
+      if (!(await ensureSignedIn())) return;
+      await apiFetch('/api/vouchers/claim', { method: 'POST', requireAuth: true, body: { promoId: promo.id } });
+      await refreshAccount();
+    } catch (err) {
+      setClaimError({ promoId: promo.id, message: err.message });
     } finally {
-      setClaimingPromoTitle('');
+      setClaimingPromoId('');
     }
   }
 
   useEffect(() => {
-    let unsubBookings = null;
-    let unsubInquiries = null;
-
-    const unsubAuth = onAuthStateChanged(auth, (currentUser) => {
+    // Versi lama menyimpan profil di perangkat; di komputer bersama itu bocor ke pemakai berikutnya.
+    try { localStorage.removeItem('basko_privilege_profile'); } catch { /* penyimpanan diblokir */ }
+    return onUserChanged((currentUser) => {
       setUser(currentUser);
-      unsubBookings?.();
-      unsubInquiries?.();
-      unsubBookings = null;
-      unsubInquiries = null;
-
-      if (!currentUser) {
-        setBookings([]);
-        setInquiries([]);
-        setClaimedVouchers({});
-        return;
-      }
-
-      // Sync persistent Basko Privilege profile & Mall Vouchers from Firestore backend
-      apiFetch('/api/membership/me', { requireAuth: true })
-        .then((res) => {
-          if (res?.member) handleSaveMemberProfile(res.member);
-        })
-        .catch(() => {});
-
-      apiFetch('/api/vouchers/mine', { requireAuth: true })
-        .then((res) => {
-          const map = {};
-          for (const v of res?.vouchers || []) {
-            map[`${v.mallId}::${v.title}`] = v;
-          }
-          setClaimedVouchers(map);
-        })
-        .catch(() => {});
-
-      unsubBookings = onSnapshot(
-        query(collection(db, 'bookings'), where('ownerId', '==', currentUser.uid)),
-        (snap) => {
-          const list = snap.docs
-            .map((d) => ({ id: d.id, ...d.data() }))
-            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-          setBookings(list);
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'bookings')
-      );
-
-      unsubInquiries = onSnapshot(
-        query(collection(db, 'inquiries'), where('ownerId', '==', currentUser.uid)),
-        (snap) => {
-          const list = snap.docs
-            .map((d) => ({ id: d.id, ...d.data() }))
-            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-          setInquiries(list);
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'inquiries')
-      );
+      setAccount(EMPTY_ACCOUNT);
+      setAccountError('');
+      if (currentUser) refreshAccount();
     });
-
-    return () => {
-      unsubAuth();
-      unsubBookings?.();
-      unsubInquiries?.();
-    };
-  }, [handleSaveMemberProfile]);
+  }, [refreshAccount]);
 
   const filteredRooms = useMemo(() => {
     let list = rooms.filter((r) => searchParams.propertyId === 'all' || r.propertyId === searchParams.propertyId);
@@ -528,7 +353,6 @@ export default function App() {
   }, [rooms, searchParams.propertyId, roomSort]);
 
   const activeMall = MALLS.find((m) => m.id === activeMallId) || MALLS[0];
-  const activeSynergy = SYNERGY_PROGRAMS.find((s) => s.id === activeSynergyId) || SYNERGY_PROGRAMS[0];
 
   const mallCategories = useMemo(() => {
     const cats = new Set(tenants.filter((t) => t.mallId === activeMallId).map((t) => t.category));
@@ -551,36 +375,180 @@ export default function App() {
   const isTenantFiltered = Boolean(tenantQuery.trim() || tenantFloor !== 'ALL' || tenantCategory !== 'ALL');
   const visibleTenants = showAllTenants || isTenantFiltered ? filteredTenants : filteredTenants.slice(0, 12);
 
+  const scrollToRooms = useRef(false);
   function handleSearchSubmit(e) {
     e.preventDefault();
     setGuestMenuOpen(false);
+    if (activeView !== 'hospitality') {
+      // Dari beranda: buka halaman hotel dengan tanggal yang sama, langsung ke daftar kamar.
+      scrollToRooms.current = true;
+      switchView('hospitality', { propertyId: 'grand-basko-hotel' });
+      return;
+    }
     refreshAvailability();
     roomListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
+
+  useEffect(() => {
+    if (activeView !== 'hospitality' || !scrollToRooms.current) return undefined;
+    scrollToRooms.current = false;
+    const timer = setTimeout(() => roomListRef.current?.scrollIntoView({ block: 'start' }), 80);
+    return () => clearTimeout(timer);
+  }, [activeView]);
 
   function getRoomSelectedRate(roomId) {
     return selectedRatesByRoom[roomId] || searchParams.ratePreference || 'breakfast';
   }
 
   function getRoomRatePrice(room, rateKey) {
-    if (rateKey === 'member_rate') return room.memberPrice;
+    if (rateKey === 'member_rate') return memberNightlyRate(room.basePrice, memberProfile?.tier);
     if (rateKey === 'breakfast') return room.breakfastPrice;
     if (rateKey === 'stay_shop') return room.stayShopPrice;
     return room.basePrice;
   }
 
-  async function handleQuickSignIn() {
-    try {
-      await signInWithGoogle();
-    } catch {
-      setShowMyBookings(true);
-    }
-  }
+  const activeBookingsCount = bookings.filter((b) => ['confirmed', 'pending_payment'].includes(b.status)).length;
 
-  const activeBookingsCount = bookings.filter((b) => b.status === 'confirmed').length;
+  const bookingSearch = (
+                <form className={`booking-capsule ${activeView === 'hospitality' ? '' : 'no-property'}`} aria-label="Cari kamar Grand Basko Hotel" onSubmit={handleSearchSubmit}>
+                  {activeView === 'hospitality' && (
+                  <div className="capsule-field capsule-wide">
+                    <label className="capsule-label" htmlFor="capsule-property">
+                      <Building2 size={13} color="var(--brand)" /> Pilih Properti
+                    </label>
+                    <select
+                      id="capsule-property"
+                      className="capsule-select"
+                      value={searchParams.propertyId}
+                      onChange={(e) => setSearchParams((prev) => ({ ...prev, propertyId: e.target.value }))}
+                    >
+                      <option value="all">Semua hotel</option>
+                      <option value="grand-basko-hotel">Grand Basko Hotel Padang</option>
+                      <option value="basko-city-resort">Basko Resort (belum dibuka)</option>
+                    </select>
+                    <span className="capsule-sub">Mulai {lowestRate} per malam</span>
+                  </div>
+
+                  )}
+                  <div className="capsule-field">
+                    <label className="capsule-label" htmlFor="capsule-checkin">
+                      <Calendar size={13} color="var(--brand)" /> Check-In
+                    </label>
+                    <input
+                      id="capsule-checkin"
+                      type="date"
+                      className="capsule-input"
+                      value={searchParams.checkIn}
+                      min={getDefaultDate(0)}
+                      onChange={(e) => {
+                        const nextIn = e.target.value;
+                        if (!nextIn) return;
+                        setSearchParams((prev) => ({
+                          ...prev,
+                          checkIn: nextIn,
+                          checkOut: prev.checkOut <= nextIn ? addDays(nextIn, 1) : prev.checkOut
+                        }));
+                      }}
+                    />
+                    <span className="capsule-sub">Mulai 14.00 WIB</span>
+                  </div>
+
+                  <div className="capsule-field">
+                    <label className="capsule-label" htmlFor="capsule-checkout">
+                      <Calendar size={13} color="var(--brand)" /> Check-Out
+                    </label>
+                    <input
+                      id="capsule-checkout"
+                      type="date"
+                      className="capsule-input"
+                      value={searchParams.checkOut}
+                      min={addDays(searchParams.checkIn, 1)}
+                      onChange={(e) => {
+                        const nextOut = e.target.value;
+                        if (!nextOut) return;
+                        setSearchParams((prev) => ({
+                          ...prev,
+                          checkOut: nextOut <= prev.checkIn ? addDays(prev.checkIn, 1) : nextOut
+                        }));
+                      }}
+                    />
+                    <span className="capsule-sub">{nights} Malam</span>
+                  </div>
+
+                  <div className="capsule-field capsule-wide">
+                    <span className="capsule-label">
+                      <Users size={13} color="var(--brand)" /> Kamar &amp; Tamu
+                    </span>
+                    <button
+                      type="button"
+                      className="capsule-btn-trigger"
+                      aria-expanded={guestMenuOpen}
+                      onClick={() => setGuestMenuOpen((v) => !v)}
+                    >
+                      <span>{searchParams.roomsCount} Kamar · {searchParams.adults + searchParams.children} Tamu</span>
+                      <ChevronDown size={15} />
+                    </button>
+                    <span className="capsule-sub">Pilih jumlah tamu</span>
+
+                    {guestMenuOpen && (
+                      <div className="guest-popover">
+                        <div className="stepper-row">
+                          <div>
+                            <div className="stepper-title">Kamar</div>
+                            <div className="stepper-sub">Maks. 5 kamar</div>
+                          </div>
+                          <div className="stepper-controls">
+                            <button type="button" aria-label="Kurangi kamar" onClick={() => setSearchParams((p) => ({ ...p, roomsCount: Math.max(1, p.roomsCount - 1) }))}>−</button>
+                            <strong>{searchParams.roomsCount}</strong>
+                            <button type="button" aria-label="Tambah kamar" onClick={() => setSearchParams((p) => ({ ...p, roomsCount: Math.min(5, p.roomsCount + 1) }))}>+</button>
+                          </div>
+                        </div>
+                        <div className="stepper-row">
+                          <div>
+                            <div className="stepper-title">Dewasa</div>
+                            <div className="stepper-sub">Usia 6+ tahun</div>
+                          </div>
+                          <div className="stepper-controls">
+                            <button type="button" aria-label="Kurangi dewasa" onClick={() => setSearchParams((p) => ({ ...p, adults: Math.max(1, p.adults - 1) }))}>−</button>
+                            <strong>{searchParams.adults}</strong>
+                            <button type="button" aria-label="Tambah dewasa" onClick={() => setSearchParams((p) => ({ ...p, adults: Math.min(10, p.adults + 1) }))}>+</button>
+                          </div>
+                        </div>
+                        <div className="stepper-row">
+                          <div>
+                            <div className="stepper-title">Anak-Anak</div>
+                            <div className="stepper-sub">Usia 0–5 tahun</div>
+                          </div>
+                          <div className="stepper-controls">
+                            <button type="button" aria-label="Kurangi anak" onClick={() => setSearchParams((p) => ({ ...p, children: Math.max(0, p.children - 1) }))}>−</button>
+                            <strong>{searchParams.children}</strong>
+                            <button type="button" aria-label="Tambah anak" onClick={() => setSearchParams((p) => ({ ...p, children: Math.min(6, p.children + 1) }))}>+</button>
+                          </div>
+                        </div>
+                        <button type="button" className="btn btn-primary btn-sm" style={{ width: '100%', marginTop: 12 }} onClick={() => setGuestMenuOpen(false)}>
+                          Terapkan
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <button type="submit" id="hero-search-btn" className="capsule-cta btn-magnetic">
+                    <Search size={16} /> Cek Kamar
+                  </button>
+                </form>
+  );
 
   return (
     <div>
+      {IS_DEMO && (
+        <div className="demo-bar" role="note">
+          <strong>Mode demo: semua data contoh, tidak ada uang sungguhan.</strong>
+          {DEMO_USERS.map((u) => (
+            <button key={u.id} type="button" aria-pressed={user?.uid === `demo-${u.id}`} onClick={() => signInDemo(u.id)}>{u.label}</button>
+          ))}
+          <button type="button" onClick={() => signInDemo(null)}>Keluar</button>
+        </div>
+      )}
       {/* Clean Single-Row Sticky Navigation (Basko Padang Ecosystem) */}
       <header className="navbar">
         <div className="container navbar-inner">
@@ -649,18 +617,18 @@ export default function App() {
               className="btn btn-outline btn-sm"
               onClick={() => setShowMyBookings(true)}
             >
-              <Ticket size={14} />
+              <Ticket size={14} className="nav-ticket-icon" />
               Pesanan Saya
               {activeBookingsCount > 0 && <span className="badge-count">{activeBookingsCount}</span>}
             </button>
 
-            {user ? (
+            {memberProfile?.active ? (
               <button
                 type="button"
                 id="header-signout-btn"
                 className="btn btn-gold btn-sm"
                 onClick={() => setMembershipModalTab('card')}
-                title={user.email}
+                title={user?.email}
               >
                 <Award size={14} /> Kartu Member
               </button>
@@ -671,19 +639,9 @@ export default function App() {
                 className="btn btn-night btn-sm"
                 onClick={() => setMembershipModalTab('card')}
               >
-                Member
+                {user ? 'Daftar Member' : 'Masuk / Member'}
               </button>
             )}
-
-            <button
-              type="button"
-              id="header-admin-btn"
-              className={`btn btn-sm ${activeView === 'admin' ? 'btn-gold' : 'btn-outline'}`}
-              onClick={() => switchView('admin', { route: '/admin' })}
-              title="Dashboard Admin & Backend Basko Padang (Hotel, Padel, Member Card, Mall CMS)"
-            >
-              <ShieldCheck size={14} /> Admin
-            </button>
 
             <button
               type="button"
@@ -699,20 +657,10 @@ export default function App() {
         {mobileMenuOpen && (
           <div style={{ padding: '14px 20px 20px', borderTop: '1px solid var(--border)', background: '#fff', display: 'grid', gap: 10 }}>
             <button type="button" className="btn btn-outline" onClick={() => switchView('group')}>Beranda Basko Padang</button>
-            <button type="button" className="btn btn-outline" onClick={() => switchView('hospitality')}>Hotel &amp; Resort Padang (Booking)</button>
+            <button type="button" className="btn btn-outline" onClick={() => switchView('hospitality')}>Hotel &amp; Resort</button>
             <button type="button" className="btn btn-outline" onClick={() => switchView('malls', { mallId: 'basko-city-mall' })}>Basko City Mall &amp; Grand Mall</button>
             <button type="button" className="btn btn-outline" onClick={() => switchView('padel')}>BPC Padel Padang (Lt. 4 Full AC)</button>
             <button type="button" className="btn btn-outline" onClick={() => switchView('tourism')}>Pariwisata Sumatera Barat</button>
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                switchView('admin', { route: '/admin' });
-              }}
-            >
-              <ShieldCheck size={15} /> Dashboard Admin &amp; Backend (8 Tab)
-            </button>
             <button
               type="button"
               className="btn btn-crimson"
@@ -737,13 +685,13 @@ export default function App() {
         <div className="subportal-bar">
           <div className="container subportal-bar-inner">
             <button type="button" className="back-link" onClick={() => switchView('group')}>
-              <ArrowLeft size={14} /> Kembali ke Beranda Basko Padang
+              <ArrowLeft size={14} /> Beranda
             </button>
-            <span>
+            <span className="subportal-where">
               Destinasi:{' '}
               <strong style={{ color: 'var(--ink)' }}>
                 {activeView === 'hospitality'
-                  ? 'Grand Basko Hotel & Basko City Resort Padang'
+                  ? 'Grand Basko Hotel & Basko Resort Padang'
                   : activeView === 'malls'
                   ? 'Basko City Mall & Basko Grand Mall Padang'
                   : activeView === 'padel'
@@ -777,51 +725,299 @@ export default function App() {
               </div>
 
               <div className="hero-content">
-                <p className="hero-eyebrow">Basko Padang · Ekosistem Sumatera Barat</p>
+                <p className="hero-eyebrow">Hotel · Mal · Padel di Padang</p>
                 <h1 className="hero-title">
-                  Satu Ekosistem di Padang, <br />
-                  <em>Gerbang Wisata Sumatera Barat.</em>
+                  Menginap, belanja, <br />
+                  <em>dan bermain di Padang.</em>
                 </h1>
                 <p className="hero-subtitle">
-                  Hotel bintang lima, urban resort baru, dua mall utama, padel indoor Full AC, dan satu kartu Basko Privilege — 30 menit dari Bandara Minangkabau.
+                  Pesan kamar Grand Basko Hotel langsung di sini. Basko Grand Mall dan lapangan padel hanya 45 meter dari hotel.
                 </p>
-                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 24 }}>
-                  <a href="#unit-bisnis" className="btn btn-gold btn-lg btn-magnetic">
-                    Pilih Unit Bisnis <ArrowRight size={16} />
-                  </a>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-lg"
-                    style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', borderColor: 'rgba(255,255,255,0.28)' }}
-                    onClick={() => setMembershipModalTab('card')}
-                  >
-                    Daftar Member Gratis
-                  </button>
-                </div>
+              </div>
+              <div className="booking-bar-shell">
+{bookingSearch}
               </div>
             </div>
 
-            {/* High-Contrast Readable KPI Strip */}
             <div className="container">
-              <div className="kpi-strip tabular">
-                <div className="kpi-item">
-                  <div className="kpi-value">4,3 Jt+</div>
-                  <div className="kpi-label">Pengunjung Basko City Mall</div>
-                </div>
-                <div className="kpi-item">
-                  <div className="kpi-value">180+</div>
-                  <div className="kpi-label">Kamar Bintang 5 &amp; Resort</div>
-                </div>
-                <div className="kpi-item">
-                  <div className="kpi-value">122+</div>
-                  <div className="kpi-label">Tenant Resmi &amp; Cinema XXI</div>
-                </div>
-                <div className="kpi-item">
-                  <div className="kpi-value">5.0 ★</div>
-                  <div className="kpi-label">BPC Padel Indoor Full AC</div>
+              <nav className="quick-links" aria-label="Menu cepat">
+                <button type="button" onClick={() => switchView('malls', { mallId: 'basko-city-mall' })}><ShoppingBag size={18} /> Cari tenant mal</button>
+                <button type="button" onClick={() => { switchView('padel'); setShowPadelBooking(true); }}><Trophy size={18} /> Booking padel</button>
+                <button type="button" onClick={() => setShowReceiptClaim(true)}><Receipt size={18} /> Klaim poin struk</button>
+                <button type="button" onClick={() => setMembershipModalTab('card')}><Award size={18} /> {memberProfile?.active ? 'Kartu member' : 'Daftar member'}</button>
+              </nav>
+            </div>
+          </section>
+
+          {/* SYMMETRICAL 2×2 BUSINESS UNITS DIRECTORY (ULTRA-CLEAN + HOVER REVEAL) */}
+          <section id="unit-bisnis" className="section">
+            <div className="container">
+              <div className="section-header">
+                <div>
+                  <span className="section-kicker">Jelajahi</span>
+                  <h2 className="section-title">
+                    Mau ke <span className="serif">mana hari ini?</span>
+                  </h2>
                 </div>
               </div>
 
+              <div className="unit-pairs-stack">
+                {/* PAIR 1 (DI ATAS): 2 HOTEL & RESORT DISANDINGKAN */}
+                <div>
+                  <div className="unit-pair-header">
+                    <span className="unit-pair-label">Menginap</span>
+                  </div>
+                  <div className="units-grid-2x2">
+                    <article
+                      className="unit-box"
+                      {...cardLink(() => switchView('hospitality', { propertyId: 'grand-basko-hotel' }))}
+                    >
+                      <div className="unit-box-media">
+                        <SmartImage src={MEDIA.grandBaskoCard.primary} fallback={MEDIA.grandBaskoHero.primary} alt="Grand Basko Hotel Padang" />
+                        <div className="unit-hover-reveal">
+                          <span className="unit-hover-hint">Grand Basko Hotel Padang</span>
+                          <p>Kamar &amp; suite, Bajamba Restaurant, Grand Ballroom 1.200 tamu, 45 m ke Basko Grand Mall &amp; BPC Padel.</p>
+                        </div>
+                      </div>
+                      <div className="unit-box-body">
+                        <div className="unit-box-meta">
+                          <span>Hotel Bintang 5</span>
+                          <span className="unit-box-pill">Booking Online</span>
+                        </div>
+                        <h3 className="unit-box-title">Grand Basko Hotel</h3>
+                        <div className="unit-box-footer">
+                          <span className="unit-box-fact tabular">Mulai {lowestRate}</span>
+                          <span className="unit-cta-pill btn-magnetic">
+                            Pesan kamar <ArrowRight size={12} />
+                          </span>
+                        </div>
+                      </div>
+                    </article>
+
+                    <article
+                      className="unit-box"
+                      {...cardLink(() => switchView('hospitality', { propertyId: 'basko-city-resort' }))}
+                    >
+                      <div className="unit-box-media">
+                        <SmartImage src={MEDIA.baskoCityResort.primary} fallback={MEDIA.baskoCityResort.fallback} alt="Basko Resort" />
+                        <div className="unit-hover-reveal">
+                          <span className="unit-hover-hint">Peresmian 29 Mei 2027</span>
+                          <p>Resort baru di Lt. 3 &amp; 4 Basko City Mall. Pemesanan kamar belum dibuka.</p>
+                        </div>
+                      </div>
+                      <div className="unit-box-body">
+                        <div className="unit-box-meta">
+                          <span>Resort Baru</span>
+                          <span className="unit-box-pill">Segera</span>
+                        </div>
+                        <h3 className="unit-box-title">Basko Resort</h3>
+                        <div className="unit-box-footer">
+                          <span className="unit-box-fact tabular">Peresmian 29 Mei 2027</span>
+                          <span className="unit-cta-pill btn-magnetic">
+                            Daftar minat <ArrowRight size={12} />
+                          </span>
+                        </div>
+                      </div>
+                    </article>
+                  </div>
+                </div>
+
+                {/* PAIR 2: 2 MALL DISANDINGKAN (TENANT & PROMO) */}
+                <div>
+                  <div className="unit-pair-header">
+                    <span className="unit-pair-label">Belanja</span>
+                  </div>
+                  <div className="units-grid-2x2">
+                    <article
+                      className="unit-box"
+                      {...cardLink(() => switchView('malls', { mallId: 'basko-city-mall' }))}
+                    >
+                      <div className="unit-box-media">
+                        <SmartImage src={MEDIA.baskoCityMall.primary} fallback={MEDIA.baskoCityMall.fallback} alt="Basko City Mall Padang" />
+                        <div className="unit-hover-reveal">
+                          <span className="unit-hover-hint">Jl. Bypass KM 9 · Padang</span>
+                          <p>Mall terbesar di Sumbar: Uniqlo, Cinema XXI The Premiere (913 kursi), Hypermart, Fore Coffee, Samsung &amp; Funworld Bowling.</p>
+                        </div>
+                      </div>
+                      <div className="unit-box-body">
+                        <div className="unit-box-meta">
+                          <span>Mall Terbesar</span>
+                          <span className="unit-box-pill">{tenantCount('basko-city-mall')} Tenant</span>
+                        </div>
+                        <h3 className="unit-box-title">Basko City Mall</h3>
+                        <div className="unit-box-footer">
+                          <span className="unit-box-fact">Jl. Bypass KM 9</span>
+                          <span className="unit-box-cta">
+                            Lihat tenant <ArrowRight size={13} />
+                          </span>
+                        </div>
+                      </div>
+                    </article>
+
+                    <article
+                      className="unit-box"
+                      {...cardLink(() => switchView('malls', { mallId: 'basko-grand-mall' }))}
+                    >
+                      <div className="unit-box-media">
+                        <SmartImage src={MEDIA.baskoGrandMall.primary} fallback={MEDIA.baskoGrandMall.fallback} alt="Basko Grand Mall Padang" />
+                        <div className="unit-hover-reveal">
+                          <span className="unit-hover-hint">Jl. Prof. Dr. Hamka No. 2A</span>
+                          <p>Terhubung langsung ke Grand Basko Hotel: Matahari Dept. Store, Digimap, Foodmart Fresh, Timezone &amp; J.CO.</p>
+                        </div>
+                      </div>
+                      <div className="unit-box-body">
+                        <div className="unit-box-meta">
+                          <span>Terhubung Hotel</span>
+                          <span className="unit-box-pill">{tenantCount('basko-grand-mall')} Tenant</span>
+                        </div>
+                        <h3 className="unit-box-title">Basko Grand Mall</h3>
+                        <div className="unit-box-footer">
+                          <span className="unit-box-fact">Jl. Prof. Dr. Hamka</span>
+                          <span className="unit-box-cta">
+                            Lihat tenant <ArrowRight size={13} />
+                          </span>
+                        </div>
+                      </div>
+                    </article>
+                  </div>
+                </div>
+
+                {/* PAIR 3: BPC PADEL & PARIWISATA SUMATERA BARAT DISANDINGKAN */}
+                <div>
+                  <div className="unit-pair-header">
+                    <span className="unit-pair-label">Olahraga &amp; wisata</span>
+                  </div>
+                  <div className="units-grid-2x2">
+                    <article
+                      className="unit-box"
+                      {...cardLink(() => switchView('padel'))}
+                    >
+                      <div className="unit-box-media">
+                        <SmartImage src={MEDIA.bpcPadel.primary} fallback={MEDIA.bpcPadel.fallback} alt="BPC Padang Indoor Full AC Padel" />
+                        <div className="unit-hover-reveal">
+                          <span className="unit-hover-hint">Lantai 4 Grand Basko · Full AC</span>
+                          <p>2 lapangan padel indoor Full AC. Pilih jam lewat website, bayar di lokasi.</p>
+                        </div>
+                      </div>
+                      <div className="unit-box-body">
+                        <div className="unit-box-meta">
+                          <span>Lt. 4 · Full AC</span>
+                          <span className="unit-box-pill">2 lapangan</span>
+                        </div>
+                        <h3 className="unit-box-title">BPC Padel Padang</h3>
+                        <div className="unit-box-footer">
+                          <span className="unit-box-fact tabular">Mulai Rp 280 rb</span>
+                          <span className="unit-box-cta">
+                            Pilih jam <ArrowRight size={13} />
+                          </span>
+                        </div>
+                      </div>
+                    </article>
+
+                    <article
+                      className="unit-box"
+                      {...cardLink(() => switchView('tourism'))}
+                    >
+                      <div className="unit-box-media">
+                        <SmartImage src={MEDIA.sumbarHeritage.primary} fallback={MEDIA.sumbarHeritage.fallback} alt="Istano Basa Pagaruyung Pariwisata Sumatera Barat" />
+                        <div className="unit-hover-reveal">
+                          <span className="unit-hover-hint">Gerbang Wisata Ranah Minang</span>
+                          <p>Eksplor Kawasan Mandeh, Istano Basa Pagaruyung, Lembah Harau, Pantai Padang &amp; Mentawai dari hotel.</p>
+                        </div>
+                      </div>
+                      <div className="unit-box-body">
+                        <div className="unit-box-meta">
+                          <span>Ranah Minang</span>
+                          <span className="unit-box-pill">6 Destinasi</span>
+                        </div>
+                        <h3 className="unit-box-title">Pariwisata Sumbar</h3>
+                        <div className="unit-box-footer">
+                          <span className="unit-box-fact">Basecamp 30 Mnt BIM</span>
+                          <span className="unit-box-cta">
+                            Eksplor <ArrowRight size={13} />
+                          </span>
+                        </div>
+                      </div>
+                    </article>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* VISUAL LIFESTYLE BENTO GALLERY (SHOW, DON'T TELL — ZERO PARAGRAPHS) */}
+          <section className="section-tight" aria-label="Galeri Visual Basko Padang">
+            <div className="container">
+              <div className="section-header" style={{ marginBottom: 18 }}>
+                <div>
+                  <span className="section-kicker">Galeri</span>
+                  <h2 className="section-title">
+                    Suasana <span className="serif">Basko Padang</span>
+                  </h2>
+                </div>
+              </div>
+
+              <div className="bento-photo-grid">
+                <article
+                  className="bento-tile bento-tile-lead"
+                  {...cardLink(() => switchView('hospitality', { propertyId: 'grand-basko-hotel' }))}
+                >
+                  <SmartImage src={MEDIA.hotelPool.primary} fallback={MEDIA.hotelPool.fallback} alt="Kolam Renang Grand Basko Hotel Padang" />
+                  <div className="bento-caption">
+                    <span className="bento-tag">Grand Basko Hotel</span>
+                    <h3>Kolam Renang Hotel</h3>
+                  </div>
+                </article>
+
+                <article
+                  className="bento-tile"
+                  {...cardLink(() => switchView('malls', { mallId: 'basko-city-mall' }))}
+                >
+                  <SmartImage src={MEDIA.baskoCityMallAlt.primary} fallback={MEDIA.baskoCityMall.primary} alt="Atrium Maroko Basko City Mall" />
+                  <div className="bento-caption">
+                    <span className="bento-tag">Basko City Mall</span>
+                    <h3>Atrium Maroko</h3>
+                  </div>
+                </article>
+
+                <article
+                  className="bento-tile"
+                  {...cardLink(() => switchView('hospitality', { propertyId: 'grand-basko-hotel' }))}
+                >
+                  <SmartImage src={MEDIA.bajambaDining.primary} fallback={MEDIA.bajambaDining.fallback} alt="Bajamba Restaurant Padang" />
+                  <div className="bento-caption">
+                    <span className="bento-tag">Kuliner Minang</span>
+                    <h3>Bajamba Dining</h3>
+                  </div>
+                </article>
+
+                <article
+                  className="bento-tile"
+                  {...cardLink(() => setInquiryModalState({ type: 'ballroom_wedding', property: 'Grand Basko Hotel — Grand Ballroom' }))}
+                >
+                  <SmartImage src={MEDIA.grandBallroom.primary} fallback={MEDIA.grandBallroom.fallback} alt="Grand Ballroom 1.200 Tamu Padang" />
+                  <div className="bento-caption">
+                    <span className="bento-tag">MICE &amp; Wedding</span>
+                    <h3>Grand Ballroom 1.200 Tamu</h3>
+                  </div>
+                </article>
+
+                <article
+                  className="bento-tile"
+                  {...cardLink(() => switchView('tourism'))}
+                >
+                  <SmartImage src={MEDIA.sumbarMandeh.primary} fallback={MEDIA.sumbarMandeh.fallback} alt="Kawasan Bahari Mandeh Sumatera Barat" />
+                  <div className="bento-caption">
+                    <span className="bento-tag">Pariwisata Sumbar</span>
+                    <h3>Kawasan Bahari Mandeh</h3>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </section>
+
+          <section className="section-tight">
+            <div className="container">
               {/* BASKO PRIVILEGE — REAL NANO BANANA PHYSICAL METAL VIP CARD */}
               <div className="privilege-strip" id="basko-privilege">
                 <div className="privilege-strip-inner">
@@ -847,14 +1043,14 @@ export default function App() {
                   >
                     <img
                       src={MEDIA.privilegeCard.primary}
-                      alt="Kartu VIP Metal Basko Privilege Padang"
+                      alt="Kartu Basko Privilege Padang"
                       className="privilege-card-img"
                       loading="eager"
                     />
                     <span className="pcard-sheen" aria-hidden="true" />
                     <div className="pcard-photo-overlay">
                       <span className="pcard-photo-code tabular">
-                        {memberProfile?.code || 'BSK · VIP · PADANG'}
+                        {memberProfile?.code || 'BASKO PRIVILEGE'}
                       </span>
                       <span className="pcard-photo-holder">
                         {memberProfile?.name || user?.displayName || 'HOTEL · MALL · PADEL'}
@@ -867,14 +1063,14 @@ export default function App() {
                       <Award size={12} /> BASKO PRIVILEGE
                     </span>
                     <h2>
-                      {user || memberProfile?.active
+                      {memberProfile?.active
                         ? `Member Aktif · ${memberProfile?.name || user?.displayName || 'Basko'}`
                         : 'Satu Kartu. Semua Unit.'}
                     </h2>
                     <div className="privilege-pills">
-                      <span>Kamar -12%</span>
-                      <span>Mall &amp; Resto -15%</span>
-                      <span>Poin 2%</span>
+                      <span>Kamar hemat 5–12%</span>
+                      <span>Padel hemat 10%</span>
+                      <span>1 poin tiap Rp 10.000</span>
                     </div>
                   </div>
 
@@ -885,7 +1081,7 @@ export default function App() {
                         className="btn btn-gold privilege-cta-primary btn-magnetic"
                         onClick={() => setMembershipModalTab('card')}
                       >
-                        {user || memberProfile?.active ? 'Kartu & QR' : 'Daftar Gratis'}
+                        {memberProfile?.active ? 'Kartu & QR' : 'Daftar Gratis'}
                         <ArrowRight size={14} />
                       </button>
 
@@ -923,396 +1119,13 @@ export default function App() {
             </div>
           </section>
 
-          {/* SYMMETRICAL 2×2 BUSINESS UNITS DIRECTORY (ULTRA-CLEAN + HOVER REVEAL) */}
-          <section id="unit-bisnis" className="section">
-            <div className="container">
-              <div className="section-header">
-                <div>
-                  <span className="section-kicker">Unit Bisnis &amp; Destinasi Padang</span>
-                  <h2 className="section-title">
-                    Pilih Destinasi <span className="serif">Basko Padang</span>
-                  </h2>
-                </div>
-              </div>
-
-              <div className="unit-pairs-stack">
-                {/* PAIR 1 (DI ATAS): 2 HOTEL & RESORT DISANDINGKAN */}
-                <div>
-                  <div className="unit-pair-header">
-                    <span className="unit-pair-label">01 · Hospitality &amp; Resort</span>
-                    <span className="unit-pair-sub">Arahkan kursor untuk ringkasan · Klik untuk booking online</span>
-                  </div>
-                  <div className="units-grid-2x2">
-                    <article
-                      className="unit-box"
-                      tabIndex={0}
-                      onClick={() => switchView('hospitality', { propertyId: 'grand-basko-hotel' })}
-                    >
-                      <div className="unit-box-media">
-                        <SmartImage src={MEDIA.grandBaskoCard.primary} fallback={MEDIA.grandBaskoHero.primary} alt="Grand Basko Hotel Padang" />
-                        <div className="unit-hover-reveal">
-                          <span className="unit-hover-hint">Grand Basko Hotel Padang</span>
-                          <p>180 kamar &amp; suite, Bajamba Restaurant, Grand Ballroom 1.200 tamu, 45 m ke Basko Grand Mall &amp; BPC Padel.</p>
-                        </div>
-                      </div>
-                      <div className="unit-box-body">
-                        <div className="unit-box-meta">
-                          <span>Hotel Bintang 5</span>
-                          <span className="unit-box-pill">Booking Online</span>
-                        </div>
-                        <h3 className="unit-box-title">Grand Basko Hotel</h3>
-                        <div className="unit-box-footer">
-                          <span className="unit-box-fact tabular">Mulai Rp 540 rb</span>
-                          <span className="unit-cta-pill btn-magnetic">
-                            Book Now <ArrowRight size={12} />
-                          </span>
-                        </div>
-                      </div>
-                    </article>
-
-                    <article
-                      className="unit-box"
-                      tabIndex={0}
-                      onClick={() => switchView('hospitality', { propertyId: 'basko-city-resort' })}
-                    >
-                      <div className="unit-box-media">
-                        <SmartImage src={MEDIA.baskoCityResort.primary} fallback={MEDIA.baskoCityResort.fallback} alt="Basko City Resort" />
-                        <div className="unit-hover-reveal">
-                          <span className="unit-hover-hint">Target Pembukaan Mei 2027</span>
-                          <p>Urban resort bintang 5 pertama di Sumatera di Lt. 3 &amp; 4 Basko City Mall dengan rooftop infinity pool.</p>
-                        </div>
-                      </div>
-                      <div className="unit-box-body">
-                        <div className="unit-box-meta">
-                          <span>Resort Baru</span>
-                          <span className="unit-box-pill">Pre-Booking</span>
-                        </div>
-                        <h3 className="unit-box-title">Basko City Resort</h3>
-                        <div className="unit-box-footer">
-                          <span className="unit-box-fact tabular">Mulai Rp 1,29 jt</span>
-                          <span className="unit-cta-pill btn-magnetic">
-                            Book Now <ArrowRight size={12} />
-                          </span>
-                        </div>
-                      </div>
-                    </article>
-                  </div>
-                </div>
-
-                {/* PAIR 2: 2 MALL DISANDINGKAN (TENANT & PROMO) */}
-                <div>
-                  <div className="unit-pair-header">
-                    <span className="unit-pair-label">02 · Basko Malls</span>
-                    <span className="unit-pair-sub">Direktori 122 tenant resmi &amp; promo aktif di Kota Padang</span>
-                  </div>
-                  <div className="units-grid-2x2">
-                    <article
-                      className="unit-box"
-                      tabIndex={0}
-                      onClick={() => switchView('malls', { mallId: 'basko-city-mall' })}
-                    >
-                      <div className="unit-box-media">
-                        <SmartImage src={MEDIA.baskoCityMall.primary} fallback={MEDIA.baskoCityMall.fallback} alt="Basko City Mall Padang" />
-                        <div className="unit-hover-reveal">
-                          <span className="unit-hover-hint">Jl. Bypass KM 9 · Padang</span>
-                          <p>Mall terbesar di Sumbar: Uniqlo, Cinema XXI The Premiere (913 kursi), Hypermart, Fore Coffee, Samsung &amp; Funworld Bowling.</p>
-                        </div>
-                      </div>
-                      <div className="unit-box-body">
-                        <div className="unit-box-meta">
-                          <span>Mall Terbesar</span>
-                          <span className="unit-box-pill">83 Tenant</span>
-                        </div>
-                        <h3 className="unit-box-title">Basko City Mall</h3>
-                        <div className="unit-box-footer">
-                          <span className="unit-box-fact">4,3 Jt+ Pengunjung</span>
-                          <span className="unit-box-cta">
-                            Tenant &amp; Promo <ArrowRight size={13} />
-                          </span>
-                        </div>
-                      </div>
-                    </article>
-
-                    <article
-                      className="unit-box"
-                      tabIndex={0}
-                      onClick={() => switchView('malls', { mallId: 'basko-grand-mall' })}
-                    >
-                      <div className="unit-box-media">
-                        <SmartImage src={MEDIA.baskoGrandMall.primary} fallback={MEDIA.baskoGrandMall.fallback} alt="Basko Grand Mall Padang" />
-                        <div className="unit-hover-reveal">
-                          <span className="unit-hover-hint">Jl. Prof. Dr. Hamka No. 2A</span>
-                          <p>Terhubung langsung ke Grand Basko Hotel: Matahari Dept. Store, Digimap, Foodmart Fresh, Timezone &amp; J.CO.</p>
-                        </div>
-                      </div>
-                      <div className="unit-box-body">
-                        <div className="unit-box-meta">
-                          <span>Terhubung Hotel</span>
-                          <span className="unit-box-pill">39+ Tenant</span>
-                        </div>
-                        <h3 className="unit-box-title">Basko Grand Mall</h3>
-                        <div className="unit-box-footer">
-                          <span className="unit-box-fact">10.000+ Ulasan</span>
-                          <span className="unit-box-cta">
-                            Tenant &amp; Promo <ArrowRight size={13} />
-                          </span>
-                        </div>
-                      </div>
-                    </article>
-                  </div>
-                </div>
-
-                {/* PAIR 3: BPC PADEL & PARIWISATA SUMATERA BARAT DISANDINGKAN */}
-                <div>
-                  <div className="unit-pair-header">
-                    <span className="unit-pair-label">03 · Sports &amp; Pariwisata Sumbar</span>
-                    <span className="unit-pair-sub">Padel indoor Full AC &amp; destinasi ikonik Sumatera Barat</span>
-                  </div>
-                  <div className="units-grid-2x2">
-                    <article
-                      className="unit-box"
-                      tabIndex={0}
-                      onClick={() => switchView('padel')}
-                    >
-                      <div className="unit-box-media">
-                        <SmartImage src={MEDIA.bpcPadel.primary} fallback={MEDIA.bpcPadel.fallback} alt="BPC Padang Indoor Full AC Padel" />
-                        <div className="unit-hover-reveal">
-                          <span className="unit-hover-hint">Lantai 4 Grand Basko · Full AC</span>
-                          <p>2 lapangan padel indoor Full AC berating 5.0 di AYO, termasuk 2 dus air mineral &amp; akses gym gratis.</p>
-                        </div>
-                      </div>
-                      <div className="unit-box-body">
-                        <div className="unit-box-meta">
-                          <span>Lt. 4 · Full AC</span>
-                          <span className="unit-box-pill">5.0 ★ AYO</span>
-                        </div>
-                        <h3 className="unit-box-title">BPC Padel Padang</h3>
-                        <div className="unit-box-footer">
-                          <span className="unit-box-fact tabular">Mulai Rp 280 rb</span>
-                          <span className="unit-box-cta">
-                            Court &amp; Promo <ArrowRight size={13} />
-                          </span>
-                        </div>
-                      </div>
-                    </article>
-
-                    <article
-                      className="unit-box"
-                      tabIndex={0}
-                      onClick={() => switchView('tourism')}
-                    >
-                      <div className="unit-box-media">
-                        <SmartImage src={MEDIA.sumbarHeritage.primary} fallback={MEDIA.sumbarHeritage.fallback} alt="Istano Basa Pagaruyung Pariwisata Sumatera Barat" />
-                        <div className="unit-hover-reveal">
-                          <span className="unit-hover-hint">Gerbang Wisata Ranah Minang</span>
-                          <p>Eksplor Kawasan Mandeh, Istano Basa Pagaruyung, Lembah Harau, Pantai Padang &amp; Mentawai dari hotel.</p>
-                        </div>
-                      </div>
-                      <div className="unit-box-body">
-                        <div className="unit-box-meta">
-                          <span>Ranah Minang</span>
-                          <span className="unit-box-pill">6 Destinasi</span>
-                        </div>
-                        <h3 className="unit-box-title">Pariwisata Sumbar</h3>
-                        <div className="unit-box-footer">
-                          <span className="unit-box-fact">Basecamp 30 Mnt BIM</span>
-                          <span className="unit-box-cta">
-                            Eksplor <ArrowRight size={13} />
-                          </span>
-                        </div>
-                      </div>
-                    </article>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* VISUAL LIFESTYLE BENTO GALLERY (SHOW, DON'T TELL — ZERO PARAGRAPHS) */}
-          <section className="section-tight" aria-label="Galeri Visual Basko Padang">
-            <div className="container">
-              <div className="section-header" style={{ marginBottom: 18 }}>
-                <div>
-                  <span className="section-kicker">Galeri Ekosistem</span>
-                  <h2 className="section-title">
-                    Satu Kawasan, <span className="serif">Semua Gaya Hidup</span>
-                  </h2>
-                </div>
-              </div>
-
-              <div className="bento-photo-grid">
-                <article
-                  className="bento-tile bento-tile-lead"
-                  onClick={() => switchView('hospitality', { propertyId: 'grand-basko-hotel' })}
-                >
-                  <SmartImage src={MEDIA.hotelPool.primary} fallback={MEDIA.hotelPool.fallback} alt="Kolam Renang Grand Basko Hotel Padang" />
-                  <div className="bento-caption">
-                    <span className="bento-tag">Grand Basko Hotel</span>
-                    <h3>Kolam &amp; Resort Bintang 5</h3>
-                  </div>
-                </article>
-
-                <article
-                  className="bento-tile"
-                  onClick={() => switchView('malls', { mallId: 'basko-city-mall' })}
-                >
-                  <SmartImage src={MEDIA.baskoCityMallAlt.primary} fallback={MEDIA.baskoCityMall.primary} alt="Atrium Maroko Basko City Mall" />
-                  <div className="bento-caption">
-                    <span className="bento-tag">Basko City Mall</span>
-                    <h3>Atrium Maroko &amp; 83 Tenant</h3>
-                  </div>
-                </article>
-
-                <article
-                  className="bento-tile"
-                  onClick={() => switchView('hospitality', { propertyId: 'grand-basko-hotel' })}
-                >
-                  <SmartImage src={MEDIA.bajambaDining.primary} fallback={MEDIA.bajambaDining.fallback} alt="Bajamba Restaurant Padang" />
-                  <div className="bento-caption">
-                    <span className="bento-tag">Kuliner Minang</span>
-                    <h3>Bajamba Dining</h3>
-                  </div>
-                </article>
-
-                <article
-                  className="bento-tile"
-                  onClick={() => setInquiryModalState({ type: 'ballroom_wedding', property: 'Grand Basko Hotel — Grand Ballroom' })}
-                >
-                  <SmartImage src={MEDIA.grandBallroom.primary} fallback={MEDIA.grandBallroom.fallback} alt="Grand Ballroom 1.200 Tamu Padang" />
-                  <div className="bento-caption">
-                    <span className="bento-tag">MICE &amp; Wedding</span>
-                    <h3>Grand Ballroom 1.200 Tamu</h3>
-                  </div>
-                </article>
-
-                <article
-                  className="bento-tile"
-                  onClick={() => switchView('tourism')}
-                >
-                  <SmartImage src={MEDIA.sumbarMandeh.primary} fallback={MEDIA.sumbarMandeh.fallback} alt="Kawasan Bahari Mandeh Sumatera Barat" />
-                  <div className="bento-caption">
-                    <span className="bento-tag">Pariwisata Sumbar</span>
-                    <h3>Kawasan Bahari Mandeh</h3>
-                  </div>
-                </article>
-              </div>
-            </div>
-          </section>
-
-          {/* DARK EDITORIAL CROSS-GROUP SYNERGY BAND (BREAKS WHITE MONOTONY) */}
-          <section id="sinergi" className="synergy-dark-band">
-            <div className="container">
-              <div className="section-header" style={{ marginBottom: 20 }}>
-                <div>
-                  <span className="section-kicker" style={{ color: 'var(--gold-bright)' }}>Ekosistem Terpadu</span>
-                  <h2 className="section-title" style={{ color: '#fff' }}>
-                    Sinergi Antar <span className="serif" style={{ color: 'var(--gold-bright)' }}>Unit Basko</span>
-                  </h2>
-                </div>
-                <div className="synergy-pill-tabs" role="tablist">
-                  {SYNERGY_PROGRAMS.map((prog) => (
-                    <button
-                      key={prog.id}
-                      type="button"
-                      className={`synergy-dark-pill ${activeSynergyId === prog.id ? 'active' : ''}`}
-                      onClick={() => setActiveSynergyId(prog.id)}
-                    >
-                      <span>{prog.num}</span> {prog.tabTitle}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="synergy-dark-card">
-                <div className="synergy-dark-visual">
-                  <SmartImage src={activeSynergy.image} fallback={activeSynergy.image} alt={activeSynergy.headline} />
-                </div>
-                <div className="synergy-dark-copy">
-                  <span className="section-kicker" style={{ color: 'var(--gold-bright)', marginBottom: 4 }}>
-                    {activeSynergy.kicker}
-                  </span>
-                  <h3>{activeSynergy.headline}</h3>
-                  <div className="synergy-chip-points">
-                    {activeSynergy.points.slice(0, 3).map((pt) => (
-                      <div key={pt} className="synergy-chip-point">
-                        <Check size={14} color="var(--gold-bright)" style={{ flexShrink: 0, marginTop: 2 }} />
-                        <span>{pt}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-gold"
-                    style={{ alignSelf: 'flex-start', marginTop: 6 }}
-                    onClick={() => switchView(activeSynergy.targetView)}
-                  >
-                    {activeSynergy.ctaLabel} <ArrowRight size={15} />
-                  </button>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* VISUAL PHOTO-BACKED 3-COLUMN PROMO HIGHLIGHTS */}
-          <section className="section-tight">
-            <div className="container">
-              <div className="section-header" style={{ marginBottom: 18 }}>
-                <div>
-                  <span className="section-kicker">Penawaran Aktif</span>
-                  <h2 className="section-title">
-                    Promo Lintas <span className="serif">Unit Usaha</span>
-                  </h2>
-                </div>
-              </div>
-
-              <div className="visual-promo-grid">
-                <article
-                  className="visual-promo-card"
-                  onClick={() => switchView('malls', { mallId: 'basko-city-mall' })}
-                >
-                  <SmartImage src={MEDIA.baskoCityMallAlt.primary} fallback={MEDIA.baskoCityMall.primary} alt="Promo Basko Malls" />
-                  <div className="visual-promo-overlay">
-                    <span className="visual-promo-tag">Basko Malls</span>
-                    <h4>Sale s.d. 50% · Uniqlo &amp; Cinema XXI</h4>
-                    <span className="visual-promo-cta">Lihat Promo Mall <ArrowRight size={14} /></span>
-                  </div>
-                </article>
-
-                <article
-                  className="visual-promo-card"
-                  onClick={() => switchView('padel')}
-                >
-                  <SmartImage src={MEDIA.bpcPadel.primary} fallback={MEDIA.bpcPadel.fallback} alt="Promo BPC Padel Padang" />
-                  <div className="visual-promo-overlay">
-                    <span className="visual-promo-tag">BPC Padel · Full AC</span>
-                    <h4>Mulai Rp 280 rb + Free Gym &amp; 2 Dus Air</h4>
-                    <span className="visual-promo-cta">Booking Court <ArrowRight size={14} /></span>
-                  </div>
-                </article>
-
-                <article
-                  className="visual-promo-card"
-                  onClick={() => switchView('hospitality')}
-                >
-                  <SmartImage src={MEDIA.vipSuite.primary} fallback={MEDIA.vipSuite.fallback} alt="Promo Hotel & Resort Basko" />
-                  <div className="visual-promo-overlay">
-                    <span className="visual-promo-tag">Hotel &amp; Resort</span>
-                    <h4>Mulai Rp 540 rb · Member Hemat 12%</h4>
-                    <span className="visual-promo-cta">Pesan Kamar <ArrowRight size={14} /></span>
-                  </div>
-                </article>
-              </div>
-            </div>
-          </section>
-
-          {/* 2 KORIDOR UTAMA EKOSISTEM BASKO (PHOTO-BACKED + FREE SHUTTLE) */}
           <section className="section-tight" id="kawasan-padang">
             <div className="container">
               <div className="section-header" style={{ marginBottom: 18 }}>
                 <div>
-                  <span className="section-kicker">Peta Kawasan Kota Padang</span>
+                  <span className="section-kicker">Lokasi</span>
                   <h2 className="section-title">
-                    Dua Koridor Utama <span className="serif">Basko Padang</span>
+                    Dua kawasan, <span className="serif">satu kota</span>
                   </h2>
                 </div>
               </div>
@@ -1322,8 +1135,8 @@ export default function App() {
                   const photo = idx === 0 ? MEDIA.grandBaskoCard : MEDIA.baskoCityMall;
                   const shortTags =
                     idx === 0
-                      ? ['Grand Basko Hotel ★5', 'Basko Grand Mall · 39 Tenant', 'BPC Padel Lt. 4 Full AC']
-                      : ['Basko City Mall · 83 Tenant', 'Uniqlo & Cinema XXI', 'Basko City Resort (2027)'];
+                      ? ['Grand Basko Hotel ★5', `Basko Grand Mall · ${tenantCount('basko-grand-mall')} Tenant`, 'BPC Padel Lt. 4 Full AC']
+                      : [`Basko City Mall · ${tenantCount('basko-city-mall')} Tenant`, 'Uniqlo & Cinema XXI', 'Basko Resort (2027)'];
                   return (
                     <article
                       key={cor.id}
@@ -1363,7 +1176,7 @@ export default function App() {
                   highlightOrigin="hotel"
                   user={user}
                   memberProfile={memberProfile}
-                  onBooked={(_r, m) => m && handleSaveMemberProfile(m)}
+                  onBooked={refreshAccount}
                 />
               </div>
             </div>
@@ -1403,9 +1216,9 @@ export default function App() {
             <div className="hero-frame" style={{ minHeight: 500 }}>
               <div className="hero-media">
                 <SmartImage
-                  src={searchParams.propertyId === 'basko-city-resort' ? MEDIA.baskoCityResort.primary : MEDIA.grandBaskoHero.primary}
+                  src={isResortView ? MEDIA.baskoCityResort.primary : MEDIA.grandBaskoHero.primary}
                   fallback={MEDIA.grandBaskoHero.fallback}
-                  alt="Grand Basko Hotel & Basko City Resort"
+                  alt="Grand Basko Hotel & Basko Resort"
                 />
                 <div className="hero-scrim" />
               </div>
@@ -1413,10 +1226,10 @@ export default function App() {
               <div className="hero-content" style={{ paddingBottom: 28 }}>
                 <p className="hero-eyebrow">Basko Hospitality · Reservasi Langsung Resmi</p>
                 <h1 className="hero-title">
-                  {searchParams.propertyId === 'basko-city-resort' ? (
+                  {isResortView ? (
                     <>
                       Urban Sanctuary Baru, <br />
-                      <em>Basko City Resort</em>
+                      <em>Basko Resort</em>
                     </>
                   ) : (
                     <>
@@ -1426,135 +1239,15 @@ export default function App() {
                   )}
                 </h1>
                 <p className="hero-subtitle">
-                  {searchParams.propertyId === 'basko-city-resort'
-                    ? 'Resort urban bintang lima pertama di Pulau Sumatera di lantai 3 & 4 kawasan Basko City Mall — infinity pool rooftop dan akses langsung ke 83 merek dunia.'
-                    : '180 kamar elegan di Jl. Prof. Dr. Hamka No. 2A dengan Bajamba Restaurant, Grand Ballroom 1.200 tamu, hanya 45 m ke Basko Grand Mall & terhubung ke BPC Padel Lt. 4.'}
+                  {isResortView
+                    ? 'Resort baru di lantai 3 & 4 Basko City Mall. Peresmian 29 Mei 2027; pemesanan kamar dibuka setelahnya.'
+                    : 'Kamar dan suite di Jl. Prof. Dr. Hamka No. 2A dengan Bajamba Restaurant, Grand Ballroom 1.200 tamu, hanya 45 m ke Basko Grand Mall & terhubung ke BPC Padel Lt. 4.'}
                 </p>
               </div>
 
               {/* Floating Capsule Booking Widget (Accor / IHG style) */}
               <div className="booking-bar-shell">
-                <form className="booking-capsule" onSubmit={handleSearchSubmit}>
-                  <div className="capsule-field">
-                    <label className="capsule-label" htmlFor="capsule-property">
-                      <Building2 size={13} color="var(--brand)" /> Pilih Properti
-                    </label>
-                    <select
-                      id="capsule-property"
-                      className="capsule-select"
-                      value={searchParams.propertyId}
-                      onChange={(e) => setSearchParams((prev) => ({ ...prev, propertyId: e.target.value }))}
-                    >
-                      <option value="all">Semua Hotel &amp; Resort</option>
-                      <option value="grand-basko-hotel">Grand Basko Hotel Padang</option>
-                      <option value="basko-city-resort">Basko City Resort (Baru)</option>
-                    </select>
-                    <span className="capsule-sub">Mulai Rp 540 rb · E-Voucher resmi</span>
-                  </div>
-
-                  <div className="capsule-field">
-                    <label className="capsule-label" htmlFor="capsule-checkin">
-                      <Calendar size={13} color="var(--brand)" /> Check-In
-                    </label>
-                    <input
-                      id="capsule-checkin"
-                      type="date"
-                      className="capsule-input"
-                      value={searchParams.checkIn}
-                      min={getDefaultDate(0)}
-                      onChange={(e) => {
-                        const nextIn = e.target.value;
-                        setSearchParams((prev) => ({
-                          ...prev,
-                          checkIn: nextIn,
-                          checkOut: prev.checkOut <= nextIn ? addDays(nextIn, 1) : prev.checkOut
-                        }));
-                      }}
-                    />
-                    <span className="capsule-sub">Mulai 14.00 WIB</span>
-                  </div>
-
-                  <div className="capsule-field">
-                    <label className="capsule-label" htmlFor="capsule-checkout">
-                      <Calendar size={13} color="var(--brand)" /> Check-Out
-                    </label>
-                    <input
-                      id="capsule-checkout"
-                      type="date"
-                      className="capsule-input"
-                      value={searchParams.checkOut}
-                      min={addDays(searchParams.checkIn, 1)}
-                      onChange={(e) => {
-                        const nextOut = e.target.value;
-                        setSearchParams((prev) => ({
-                          ...prev,
-                          checkOut: nextOut <= prev.checkIn ? addDays(prev.checkIn, 1) : nextOut
-                        }));
-                      }}
-                    />
-                    <span className="capsule-sub">{nights} Malam</span>
-                  </div>
-
-                  <div className="capsule-field">
-                    <span className="capsule-label">
-                      <Users size={13} color="var(--brand)" /> Kamar &amp; Tamu
-                    </span>
-                    <button
-                      type="button"
-                      className="capsule-btn-trigger"
-                      onClick={() => setGuestMenuOpen((v) => !v)}
-                    >
-                      <span>{searchParams.roomsCount} Kamar · {searchParams.adults + searchParams.children} Tamu</span>
-                      <ChevronDown size={15} />
-                    </button>
-                    <span className="capsule-sub">Pilih jumlah tamu</span>
-
-                    {guestMenuOpen && (
-                      <div className="guest-popover">
-                        <div className="stepper-row">
-                          <div>
-                            <div className="stepper-title">Kamar</div>
-                            <div className="stepper-sub">Maks. 5 kamar</div>
-                          </div>
-                          <div className="stepper-controls">
-                            <button type="button" onClick={() => setSearchParams((p) => ({ ...p, roomsCount: Math.max(1, p.roomsCount - 1) }))}>−</button>
-                            <strong>{searchParams.roomsCount}</strong>
-                            <button type="button" onClick={() => setSearchParams((p) => ({ ...p, roomsCount: Math.min(5, p.roomsCount + 1) }))}>+</button>
-                          </div>
-                        </div>
-                        <div className="stepper-row">
-                          <div>
-                            <div className="stepper-title">Dewasa</div>
-                            <div className="stepper-sub">Usia 6+ tahun</div>
-                          </div>
-                          <div className="stepper-controls">
-                            <button type="button" onClick={() => setSearchParams((p) => ({ ...p, adults: Math.max(1, p.adults - 1) }))}>−</button>
-                            <strong>{searchParams.adults}</strong>
-                            <button type="button" onClick={() => setSearchParams((p) => ({ ...p, adults: Math.min(10, p.adults + 1) }))}>+</button>
-                          </div>
-                        </div>
-                        <div className="stepper-row">
-                          <div>
-                            <div className="stepper-title">Anak-Anak</div>
-                            <div className="stepper-sub">Usia 0–5 tahun</div>
-                          </div>
-                          <div className="stepper-controls">
-                            <button type="button" onClick={() => setSearchParams((p) => ({ ...p, children: Math.max(0, p.children - 1) }))}>−</button>
-                            <strong>{searchParams.children}</strong>
-                            <button type="button" onClick={() => setSearchParams((p) => ({ ...p, children: Math.min(6, p.children + 1) }))}>+</button>
-                          </div>
-                        </div>
-                        <button type="button" className="btn btn-primary btn-sm" style={{ width: '100%', marginTop: 12 }} onClick={() => setGuestMenuOpen(false)}>
-                          Terapkan
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  <button type="submit" id="hero-search-btn" className="capsule-cta btn-magnetic">
-                    <Search size={16} /> Cek Kamar
-                  </button>
-                </form>
+                {bookingSearch}
               </div>
             </div>
           </section>
@@ -1568,26 +1261,16 @@ export default function App() {
                     Pilih Kamar &amp; <span className="serif">Paket Tarif</span>
                   </h2>
                   <p className="section-desc">
-                    Jaminan tarif terbaik langsung dari Grand Basko Hotel &amp; Basko City Resort — dengan pilihan paket Room Only, Member -12%, Sarapan Bajamba, Stay &amp; Shop Mall, dan <strong>Free Shuttle</strong> ke Basko City Mall.
+                    Pilih tarif kamar saja, tarif member, termasuk sarapan, atau paket Stay &amp; Shop. Harga belum termasuk pajak &amp; layanan 11%.
                   </p>
                 </div>
-              </div>
-
-              <div style={{ marginBottom: 18 }}>
-                <ShuttleScheduleBar
-                  compact
-                  highlightOrigin="hotel"
-                  user={user}
-                  memberProfile={memberProfile}
-                  onBooked={(_r, m) => m && handleSaveMemberProfile(m)}
-                />
               </div>
 
               {/* 1-Tap Smart Date Quick-Pills (Traveloka / Accor Express UX) */}
               {(() => {
                 const todayIso = getDefaultDate(0);
                 const tomorrowIso = getDefaultDate(1);
-                const nowDay = new Date().getDay(); // 0=Sun..6=Sat
+                const nowDay = new Date(`${todayIso}T00:00:00Z`).getUTCDay(); // 0=Sun..6=Sat
                 const daysToFri = nowDay <= 5 ? 5 - nowDay : 6;
                 const friIso = getDefaultDate(daysToFri === 0 ? 7 : daysToFri);
                 const sunIso = addDays(friIso, 2);
@@ -1625,22 +1308,11 @@ export default function App() {
               })()}
 
               <div className="room-filter-bar">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <button type="button" className={`pill ${searchParams.propertyId === 'all' ? 'active' : ''}`} onClick={() => setSearchParams((p) => ({ ...p, propertyId: 'all' }))}>
-                    Semua ({rooms.length})
-                  </button>
-                  <button type="button" className={`pill ${searchParams.propertyId === 'grand-basko-hotel' ? 'active' : ''}`} onClick={() => setSearchParams((p) => ({ ...p, propertyId: 'grand-basko-hotel' }))}>
-                    Grand Basko Hotel
-                  </button>
-                  <button type="button" className={`pill ${searchParams.propertyId === 'basko-city-resort' ? 'active' : ''}`} onClick={() => setSearchParams((p) => ({ ...p, propertyId: 'basko-city-resort' }))}>
-                    Basko City Resort
-                  </button>
-                </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                   <div className="search-summary-pill">
                     <Calendar size={14} />
-                    {searchParams.checkIn} → {searchParams.checkOut} · {nights} Malam
+                    {formatDate(searchParams.checkIn)} – {formatDate(searchParams.checkOut)} · {nights} malam
                   </div>
                   <select
                     aria-label="Urutkan kamar"
@@ -1665,22 +1337,31 @@ export default function App() {
                 />
               )}
 
+              {isResortView && (
+                <div className="empty-note" style={{ marginBottom: 20 }}>
+                  <h3 style={{ margin: '0 0 6px', fontSize: 20 }}>Kamar Basko Resort belum bisa dipesan</h3>
+                  <p style={{ margin: '0 0 14px' }}>Resort diresmikan 29 Mei 2027. Tinggalkan kontak Anda, tim kami akan memberi kabar saat pemesanan dibuka. Untuk menginap sekarang, pilih Grand Basko Hotel.</p>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    <button type="button" className="btn btn-gold" onClick={() => setInquiryModalState(RESORT_INQUIRY)}>Daftar minat</button>
+                    <button type="button" className="btn btn-outline" onClick={() => switchView('hospitality', { propertyId: 'grand-basko-hotel' })}>Lihat kamar Grand Basko Hotel</button>
+                  </div>
+                </div>
+              )}
               <div className="rooms-stack">
                 {filteredRooms.map((room) => {
                   const selectedRateKey = getRoomSelectedRate(room.id);
                   const nightly = getRoomRatePrice(room, selectedRateKey);
                   const totalStay = nightly * nights * searchParams.roomsCount;
                   const liveAvail = availabilityMap[room.id];
-                  const remainingUnits =
-                    typeof liveAvail?.remainingUnits === 'number'
-                      ? liveAvail.remainingUnits
-                      : room.availableUnits;
-                  const canBook = remainingUnits >= searchParams.roomsCount;
-                  const isLowStock = canBook && remainingUnits <= 2;
+                  const remainingUnits = liveAvail?.remainingUnits;
+                  const known = typeof remainingUnits === 'number';
+                  const canBook = !known || remainingUnits >= searchParams.roomsCount;
+                  const isLowStock = known && canBook && remainingUnits <= 2;
+                  const tier = getTier(memberProfile?.tier);
 
                   const rateRows = [
-                    { id: 'room_only', label: 'Room Only', sub: 'Batal gratis H-1', price: room.basePrice },
-                    { id: 'member_rate', label: 'Member Basko -12%', sub: 'Tarif khusus member', price: room.memberPrice },
+                    { id: 'room_only', label: 'Kamar saja', sub: 'Batal gratis H-1', price: room.basePrice },
+                    { id: 'member_rate', label: `Member ${tier.name} -${tier.discountPct}%`, sub: 'Khusus anggota aktif', price: getRoomRatePrice(room, 'member_rate') },
                     { id: 'breakfast', label: 'Termasuk Sarapan', sub: '06.00–10.00 Bajamba', price: room.breakfastPrice },
                     { id: 'stay_shop', label: 'Stay & Shop Mall', sub: 'Sarapan + voucher mall', price: room.stayShopPrice }
                   ];
@@ -1728,7 +1409,7 @@ export default function App() {
 
                         <div className="room-price-summary">
                           <div className="price-label">
-                            <span>Per malam</span>
+                            <span>{rateRows.find((o) => o.id === selectedRateKey)?.label}, per malam</span>
                             <span
                               className="avail-tag"
                               style={
@@ -1739,15 +1420,15 @@ export default function App() {
                                   : undefined
                               }
                             >
-                              {availabilityLoading && !liveAvail
-                                ? 'Mengecek stok...'
+                              {!known
+                                ? availabilityLoading ? 'Mengecek ketersediaan…' : 'Ketersediaan dicek saat memesan'
                                 : !canBook
                                 ? remainingUnits === 0
                                   ? 'Penuh di tanggal ini'
                                   : `Hanya tersisa ${remainingUnits} kamar`
                                 : isLowStock
-                                ? `Sisa ${remainingUnits} kamar terakhir`
-                                : `Tersedia ${remainingUnits} kamar`}
+                                ? `Sisa ${remainingUnits} kamar`
+                                : 'Tersedia'}
                             </span>
                           </div>
                           <div className="price-main tabular">{formatIDR(nightly)}</div>
@@ -1763,10 +1444,10 @@ export default function App() {
                           >
                             {canBook ? (
                               <>
-                                Book Now · Pesan Kamar <ArrowRight size={15} />
+                                Pesan kamar <ArrowRight size={15} />
                               </>
                             ) : (
-                              'Penuh pada Tanggal Ini'
+                              'Tidak cukup kamar'
                             )}
                           </button>
                           <button
@@ -1782,6 +1463,16 @@ export default function App() {
                     </article>
                   );
                 })}
+              </div>
+
+              <div style={{ margin: '24px 0' }}>
+                <ShuttleScheduleBar
+                  compact
+                  highlightOrigin="hotel"
+                  user={user}
+                  memberProfile={memberProfile}
+                  onBooked={refreshAccount}
+                />
               </div>
 
               {/* Verified Traveloka / Tiket.com Policies & Landmarks */}
@@ -1918,15 +1609,15 @@ export default function App() {
               <div>
                 <span className="section-kicker">Basko Retail &amp; Lifestyle Malls</span>
                 <h1 className="section-title" style={{ fontSize: 'clamp(30px, 3.8vw, 42px)' }}>
-                  Tenant Pilihan &amp; <span className="serif">Promo Aktif</span>
+                  Tenant, Denah &amp; <span className="serif">Info Mal</span>
                 </h1>
                 <p className="section-desc">
-                  Temukan penawaran terbaru, jadwal Cinema XXI &amp; The Premiere, dan direktori gerai di Basko City Mall serta Basko Grand Mall Padang.
+                  Cari gerai, lantai, jam buka, dan lokasi Basko City Mall serta Basko Grand Mall Padang.
                 </p>
               </div>
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-outline mall-lease-btn"
                 onClick={() =>
                   setInquiryModalState({
                     type: 'mall_leasing',
@@ -1981,7 +1672,8 @@ export default function App() {
                   </h2>
                   <p style={{ margin: '0 0 10px', fontSize: 14, color: 'var(--ink-2)', fontWeight: 600 }}>
                     <MapPin size={14} color="var(--brand)" style={{ display: 'inline', marginRight: 6 }} />
-                    {activeMall.address}
+                    {activeMall.address}{' '}
+                    <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${activeMall.name} Padang`)}`} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--brand)' }}>Buka peta</a>
                   </p>
                   <p style={{ margin: 0, fontSize: 14.5, color: 'var(--muted)', lineHeight: 1.7 }}>
                     {activeMall.architect}. Destinasi belanja, kuliner, bioskop, dan hiburan keluarga kebanggaan masyarakat Sumatera Barat.
@@ -1998,161 +1690,11 @@ export default function App() {
                 </div>
               </div>
 
-              {/* FREE SHUTTLE TRANSPORT: GRAND BASKO HOTEL / BGM <-> BASKO CITY MALL */}
-              <div style={{ padding: '0 24px 20px' }}>
-                <ShuttleScheduleBar
-                  compact={false}
-                  highlightOrigin={activeMallId === 'basko-city-mall' ? 'bcm' : 'hotel'}
-                  user={user}
-                  memberProfile={memberProfile}
-                  onBooked={(_r, m) => m && handleSaveMemberProfile(m)}
-                />
-              </div>
-
-              {/* PROMO & EVENT AKTIF (LIVE FIRESTORE + VERIFIED TENANT LOGOS) */}
-              <div className="promo-section-bar">
-                <span className="section-kicker">Promo &amp; Event Berlangsung</span>
-                <h3 style={{ margin: '0 0 20px', fontSize: 22, fontWeight: 800 }}>Highlight Promo · {activeMall.name}</h3>
-                {(() => {
-                  const activeMallPromos = mallPromos.filter(
-                    (p) => p.mallId === activeMall.id && p.active !== false
-                  );
-                  const list = activeMallPromos.length ? activeMallPromos : activeMall.promos;
-                  return (
-                    <div className="promo-grid">
-                      {list.map((pr) => {
-                        const promoKey = pr.id || `${activeMall.id}::${pr.title}`;
-                        const claimed = claimedVouchers[`${activeMall.id}::${pr.title}`];
-                        const brandInfo = getTenantBrandInfo(pr.tenant);
-                        const resolvedLogo = pr.logoUrl || brandInfo.logoUrl;
-                        const resolvedWebsite = pr.websiteUrl || brandInfo.websiteUrl;
-                        const initials = String(pr.tenant || 'B')
-                          .split(/\s+/)
-                          .filter(Boolean)
-                          .slice(0, 2)
-                          .map((w) => w[0])
-                          .join('')
-                          .toUpperCase();
-                        return (
-                          <div key={promoKey} className="promo-card">
-                            <div className="promo-tenant-header">
-                              <div className="promo-tenant-logo-box">
-                                {resolvedLogo ? (
-                                  <img src={resolvedLogo} alt={`Logo ${pr.tenant}`} loading="lazy" />
-                                ) : (
-                                  <span className="promo-tenant-fallback">{initials}</span>
-                                )}
-                              </div>
-                              <div className="promo-tenant-meta">
-                                <div className="promo-tenant-name-row">
-                                  <span className="promo-tenant-brand">{pr.tenant}</span>
-                                  {(pr.unit || pr.floor) && (
-                                    <span className="promo-tenant-unit">
-                                      {pr.unit ? `Unit ${pr.unit}` : `Lt. ${pr.floor}`}
-                                    </span>
-                                  )}
-                                </div>
-                                <span className="promo-tag" style={{ marginBottom: 0 }}>{pr.tag}</span>
-                              </div>
-                            </div>
-                            <h4>{pr.title}</h4>
-                            <p>{pr.desc}</p>
-                            <div className="promo-foot" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                              <span>{pr.period}</span>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                {resolvedWebsite && (
-                                  <a
-                                    href={resolvedWebsite}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="tenant-ext-link"
-                                    title={`Kunjungi website resmi ${pr.tenant}`}
-                                  >
-                                    Website <ExternalLink size={11} />
-                                  </a>
-                                )}
-                                {claimed ? (
-                                  <button
-                                    type="button"
-                                    className="btn btn-gold btn-sm"
-                                    onClick={() => {
-                                      navigator.clipboard?.writeText(claimed.voucherCode).catch(() => {});
-                                      setCopiedVoucherCode(claimed.voucherCode);
-                                      setTimeout(() => setCopiedVoucherCode(''), 2000);
-                                    }}
-                                  >
-                                    <Ticket size={12} /> {copiedVoucherCode === claimed.voucherCode ? 'Tersalin!' : claimed.voucherCode}
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    className="btn btn-outline btn-sm"
-                                    disabled={claimingPromoTitle === pr.title}
-                                    onClick={() => handleClaimMallPromo(activeMall, pr)}
-                                  >
-                                    <Ticket size={12} /> {claimingPromoTitle === pr.title ? 'Mengklaim...' : 'Klaim Voucher'}
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  );
-                })()}
-              </div>
-
-              {/* O2O SYNERGY: SHOPPING RECEIPT -> HOTEL POINTS */}
-              <div className="receipt-synergy-bar">
-                <div style={{ maxWidth: 600 }}>
-                  <span className="section-kicker" style={{ color: 'var(--gold-bright)', marginBottom: 4 }}>
-                    Sinergi Belanja Mall × Hotel · Basko Privilege
-                  </span>
-                  <h4 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 800, color: '#fff' }}>
-                    Simpan Struk Belanja Anda — Tukar Jadi Poin Menginap di Hotel!
-                  </h4>
-                  <p style={{ margin: 0, fontSize: 13, color: 'rgba(255,255,255,0.78)', lineHeight: 1.55 }}>
-                    Belanja min. Rp 50.000 di tenant resmi {activeMall.name} otomatis meraih 1 Poin / Rp 10.000 untuk diskon kamar Grand Basko Hotel &amp; Basko City Resort.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-gold btn-magnetic"
-                  onClick={() => setShowReceiptClaim(true)}
-                >
-                  <Receipt size={15} /> Klaim Poin Struk Belanja <ArrowRight size={14} />
-                </button>
-              </div>
-
-              {/* INTERACTIVE ARCHITECTURAL MALL FLOOR MAP */}
-              <Suspense fallback={<div style={{ padding: 20, textAlign: 'center', fontSize: 13, color: 'var(--muted)' }}>Memuat peta lantai mall...</div>}>
-                <MallFloorMap
-                  mallId={activeMall.id}
-                  tenants={tenants}
-                  onSelectFloorDirectory={(floorCode) => {
-                    setTenantFloor(floorCode);
-                    setShowAllTenants(true);
-                    directoryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }}
-                  onNavigateView={switchView}
-                />
-              </Suspense>
-
-              {/* LIVE ATRIUM EVENTS CALENDAR (FIRESTORE + GOOGLE CALENDAR) */}
-              <AtriumEventsStrip
-                mallName={activeMall.name}
-                events={mallEvents.filter((e) => e.mallId === activeMall.id && e.active !== false)}
-              />
-
-              {/* SMART 1-TAP WEEKEND DAY-OUT PLANNER + CINEMA XXI QUICK ACCESS */}
-              <WeekendPlanner onNavigateView={switchView} />
-
               {/* INTERACTIVE TENANT DIRECTORY */}
               <div ref={directoryRef} className="directory-panel">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18, flexWrap: 'wrap', gap: 10 }}>
-                  <h3 style={{ margin: 0, fontSize: 21, fontWeight: 800 }}>Direktori Tenant · {activeMall.name}</h3>
-                  <span style={{ fontSize: 13, color: 'var(--muted)', fontWeight: 600 }}>Menampilkan {filteredTenants.length} gerai</span>
+                  <h3 style={{ margin: 0, fontSize: 21, fontWeight: 800 }}>Cari tenant di {activeMall.name}</h3>
+                  <span style={{ fontSize: 13, color: 'var(--muted)', fontWeight: 600 }}>{filteredTenants.length} gerai</span>
                 </div>
 
                 <div className="directory-controls">
@@ -2162,10 +1704,11 @@ export default function App() {
                       type="text"
                       value={tenantQuery}
                       onChange={(e) => setTenantQuery(e.target.value)}
-                      placeholder="Cari tenant (Uniqlo, XXI, J.CO...)"
+                      placeholder="Nama tenant, misalnya Uniqlo"
+                      aria-label="Cari tenant"
                     />
                   </div>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <div className="scroll-pills">
                     {(activeMallId === 'basko-city-mall' ? ['ALL', 'GF', '1F', '2F', 'SB'] : ['ALL', 'GF', '1F', '2F']).map((fl) => (
                       <button key={fl} type="button" className={`pill ${tenantFloor === fl ? 'active' : ''}`} onClick={() => setTenantFloor(fl)}>
                         {fl === 'ALL' ? 'Semua Lantai' : `Lantai ${fl}`}
@@ -2174,7 +1717,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 22 }}>
+                <div className="scroll-pills" style={{ marginBottom: 22 }}>
                   {mallCategories.map((cat) => (
                     <button
                       key={cat}
@@ -2234,13 +1777,13 @@ export default function App() {
                                 <span className="tenant-cat">{tenant.category}</span>
                               </div>
                             </div>
-                            <p className="tenant-desc">{tenant.highlight}</p>
+                            {!/^Gerai resmi/i.test(tenant.highlight || '') && <p className="tenant-desc">{tenant.highlight}</p>}
                             {(tenant.isAnchor || brand.websiteUrl) && (
                               <div className="tenant-card-footer">
                                 {tenant.isAnchor ? (
-                                  <strong style={{ color: 'var(--brand)', fontSize: 12 }}>Anchor Tenant</strong>
+                                  <strong style={{ color: 'var(--brand)', fontSize: 12 }}>Tenant utama</strong>
                                 ) : (
-                                  <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>Gerai Resmi</span>
+                                  <span style={{ fontSize: 12, color: 'var(--muted)' }}>Gerai Resmi</span>
                                 )}
                                 {brand.websiteUrl && (
                                   <a
@@ -2250,7 +1793,7 @@ export default function App() {
                                     className="tenant-ext-link"
                                     title={`Buka website resmi ${tenant.name}`}
                                   >
-                                    Website Resmi <ExternalLink size={11} />
+                                    Website <ExternalLink size={11} />
                                   </a>
                                 )}
                               </div>
@@ -2268,14 +1811,162 @@ export default function App() {
                           onClick={() => setShowAllTenants((v) => !v)}
                         >
                           {showAllTenants
-                            ? 'Tampilkan Lebih Ringkas (12 Gerai Utama)'
-                            : `Tampilkan Semua ${filteredTenants.length} Gerai Resmi`}
+                            ? 'Tampilkan lebih sedikit'
+                            : `Tampilkan semua ${filteredTenants.length} gerai`}
                         </button>
                       </div>
                     )}
                   </>
                 )}
               </div>
+
+              {/* PROMO: hanya yang diisi admin */}
+              <div className="promo-section-bar">
+                <h3 style={{ margin: '0 0 16px', fontSize: 22, fontWeight: 800 }}>Promo di {activeMall.name}</h3>
+                {(() => {
+                  const list = mallPromos.filter((p) => p.mallId === activeMall.id && p.active !== false);
+                  if (!list.length) return <p className="empty-note">Belum ada promo yang diumumkan untuk mal ini.</p>;
+                  return (
+                    <div className="promo-grid">
+                      {list.map((pr) => {
+                        const claimed = claimedVouchers[pr.id];
+                        const brandInfo = getTenantBrandInfo(pr.tenant);
+                        const resolvedLogo = pr.logoUrl || brandInfo.logoUrl;
+                        const resolvedWebsite = pr.websiteUrl || brandInfo.websiteUrl;
+                        const initials = String(pr.tenant || 'B')
+                          .split(/\s+/)
+                          .filter(Boolean)
+                          .slice(0, 2)
+                          .map((w) => w[0])
+                          .join('')
+                          .toUpperCase();
+                        return (
+                          <div key={pr.id} className="promo-card">
+                            <div className="promo-tenant-header">
+                              <div className="promo-tenant-logo-box">
+                                {resolvedLogo ? (
+                                  <img src={resolvedLogo} alt={`Logo ${pr.tenant}`} loading="lazy" />
+                                ) : (
+                                  <span className="promo-tenant-fallback">{initials}</span>
+                                )}
+                              </div>
+                              <div className="promo-tenant-meta">
+                                <div className="promo-tenant-name-row">
+                                  <span className="promo-tenant-brand">{pr.tenant}</span>
+                                  {(pr.unit || pr.floor) && (
+                                    <span className="promo-tenant-unit">
+                                      {pr.unit ? `Unit ${pr.unit}` : `Lt. ${pr.floor}`}
+                                    </span>
+                                  )}
+                                </div>
+                                {pr.sample ? <span className="sample-tag">CONTOH</span> : <span className="promo-tag" style={{ marginBottom: 0 }}>{pr.tag}</span>}
+                              </div>
+                            </div>
+                            <h4>{pr.title}</h4>
+                            <p>{pr.desc}</p>
+                            <div className="promo-foot" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                              <span>{pr.period}</span>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                {resolvedWebsite && (
+                                  <a
+                                    href={resolvedWebsite}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="tenant-ext-link"
+                                    title={`Kunjungi website resmi ${pr.tenant}`}
+                                  >
+                                    Website <ExternalLink size={11} />
+                                  </a>
+                                )}
+                                {claimed ? (
+                                  <button
+                                    type="button"
+                                    className="btn btn-gold btn-sm"
+                                    onClick={() => {
+                                      navigator.clipboard?.writeText(claimed.voucherCode).catch(() => {});
+                                      setCopiedVoucherCode(claimed.voucherCode);
+                                      setTimeout(() => setCopiedVoucherCode(''), 2000);
+                                    }}
+                                  >
+                                    <Ticket size={12} /> {copiedVoucherCode === claimed.voucherCode ? 'Tersalin!' : claimed.voucherCode}
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline btn-sm"
+                                    disabled={Boolean(claimingPromoId)}
+                                    onClick={() => handleClaimMallPromo(pr)}
+                                  >
+                                    <Ticket size={12} /> {claimingPromoId === pr.id ? 'Mengambil…' : 'Ambil voucher'}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            {claimError?.promoId === pr.id && <p role="alert" style={{ margin: '8px 0 0', color: '#b91c1c', fontWeight: 600 }}>{claimError.message}</p>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* O2O SYNERGY: SHOPPING RECEIPT -> HOTEL POINTS */}
+              <div className="receipt-synergy-bar">
+                <div style={{ maxWidth: 600 }}>
+                  <span className="section-kicker" style={{ color: 'var(--gold-bright)', marginBottom: 4 }}>
+                    Poin member
+                  </span>
+                  <h4 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 800, color: '#fff' }}>
+                    Kumpulkan poin dari struk belanja
+                  </h4>
+                  <p style={{ margin: 0, fontSize: 13, color: 'rgba(255,255,255,0.78)', lineHeight: 1.55 }}>
+                    Belanja minimal Rp 50.000 di tenant {activeMall.name} mendapat 1 poin tiap Rp 10.000. Poin masuk setelah petugas memeriksa struk.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-gold btn-magnetic"
+                  onClick={() => setShowReceiptClaim(true)}
+                >
+                  <Receipt size={15} /> Klaim Poin Struk Belanja <ArrowRight size={14} />
+                </button>
+              </div>
+
+              {/* INTERACTIVE ARCHITECTURAL MALL FLOOR MAP */}
+              <Suspense fallback={<div style={{ padding: 20, textAlign: 'center', fontSize: 13, color: 'var(--muted)' }}>Memuat peta lantai mall...</div>}>
+                <MallFloorMap
+                  mallId={activeMall.id}
+                  tenants={tenants}
+                  onSelectFloorDirectory={(floorCode) => {
+                    setTenantFloor(floorCode);
+                    setShowAllTenants(true);
+                    directoryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                  onNavigateView={switchView}
+                />
+              </Suspense>
+
+              {/* LIVE ATRIUM EVENTS CALENDAR (FIRESTORE + GOOGLE CALENDAR) */}
+              <AtriumEventsStrip
+                mallName={activeMall.name}
+                events={mallEvents.filter((e) => e.mallId === activeMall.id && e.active !== false)}
+              />
+
+              {/* FREE SHUTTLE TRANSPORT: GRAND BASKO HOTEL / BGM <-> BASKO CITY MALL */}
+              <div style={{ padding: '0 24px 20px' }}>
+                <ShuttleScheduleBar
+                  compact
+                  highlightOrigin={activeMallId === 'basko-city-mall' ? 'bcm' : 'hotel'}
+                  user={user}
+                  memberProfile={memberProfile}
+                  onBooked={refreshAccount}
+                />
+              </div>
+
+              {/* SMART 1-TAP WEEKEND DAY-OUT PLANNER + CINEMA XXI QUICK ACCESS */}
+              <WeekendPlanner onNavigateView={switchView} />
+
             </div>
           </div>
         </main>
@@ -2294,7 +1985,7 @@ export default function App() {
                   BPC Padang · <span className="serif">Padel Indoor Full AC</span>
                 </h1>
                 <p className="section-desc">
-                  Lapangan padel indoor Full AC pertama di atas hotel &amp; mall di Padang (Lt. 4 Grand Basko) — rating 5.0 di AYO.
+                  Dua lapangan padel indoor ber-AC di Lt. 4 Grand Basko.
                 </p>
               </div>
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -2317,13 +2008,13 @@ export default function App() {
                   <span className="section-kicker" style={{ color: 'var(--gold-bright)', marginBottom: 0 }}>
                     Benefit Member Basko Privilege
                   </span>
-                  <h4>Diskon 10% Sesi Padel + Free Akses Gym Hotel</h4>
+                  <h4>Hemat 10% tarif lapangan</h4>
                   <p>
-                    Setiap sesi sudah termasuk 2 dus air mineral 240ml, ruang ganti hot shower, dan parkir langsung di gedung Grand Basko.
+                    Potongan otomatis untuk anggota aktif. Bayar di BPC Padel saat datang.
                   </p>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
                     <button type="button" className="btn btn-gold btn-sm" onClick={() => setMembershipModalTab('card')}>
-                      Daftar Member Gratis
+                      {memberProfile?.active ? 'Kartu Member Saya' : 'Daftar Member Gratis'}
                     </button>
                     <a href="tel:+6282285134179" className="btn btn-outline btn-sm" style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', borderColor: 'rgba(255,255,255,0.22)' }}>
                       <Phone size={13} /> {BPC_PADEL.phone}
@@ -2334,7 +2025,7 @@ export default function App() {
 
               <div className="padel-content">
                 <div>
-                  <span className="section-kicker">{BPC_PADEL.hours} · Rating {BPC_PADEL.rating} ★</span>
+                  <span className="section-kicker">{BPC_PADEL.hours}</span>
                   <h2 style={{ margin: '0 0 8px', fontSize: 28, fontWeight: 800, letterSpacing: '-0.025em' }}>
                     {BPC_PADEL.name}
                   </h2>
@@ -2363,9 +2054,6 @@ export default function App() {
                           <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>{s.note}</span>
                         </div>
                         <div style={{ textAlign: 'right' }}>
-                          <span className="tabular" style={{ fontSize: 11.5, color: 'var(--muted)', textDecoration: 'line-through', display: 'block' }}>
-                            {formatIDR(s.regularPrice)}
-                          </span>
                           <strong className="tabular" style={{ fontSize: 15.5, color: 'var(--brand)' }}>
                             {formatIDR(s.price)}
                           </strong>
@@ -2380,7 +2068,7 @@ export default function App() {
                     Pilih Jam &amp; Booking Court <ArrowRight size={15} />
                   </button>
                   <button type="button" className="btn btn-outline" onClick={() => switchView('hospitality', { propertyId: 'grand-basko-hotel' })}>
-                    Paket Stay &amp; Padel
+                    Lihat kamar hotel
                   </button>
                 </div>
               </div>
@@ -2392,19 +2080,18 @@ export default function App() {
                 highlightOrigin="hotel"
                 user={user}
                 memberProfile={memberProfile}
-                onBooked={(_r, m) => m && handleSaveMemberProfile(m)}
+                onBooked={refreshAccount}
               />
             </div>
 
             <PadelOpenPlayBoard
               user={user}
               memberProfile={memberProfile}
-              onMemberUpdated={(m) => m && handleSaveMemberProfile(m)}
             />
 
             <div style={{ marginTop: 28 }}>
               <span className="section-kicker">Promo &amp; Program Klub</span>
-              <h3 style={{ margin: '0 0 18px', fontSize: 22, fontWeight: 800 }}>Penawaran Aktif BPC Padang</h3>
+              <h3 style={{ margin: '0 0 18px', fontSize: 22, fontWeight: 800 }}>Program BPC Padang</h3>
               <div className="promo-grid-3">
                 {BPC_PADEL.promos.map((pr) => (
                   <div key={pr.title} className="promo-card">
@@ -2454,7 +2141,6 @@ export default function App() {
 
             <div className="unit-pair-header">
               <span className="unit-pair-label">6 Destinasi Ikonik Ranah Minang</span>
-              <span className="unit-pair-sub">Arahkan kursor pada foto untuk tips concierge dari Grand Basko Hotel</span>
             </div>
 
             <div className="tourism-grid">
@@ -2551,7 +2237,7 @@ export default function App() {
                 </div>
               </div>
               <p style={{ fontSize: 13.5, lineHeight: 1.7, maxWidth: 340, margin: 0 }}>
-                Ekosistem resmi Basko Group di Kota Padang: hotel bintang lima, urban resort, dua mall utama, padel indoor Full AC, dan gerbang pariwisata Sumatera Barat.
+                Basko Group di Kota Padang: hotel bintang lima, dua mal, padel indoor Full AC, dan gerbang pariwisata Sumatera Barat.
               </p>
             </div>
 
@@ -2559,7 +2245,7 @@ export default function App() {
               <h5>Hospitality &amp; Sports</h5>
               <ul>
                 <li><a href="/grand-basko-hotel" onClick={(e) => { e.preventDefault(); switchView('hospitality', { propertyId: 'grand-basko-hotel' }); }}>Grand Basko Hotel Padang</a></li>
-                <li><a href="/basko-city-resort" onClick={(e) => { e.preventDefault(); switchView('hospitality', { propertyId: 'basko-city-resort' }); }}>Basko City Resort (Baru)</a></li>
+                <li><a href="/basko-city-resort" onClick={(e) => { e.preventDefault(); switchView('hospitality', { propertyId: 'basko-city-resort' }); }}>Basko Resort (2027)</a></li>
                 <li><a href="/padel-padang" onClick={(e) => { e.preventDefault(); switchView('padel'); }}>BPC Padang — Padel Full AC</a></li>
               </ul>
             </div>
@@ -2567,8 +2253,8 @@ export default function App() {
             <div>
               <h5>Malls, Wisata &amp; Member</h5>
               <ul>
-                <li><a href="/basko-city-mall" onClick={(e) => { e.preventDefault(); switchView('malls', { mallId: 'basko-city-mall' }); }}>Basko City Mall · 83 Tenant</a></li>
-                <li><a href="/basko-grand-mall" onClick={(e) => { e.preventDefault(); switchView('malls', { mallId: 'basko-grand-mall' }); }}>Basko Grand Mall · 39 Tenant</a></li>
+                <li><a href="/basko-city-mall" onClick={(e) => { e.preventDefault(); switchView('malls', { mallId: 'basko-city-mall' }); }}>Basko City Mall</a></li>
+                <li><a href="/basko-grand-mall" onClick={(e) => { e.preventDefault(); switchView('malls', { mallId: 'basko-grand-mall' }); }}>Basko Grand Mall</a></li>
                 <li><a href="/wisata-sumatera-barat" onClick={(e) => { e.preventDefault(); switchView('tourism'); }}>Pariwisata Sumatera Barat</a></li>
                 <li><a href="/basko-privilege" onClick={(e) => { e.preventDefault(); setMembershipModalTab('card'); }}>Daftar Member Basko Privilege</a></li>
               </ul>
@@ -2589,28 +2275,6 @@ export default function App() {
             <span>© 2026 Basko Padang · PT Basko Minang Plaza (Basko Group). Seluruh hak cipta dilindungi.</span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
               <span>Padang, Sumatera Barat, Indonesia</span>
-              <a
-                href="/admin"
-                onClick={(e) => {
-                  e.preventDefault();
-                  switchView('admin', { route: '/admin' });
-                }}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  color: 'var(--gold-bright)',
-                  border: '1px solid rgba(212, 169, 78, 0.45)',
-                  background: 'rgba(212, 169, 78, 0.08)',
-                  padding: '5px 12px',
-                  borderRadius: 999,
-                  fontSize: 12,
-                  fontWeight: 700,
-                  textDecoration: 'none'
-                }}
-              >
-                <ShieldCheck size={13} /> Portal Staf &amp; Admin Backend
-              </a>
             </span>
           </div>
         </div>
@@ -2623,15 +2287,14 @@ export default function App() {
             room={bookingRoom.room}
             initialRatePlan={bookingRoom.ratePlan}
             searchParams={searchParams}
-            nights={nights}
+            remainingUnits={availabilityMap[bookingRoom.room.id]?.remainingUnits}
             user={user}
             memberProfile={memberProfile}
             onClose={() => setBookingRoom(null)}
+            onOpenMembership={() => setMembershipModalTab('card')}
+            onOpenBookings={() => { setBookingRoom(null); setShowMyBookings(true); }}
             onUpdateSearchParams={(patch) => setSearchParams((p) => ({ ...p, ...patch }))}
-            onBookingCreated={(_booking, updatedMember) => {
-              if (updatedMember) handleSaveMemberProfile(updatedMember);
-              refreshAvailability();
-            }}
+            onBookingChanged={() => { refreshAvailability(); refreshAccount(); }}
           />
         )}
 
@@ -2639,9 +2302,8 @@ export default function App() {
           <PadelBookingModal
             user={user}
             memberProfile={memberProfile}
-            onBooked={(_booking, updatedMember) => {
-              if (updatedMember) handleSaveMemberProfile(updatedMember);
-            }}
+            onBooked={refreshAccount}
+            onOpenMembership={() => setMembershipModalTab('card')}
             onClose={() => setShowPadelBooking(false)}
           />
         )}
@@ -2649,12 +2311,9 @@ export default function App() {
         {showMyBookings && (
           <MyBookingsModal
             user={user}
-            bookings={bookings}
-            inquiries={inquiries}
-            onBookingCancelled={(_booking, updatedMember) => {
-              if (updatedMember) handleSaveMemberProfile(updatedMember);
-              refreshAvailability();
-            }}
+            account={account}
+            loadError={accountError}
+            onRefresh={() => { refreshAccount(); refreshAvailability(); }}
             onClose={() => setShowMyBookings(false)}
           />
         )}
@@ -2671,7 +2330,6 @@ export default function App() {
         {membershipModalTab && (
           <MembershipModal
             user={user}
-            bookingsCount={activeBookingsCount}
             initialTab={membershipModalTab}
             memberProfile={memberProfile}
             onSaveProfile={handleSaveMemberProfile}
@@ -2689,9 +2347,9 @@ export default function App() {
           <ReceiptClaimModal
             user={user}
             defaultMallId={activeMallId}
-            onClaimed={(updatedMember) => {
-              if (updatedMember) handleSaveMemberProfile(updatedMember);
-            }}
+            memberProfile={memberProfile}
+            tenants={tenants}
+            onOpenMembership={() => { setShowReceiptClaim(false); setMembershipModalTab('card'); }}
             onClose={() => setShowReceiptClaim(false)}
           />
         )}

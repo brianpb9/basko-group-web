@@ -4,6 +4,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import jsqr from 'jsqr';
+import { qrMatrix } from '../src/lib/qr.js';
 
 import {
   SEED_ROOMS,
@@ -11,7 +13,8 @@ import {
   SEED_MALL_PROMOS,
   TENANT_LOGO_PRESETS,
   SEED_MALL_EVENTS,
-  BOOKING_ADDONS
+  BOOKING_ADDONS,
+  BPC_PADEL
 } from '../src/data/seedData.js';
 import { getTenantBrandInfo, TENANT_BRAND_REGISTRY } from '../src/data/tenantBrands.js';
 import {
@@ -29,6 +32,7 @@ import {
   PAYMENT_CHANNELS,
   resolvePaymentChannel,
   createGatewayPayment,
+  getGatewayConfig,
   verifyXenditWebhook,
   verifyDuitkuWebhook,
   buildPmsBookingPayload
@@ -88,6 +92,7 @@ test('Authoritative quote covers rate plans, ecosystem bundles, promo codes, 11%
   const q2 = computeAuthoritativeQuote({
     room,
     ratePlan: 'member_rate',
+    memberTier: 'Platinum',
     checkIn: '2027-02-10',
     checkOut: '2027-02-13',
     roomsCount: 2,
@@ -159,11 +164,11 @@ test('Guest, Inquiry, and BPC Padel validators & pricing', () => {
   assert.equal(getPadelHourPrice(19).price, 350000);
 });
 
-test('Payment gateway channel resolution, sandbox creation, webhook verification & PMS payload', async () => {
+test('Payment gateway channel resolution, demo creation, webhook verification & PMS payload', async () => {
   assert.ok(PAYMENT_CHANNELS.length >= 8);
   assert.equal(resolvePaymentChannel('qris').id, 'qris');
-  assert.equal(resolvePaymentChannel('unknown', 'credit_card').id, 'credit_card');
-  assert.equal(resolvePaymentChannel('unknown', 'pay_at_hotel').id, 'pay_at_hotel');
+  assert.equal(resolvePaymentChannel('', 'credit_card').id, 'credit_card');
+  assert.equal(resolvePaymentChannel('unknown', 'pay_at_hotel'), null);
 
   const mockBooking = {
     id: 'bk_test_1',
@@ -192,22 +197,14 @@ test('Payment gateway channel resolution, sandbox creation, webhook verification
     paymentMethod: 'virtual_account'
   };
 
-  const qrisPay = await createGatewayPayment({
-    booking: mockBooking,
-    channel: resolvePaymentChannel('qris'),
-    baseUrl: 'https://basko-group.example.com'
-  });
-  assert.equal(qrisPay.status, 'pending');
-  assert.ok(qrisPay.qrString?.includes('BASKOPADANG'));
+  const cfg = getGatewayConfig({ BASKO_DEMO: '1' });
+  const demoPay = await createGatewayPayment({ booking: mockBooking, channel: resolvePaymentChannel('va_bca'), baseUrl: '', cfg });
+  assert.equal(demoPay.status, 'pending');
+  // Demo tidak boleh memunculkan nomor VA atau QRIS yang bisa dikira tujuan transfer.
+  assert.equal(demoPay.vaNumber, null);
+  assert.equal(demoPay.qrString, null);
 
-  const vaPay = await createGatewayPayment({
-    booking: mockBooking,
-    channel: resolvePaymentChannel('va_bca'),
-    baseUrl: 'https://basko-group.example.com'
-  });
-  assert.ok(vaPay.vaNumber?.startsWith('39018'));
-
-  const pmsPayload = buildPmsBookingPayload(mockBooking, vaPay, 'reservation.created');
+  const pmsPayload = buildPmsBookingPayload(mockBooking, demoPay, 'reservation.created');
   assert.equal(pmsPayload.property.code, 'GBH-PDG');
   assert.equal(pmsPayload.pricing.totalPrice, 1665000);
 
@@ -256,23 +253,12 @@ test('Payment gateway channel resolution, sandbox creation, webhook verification
 
 test('Catalog, tenant promos, events, brand URLs & disk visual assets integrity', () => {
   const tenantIds = new Set(SEED_TENANTS.map((t) => t.id));
-  assert.ok(SEED_TENANTS.length >= 120, `Expected >=120 real tenants, got ${SEED_TENANTS.length}`);
-
-  // Every seed mall promo must match a real tenant ID and existing logo on disk
-  for (const promo of SEED_MALL_PROMOS) {
-    assert.ok(
-      tenantIds.has(promo.tenantId),
-      `Promo ${promo.id} references unknown tenantId "${promo.tenantId}"`
-    );
-    assert.ok(
-      promo.mallId === 'basko-city-mall' || promo.mallId === 'basko-grand-mall',
-      `Invalid mallId on promo ${promo.id}`
-    );
-    if (promo.logoUrl && promo.logoUrl.startsWith('/')) {
-      const diskPath = path.join(ROOT_DIR, 'public', promo.logoUrl);
-      assert.ok(fs.existsSync(diskPath), `Missing promo logo file on disk: ${promo.logoUrl}`);
-    }
-  }
+  assert.ok(SEED_TENANTS.length >= 110, `Expected >=110 tenants, got ${SEED_TENANTS.length}`);
+  assert.equal(tenantIds.has('bgm-15'), false, 'Tenant yang tidak diperpanjang tidak boleh tampil');
+  assert.ok(SEED_ROOMS.every((r) => r.propertyId === 'grand-basko-hotel'), 'Resort belum boleh dijual');
+  // Isi contoh wajib bertanda contoh dan tidak memakai merek sungguhan.
+  for (const item of [...SEED_MALL_PROMOS, ...SEED_MALL_EVENTS]) assert.equal(item.sample, true);
+  for (const s of BPC_PADEL.sessions) assert.equal(getPadelHourPrice(Number(s.time.slice(0, 2))).price, s.price);
 
   // Every logo preset SVG must exist on disk and be valid SVG
   assert.ok(TENANT_LOGO_PRESETS.length >= 28, `Expected >=28 SVG presets, got ${TENANT_LOGO_PRESETS.length}`);
@@ -297,12 +283,6 @@ test('Catalog, tenant promos, events, brand URLs & disk visual assets integrity'
   const uniqlo = getTenantBrandInfo('UNIQLO');
   assert.equal(uniqlo.logoUrl, '/images/logos/uniqlo.svg');
   assert.ok(uniqlo.websiteUrl.startsWith('https://'));
-
-  // Atrium events valid
-  assert.ok(SEED_MALL_EVENTS.length >= 4);
-  for (const ev of SEED_MALL_EVENTS) {
-    assert.ok(ev.title && ev.dateLabel && ev.location);
-  }
 
   // Zero Haluan / Media references in catalog
   const dump = JSON.stringify({ SEED_ROOMS, SEED_MALL_PROMOS, SEED_MALL_EVENTS }).toLowerCase();
@@ -351,19 +331,24 @@ test('Basko Free Shuttle schedule & live WIB next-departure calculation', async 
   assert.equal(next2.isTomorrow, true);
 });
 
-test('Courtside Open Play seeds & Free Shuttle Boarding Pass capacity/code validation', async () => {
-  const { SEED_PADEL_OPEN_MATCHES, generateShuttleCode } = await import('../src/server/bookingService.js');
-  const { FREE_SHUTTLE_CAPACITY } = await import('../src/data/shuttleSchedule.js');
-
-  assert.equal(FREE_SHUTTLE_CAPACITY, 14);
-  assert.ok(SEED_PADEL_OPEN_MATCHES.length >= 3);
-  for (const m of SEED_PADEL_OPEN_MATCHES) {
-    assert.ok(m.title && m.level && m.timeLabel);
-    assert.ok(m.players.length < m.maxPlayers, `Seed open match ${m.id} must have open slots`);
-    assert.ok(m.pricePerPlayer > 50000);
+test('Kode QR bisa dipindai dan berisi kode yang benar', () => {
+  for (const code of ['BSK-2701-K7M2QX', 'https://example.test/v?c=BPC-2701-ABCDEF']) {
+    const { size, isDark } = qrMatrix(code);
+    const scale = 4, quiet = 4, side = (size + quiet * 2) * scale;
+    const px = new Uint8ClampedArray(side * side * 4).fill(255);
+    for (let y = 0; y < side; y += 1) for (let x = 0; x < side; x += 1) {
+      const r = Math.floor(y / scale) - quiet, c = Math.floor(x / scale) - quiet;
+      if (r >= 0 && c >= 0 && r < size && c < size && isDark(r, c)) px.fill(0, (y * side + x) * 4, (y * side + x) * 4 + 3);
+    }
+    assert.equal((jsqr.default || jsqr)(px, side, side)?.data, code);
   }
-  const passCode = generateShuttleCode();
-  assert.match(passCode, /^SHL-\d{4}-\d{4}$/);
+});
+
+test('Aturan Firestore menutup semua tulisan dari browser', () => {
+  const rules = fs.readFileSync(path.join(ROOT_DIR, 'firestore.rules'), 'utf8');
+  const grants = rules.match(/allow [^;]+;/g);
+  assert.ok(grants.length >= 8);
+  for (const g of grants) if (/write|create|update|delete/.test(g)) assert.match(g, /: if false;$/);
 });
 
 test('Every MEDIA.<key> referenced across src/ exists in seedData.MEDIA and on disk', async () => {
