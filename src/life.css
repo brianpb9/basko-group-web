@@ -158,6 +158,11 @@ button.lf-row:disabled { cursor: default; opacity: 0.7; }
 .concierge-fab { width: 48px; height: 48px; padding: 0; justify-content: center; }
 .concierge-fab span { display: none; }
 @media (max-width: 1340px) { .navbar .brand-sub { display: none; } }
+/* Enam menu dan dua tombol baru muat di atas 1180px; di bawahnya menu pindah ke tombol menu. */
+@media (min-width: 769px) and (max-width: 1180px) {
+  .navbar .unit-nav { display: none; }
+  .navbar .mobile-menu-btn { display: inline-flex; }
+}
 
 @media (max-width: 960px) {
   .lf-cal-layout { grid-template-columns: minmax(0, 1fr); }
