@@ -18,12 +18,12 @@ export default function FloatingConcierge({
   onOpenMembership
 }) {
   return (
-    <div className="concierge-dock" aria-label="Basko Padang Digital Concierge">
+    <div className="concierge-dock" aria-label="Basko Lifestyle Digital Concierge">
       {open && (
         <div className="concierge-popover" role="dialog" aria-label="Layanan Cepat Basko Concierge">
           <div className="concierge-pop-head">
             <div>
-              <span className="concierge-kicker">Basko Padang Concierge</span>
+              <span className="concierge-kicker">Basko Lifestyle Concierge</span>
               <h4>Mau ke mana hari ini?</h4>
             </div>
             <button
@@ -111,7 +111,7 @@ export default function FloatingConcierge({
               <span className="concierge-icon wa"><MessageCircle size={16} /></span>
               <span className="concierge-text">
                 <strong>Chat WhatsApp Concierge</strong>
-                <span>Tanya petugas Basko Padang</span>
+                <span>Tanya petugas Basko Lifestyle</span>
               </span>
               <ArrowRight size={14} />
             </a>

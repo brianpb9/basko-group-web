@@ -65,7 +65,7 @@ export default function ShuttleScheduleBar({ compact = false, defaultExpanded = 
 
   const primaryNext = nextDepartures[activeRouteId] || nextDepartures['hotel-to-bcm'];
   const waHref = `https://wa.me/${FREE_SHUTTLE_INFO.conciergeWa}?text=${encodeURIComponent(
-    'Halo Concierge Basko Padang, saya ingin konfirmasi kursi Basko Free Shuttle (Grand Basko Hotel / BGM ⇄ Basko City Mall).'
+    'Halo Concierge Basko Lifestyle, saya ingin konfirmasi kursi Basko Free Shuttle (Grand Basko Hotel / BGM ⇄ Basko City Mall).'
   )}`;
 
   // Jam keberangkatan dibandingkan dengan jam Padang, bukan jam perangkat.

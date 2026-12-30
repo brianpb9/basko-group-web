@@ -760,7 +760,7 @@ export default function AdminDashboard({
           <div className="admin-gate-auth" style={{ borderRadius: 20 }}>
             <h1 style={{ margin: '0 0 8px', fontSize: 24, fontWeight: 800 }}>Masuk admin</h1>
             <p style={{ margin: '0 0 16px', fontSize: 14, color: 'var(--ink-2)', lineHeight: 1.6 }}>
-              {forbidden ? `Akun ${user?.email} belum punya akses admin.` : 'Khusus petugas Basko Padang. Gunakan akun Google yang sudah didaftarkan.'}
+              {forbidden ? `Akun ${user?.email} belum punya akses admin.` : 'Khusus petugas Basko Lifestyle. Gunakan akun Google yang sudah didaftarkan.'}
             </p>
             {!forbidden && <SignInError error={errorMsg} style={{ marginBottom: 14 }} />}
             <div style={{ display: 'grid', gap: 10 }}>

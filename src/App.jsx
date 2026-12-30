@@ -13,6 +13,7 @@ import {
   Phone,
   Mail,
   ChevronDown,
+  ChevronRight,
   Award,
   ShieldCheck,
   Utensils,
@@ -77,6 +78,7 @@ const InquiryModal = lazy(() => import('./components/InquiryModal.jsx'));
 const MembershipModal = lazy(() => import('./components/MembershipModal.jsx'));
 const PadelBookingModal = lazy(() => import('./components/PadelBookingModal.jsx'));
 const EventsView = lazy(() => import('./components/EventsView.jsx'));
+const SynergyView = lazy(() => import('./components/SynergyView.jsx'));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard.jsx'));
 const MallFloorMap = lazy(() => import('./components/MallFloorMap.jsx'));
 const ReceiptClaimModal = lazy(() => import('./components/ReceiptClaimModal.jsx'));
@@ -617,12 +619,12 @@ export default function App() {
           >
             <img src="/images/basko-logo.png" alt="" className="brand-logo" width="40" height="40" />
             <div className="brand-text">
-              <span className="brand-name">BASKO PADANG</span>
+              <span className="brand-name">BASKO LIFESTYLE</span>
               <span className="brand-sub">Basko Group · Sumatera Barat</span>
             </div>
           </a>
 
-          <nav className="unit-nav" aria-label="Destinasi Basko Padang">
+          <nav className="unit-nav" aria-label="Menu Basko Lifestyle">
             <a
               href="/"
               id="nav-group"
@@ -725,10 +727,11 @@ export default function App() {
 
         {mobileMenuOpen && (
           <div style={{ padding: '14px 20px 20px', borderTop: '1px solid var(--border)', background: 'var(--surface)', display: 'grid', gap: 10 }}>
-            <button type="button" className="btn btn-outline" onClick={() => switchView('group')}>Beranda Basko Padang</button>
+            <button type="button" className="btn btn-outline" onClick={() => switchView('group')}>Beranda</button>
             <button type="button" className="btn btn-outline" onClick={() => switchView('hospitality')}>Hotel &amp; Resort</button>
             <button type="button" className="btn btn-outline" onClick={() => switchView('malls', { mallId: 'basko-city-mall' })}>Basko City Mall &amp; Grand Mall</button>
             <button type="button" className="btn btn-outline" onClick={() => switchView('events')}>Kalender event</button>
+            <button type="button" className="btn btn-outline" onClick={() => switchView('synergy')}>Satu kartu, semua Basko</button>
             <button type="button" className="btn btn-outline" onClick={() => switchView('padel')}>BPC Padel Padang (Lt. 4 Full AC)</button>
             <button type="button" className="btn btn-outline" onClick={() => switchView('tourism')}>Pariwisata Sumatera Barat</button>
             <button
@@ -768,8 +771,10 @@ export default function App() {
                   ? 'BPC Padang — Padel Indoor Full AC'
                   : activeView === 'events'
                   ? 'Event di mal, hotel, dan padel'
+                  : activeView === 'synergy'
+                  ? 'Basko Privilege di semua unit'
                   : activeView === 'admin'
-                  ? 'Dashboard Operasional & Backend Basko Padang'
+                  ? 'Dashboard Operasional & Backend Basko Lifestyle'
                   : 'Pariwisata Sumatera Barat'}
               </strong>
             </span>
@@ -931,6 +936,16 @@ export default function App() {
                   </div>
                 </div>
               </div>
+            </div>
+          </section>
+
+          <section className="section-tight">
+            <div className="container">
+              <button type="button" className="syn-strip" onClick={() => switchView('synergy')}>
+                <span className="lf-row-text"><b>Satu kartu, semua Basko</b><small>Hitung poin dan hematnya</small></span>
+                <span className="syn-strip-icons" aria-hidden="true">{[BedDouble, ShoppingBag, Trophy, Bus].map((Icon, i) => <span key={i} className="lf-ico"><Icon size={19} /></span>)}</span>
+                <ChevronRight size={20} className="lf-chev" aria-hidden="true" />
+              </button>
             </div>
           </section>
 
@@ -1282,7 +1297,7 @@ export default function App() {
                 <div>
                   <span className="section-kicker">Informasi Pengunjung</span>
                   <h2 className="section-title">
-                    Pertanyaan Seputar <span className="serif">Basko Padang</span>
+                    Pertanyaan Seputar <span className="serif">Basko Lifestyle</span>
                   </h2>
                 </div>
               </div>
@@ -1411,6 +1426,10 @@ export default function App() {
                     <Calendar size={14} />
                     {formatDate(searchParams.checkIn)} – {formatDate(searchParams.checkOut)} · {nights} malam
                   </div>
+                  {/* Rancangan: stok dan harga kamar nanti dari sistem hotel. Belum tersambung, jadi hanya tampil di demo. */}
+                  {IS_DEMO && !isResortView && (
+                    <span className="hotel-link"><Building2 size={15} aria-hidden="true" /> Tersambung sistem hotel <em className="lf-tag">Contoh</em></span>
+                  )}
                   <select
                     aria-label="Urutkan kamar"
                     style={{ border: '1px solid var(--border-strong)', borderRadius: 10, padding: '8px 12px', fontSize: 13, fontWeight: 600, background: 'var(--surface)' }}
@@ -2325,6 +2344,27 @@ export default function App() {
         </main>
       )}
 
+      {activeView === 'synergy' && (
+        <Suspense fallback={<div className="lf-page">Memuat…</div>}>
+          <SynergyView
+            rooms={rooms}
+            memberProfile={memberProfile}
+            onCard={() => setMembershipModalTab('card')}
+            onOpen={{
+              hotel: () => switchView('hospitality', { propertyId: 'grand-basko-hotel' }),
+              cityMall: () => switchView('malls', { mallId: 'basko-city-mall' }),
+              grandMall: () => switchView('malls', { mallId: 'basko-grand-mall' }),
+              padel: () => switchView('padel'),
+              shuttle: () => {
+                switchView('group');
+                setTimeout(openShuttle, 150);
+              },
+              resort: () => switchView('hospitality', { propertyId: RESORT_ID })
+            }}
+          />
+        </Suspense>
+      )}
+
       {activeView === 'events' && (
         <Suspense fallback={<div className="lf-page">Memuat kalender…</div>}>
           <EventsView
@@ -2344,7 +2384,7 @@ export default function App() {
       {/* VIEW 6: DASHBOARD OPERASIONAL & BACKEND (`/admin`)                    */}
       {/* ===================================================================== */}
       {activeView === 'admin' && (
-        <Suspense fallback={<div style={{ padding: 60, textAlign: 'center', fontSize: 14, color: 'var(--muted)' }}>Memuat Dashboard Operasional Basko Padang...</div>}>
+        <Suspense fallback={<div style={{ padding: 60, textAlign: 'center', fontSize: 14, color: 'var(--muted)' }}>Memuat Dashboard Operasional Basko Lifestyle...</div>}>
           <AdminDashboard
             user={user}
             onBackHome={() => switchView('group')}
@@ -2370,7 +2410,7 @@ export default function App() {
               <div className="brand-lockup" style={{ marginBottom: 14 }}>
                 <img src="/images/basko-logo.png" alt="" className="brand-logo" width="40" height="40" />
                 <div className="brand-text">
-                  <span className="brand-name" style={{ color: '#fff' }}>BASKO PADANG</span>
+                  <span className="brand-name" style={{ color: '#fff' }}>BASKO LIFESTYLE</span>
                   <span className="brand-sub" style={{ color: 'rgba(255,255,255,0.55)' }}>Basko Group · Sumatera Barat</span>
                 </div>
               </div>
@@ -2394,6 +2434,7 @@ export default function App() {
                 <li><a href="/basko-city-mall" onClick={(e) => { e.preventDefault(); switchView('malls', { mallId: 'basko-city-mall' }); }}>Basko City Mall</a></li>
                 <li><a href="/basko-grand-mall" onClick={(e) => { e.preventDefault(); switchView('malls', { mallId: 'basko-grand-mall' }); }}>Basko Grand Mall</a></li>
                 <li><a href="/event-padang" onClick={(e) => { e.preventDefault(); switchView('events'); }}>Kalender Event</a></li>
+                <li><a href="/sinergi-basko" onClick={(e) => { e.preventDefault(); switchView('synergy'); }}>Satu Kartu, Semua Basko</a></li>
                 <li><a href="/wisata-sumatera-barat" onClick={(e) => { e.preventDefault(); switchView('tourism'); }}>Pariwisata Sumatera Barat</a></li>
                 <li><a href="/basko-privilege" onClick={(e) => { e.preventDefault(); setMembershipModalTab('card'); }}>Daftar Member Basko Privilege</a></li>
               </ul>
@@ -2411,7 +2452,7 @@ export default function App() {
           </div>
 
           <div className="footer-bottom">
-            <span>© 2026 Basko Padang · PT Basko Minang Plaza (Basko Group). Seluruh hak cipta dilindungi.</span>
+            <span>© 2026 Basko Lifestyle · PT Basko Minang Plaza (Basko Group). Seluruh hak cipta dilindungi.</span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
               <span>Padang, Sumatera Barat, Indonesia</span>
             </span>

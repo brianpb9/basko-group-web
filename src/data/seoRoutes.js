@@ -40,7 +40,7 @@ export const PADANG_FAQS = [
   },
   {
     q: 'Apakah tersedia transportasi gratis (Free Shuttle) dari Grand Basko Hotel / BGM ke Basko City Mall?',
-    a: 'Ya. Basko Padang menyediakan layanan Basko Free Shuttle ber-AC GRATIS (Rp 0) yang berangkat rutin setiap 90 menit: dari Lobby Grand Basko Hotel / Pintu Utama Basko Grand Mall menuju Basko City Mall (Jl. Bypass KM 9) pukul 10.00, 11.30, 13.00, 14.30, 16.00, 17.30, 19.00, dan 20.30 WIB, serta jadwal pulang dari Basko City Mall pukul 10.45 hingga 21.30 WIB (±15–20 menit). Cukup tunjukkan kunci kamar hotel, E-Voucher Booking, atau Kartu Digital Basko Privilege.'
+    a: 'Ya. Basko Group menyediakan layanan Basko Free Shuttle ber-AC GRATIS (Rp 0) yang berangkat rutin setiap 90 menit: dari Lobby Grand Basko Hotel / Pintu Utama Basko Grand Mall menuju Basko City Mall (Jl. Bypass KM 9) pukul 10.00, 11.30, 13.00, 14.30, 16.00, 17.30, 19.00, dan 20.30 WIB, serta jadwal pulang dari Basko City Mall pukul 10.45 hingga 21.30 WIB (±15–20 menit). Cukup tunjukkan kunci kamar hotel, E-Voucher Booking, atau Kartu Digital Basko Privilege.'
   },
   {
     q: 'Apakah Grand Basko Hotel menyediakan panduan & concierge wisata Sumatera Barat?',
@@ -51,7 +51,7 @@ export const PADANG_FAQS = [
 export const SEO_ROUTES = {
   '/': {
     view: 'group',
-    title: 'Basko Padang — Ekosistem Hotel Bintang 5, Mall, Padel & Wisata Sumatera Barat',
+    title: 'Basko Lifestyle — Ekosistem Hotel Bintang 5, Mall, Padel & Wisata Sumatera Barat',
     description:
       'Portal resmi Basko Group di Padang, Sumatera Barat. Pesan kamar Grand Basko Hotel, direktori tenant Basko City Mall & Grand Mall, BPC Padel indoor Full AC, kartu member Basko Privilege, dan panduan Pariwisata Sumbar.',
     keywords:
@@ -164,6 +164,16 @@ export const SEO_ROUTES = {
     priority: '0.85',
     changefreq: 'daily'
   },
+  '/sinergi-basko': {
+    view: 'synergy',
+    title: 'Satu Kartu untuk Semua Basko — Hotel, Mal, Padel & Shuttle | Basko Privilege',
+    description:
+      'Satu kartu Basko Privilege untuk Grand Basko Hotel, Basko City Mall, Basko Grand Mall, BPC Padel, dan shuttle gratis. Hitung poin dan hematnya.',
+    keywords: 'Basko Privilege, kartu member Basko, poin Basko, member hotel Padang, member mall Padang',
+    image: '/images/hero-hotel.jpg',
+    priority: '0.8',
+    changefreq: 'monthly'
+  },
   '/basko-privilege': {
     view: 'group',
     openMembership: true,
@@ -179,8 +189,8 @@ export const SEO_ROUTES = {
   '/admin': {
     view: 'admin',
     noindex: true,
-    title: 'Dashboard Operasional & Reservasi — Basko Padang',
-    description: 'Portal internal manajemen reservasi kamar, pembayaran Xendit/Duitku, BPC Padel, member Basko Privilege, dan inquiry Basko Padang.',
+    title: 'Dashboard Operasional & Reservasi — Basko Lifestyle',
+    description: 'Portal internal manajemen reservasi kamar, pembayaran Xendit/Duitku, BPC Padel, member Basko Privilege, dan inquiry Basko Lifestyle.',
     keywords: 'Basko Padang Admin, Operations Dashboard',
     image: '/images/hero-hotel.jpg',
     priority: '0.1',
@@ -206,6 +216,7 @@ export function routeForView(view, opts = {}) {
   if (view === 'padel') return '/padel-padang';
   if (view === 'tourism') return '/wisata-sumatera-barat';
   if (view === 'events') return '/event-padang';
+  if (view === 'synergy') return '/sinergi-basko';
   if (view === 'admin') return '/admin';
   return '/';
 }
@@ -219,8 +230,8 @@ export function buildJsonLd(pathname, origin = SITE_ORIGIN) {
   const baseOrg = {
     '@context': 'https://schema.org',
     '@type': 'Organization',
-    name: 'Basko Padang (Basko Group Sumatera Barat)',
-    alternateName: ['Basko Group Padang', 'PT Basko Minang Plaza'],
+    name: 'Basko Lifestyle (Basko Group Sumatera Barat)',
+    alternateName: ['Basko Padang', 'Basko Group Padang', 'PT Basko Minang Plaza'],
     url: origin,
     logo: `${origin}/images/basko-logo.png`,
     telephone: '+62-751-4488888',
@@ -351,7 +362,7 @@ export function buildJsonLd(pathname, origin = SITE_ORIGIN) {
       '@context': 'https://schema.org',
       '@type': 'BreadcrumbList',
       itemListElement: [
-        { '@type': 'ListItem', position: 1, name: 'Basko Padang', item: origin },
+        { '@type': 'ListItem', position: 1, name: 'Basko Lifestyle', item: origin },
         { '@type': 'ListItem', position: 2, name: meta.title.split(' — ')[0], item: fullUrl }
       ]
     });

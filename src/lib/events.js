@@ -54,7 +54,7 @@ export function googleCalendarUrl(ev) {
   const stamp = (iso) => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
   return `https://calendar.google.com/calendar/render?${new URLSearchParams({
     action: 'TEMPLATE',
-    text: `${ev.title} — Basko Padang`,
+    text: `${ev.title} — Basko Lifestyle`,
     dates: `${stamp(ev.startIso)}/${stamp(ev.endIso)}`,
     details: `${ev.desc || ''}${ev.ctaNote ? `\n\n${ev.ctaNote}` : ''}`,
     location: ev.location || eventPlace(ev.mallId).name

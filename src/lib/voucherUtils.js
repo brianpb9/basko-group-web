@@ -86,7 +86,7 @@ export function downloadBookingCalendarIcs(booking) {
   const ics = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Basko Padang//Direct Booking//ID',
+    'PRODID:-//Basko Lifestyle//Direct Booking//ID',
     'CALSCALE:GREGORIAN',
     'BEGIN:VEVENT',
     `UID:${uid}`,
