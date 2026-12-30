@@ -5401,6 +5401,9 @@ textarea {
   .weekend-stops-grid {
     grid-template-columns: 1fr;
   }
+  .footer {
+    padding-bottom: 84px;
+  }
 }
 
 

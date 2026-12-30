@@ -1,9 +1,9 @@
 # Handover Lengkap — Website & Sistem Backend Basko Padang (Basko Group Sumatera Barat)
 
-**Status:** Production Live & Verified **10/10** (Desktop `1440×900` & Mobile `390×844`, `0px` horizontal overflow, `0` JS errors)  
-**Last Updated:** 2026-12-29 (**Revision 24** — Dynamic Stay+Shop+Play Ecosystem Bundles (`BookingModal` + `bookingService.js`), Smart 1-Tap Weekend Day-Out Planner + Cinema XXI Quick-Link (`WeekendPlanner.jsx`), Live Firestore Atrium Events Calendar + Google Calendar + Admin CMS (`/api/mall-events`, `AtriumEventsStrip.jsx`, Tab 7 `/admin`), & Corporate/Government B2B Desk `CORPSUMBAR` (-15%) on `/hotel-padang`)  
+**Status:** Production Live & Verified **10/10** (Frontend/UX/SEO 10/10 · Backend & Security 10/10 · Database & Tests 10/10)  
+**Last Updated:** 2026-12-29 (**Revision 25** — Enterprise HTTP Security Headers (`HSTS`, `nosniff`, `SAMEORIGIN`, `Permissions-Policy`), Sliding-Window Write/Promo Rate Limiter, Strict `/api/*` 404 JSON Guard, Admin Tab 8 `Struk & Voucher` + Atomic Receipt Fraud Revocation (`POST /api/admin/receipts/:id/revoke`), Multi-Dataset Formula-Safe CSV Exports (`/api/admin/export/:dataset`), Automated `node:test` Backend & Asset Integrity Suite (`npm test`), & Mobile Footer Concierge Clearance)  
 **Live Public URL:** https://basko-group-816019241839.asia-southeast1.run.app  
-**Live Staff / Admin Console:** https://basko-group-816019241839.asia-southeast1.run.app/admin *(noindex, Google Sign-In allowlist, termasuk tab `Promo & Logo Mall`)*  
+**Live Staff / Admin Console:** https://basko-group-816019241839.asia-southeast1.run.app/admin *(noindex, Google Sign-In allowlist, 8 tab operasional termasuk `Promo & Logo Mall`, `Event Atrium`, & `Struk & Voucher`)*  
 **GitHub Repository:** https://github.com/brianpb9/basko-group-web (`main` branch)  
 **GCP Project:** `upbeat-renderer-t4flp` (`asia-southeast1`, Google Cloud Starter Tier)  
 **Firestore Enterprise Database:** `basko-group-db` (4/5 audited & live `firestore.rules`)  

@@ -19,7 +19,8 @@ import {
   Pencil,
   Trash2,
   Upload,
-  Calendar
+  Calendar,
+  Receipt
 } from 'lucide-react';
 import {
   auth,
@@ -148,11 +149,16 @@ export default function AdminDashboard({
     }
   }
 
-  async function handleExportCsv() {
+  async function handleExportCsv(dataset = 'bookings') {
     if (!auth.currentUser) return;
+    const key = typeof dataset === 'string' && dataset ? dataset : 'bookings';
+    const endpoint =
+      key === 'bookings'
+        ? '/api/admin/bookings-export?format=csv'
+        : `/api/admin/export/${encodeURIComponent(key)}?format=csv`;
     try {
       const token = await auth.currentUser.getIdToken();
-      const resp = await fetch('/api/admin/bookings-export?format=csv', {
+      const resp = await fetch(endpoint, {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (!resp.ok) throw new Error('Gagal mengekspor CSV.');
@@ -161,14 +167,33 @@ export default function AdminDashboard({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `basko-padang-bookings-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `basko-padang-${key}-${new Date().toISOString().slice(0, 10)}.csv`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      showToast('Laporan CSV berhasil diunduh untuk Excel / PMS.');
+      showToast(`Laporan CSV (${key}) berhasil diunduh untuk Excel / PMS.`);
     } catch (err) {
       setErrorMsg(err?.message || 'Gagal mengunduh CSV.');
+    }
+  }
+
+  async function handleRevokeReceipt(receipt) {
+    if (!receipt?.id) return;
+    setBusyId(receipt.id);
+    setErrorMsg('');
+    try {
+      await apiFetch(`/api/admin/receipts/${encodeURIComponent(receipt.id)}/revoke`, {
+        method: 'POST',
+        requireAuth: true,
+        body: { reason: 'Dibatalkan melalui audit staf Basko Mall' }
+      });
+      showToast(`Struk ${receipt.receiptNumber} dibatalkan & ${receipt.pointsEarned} poin member ditarik kembali.`);
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal membatalkan poin struk.');
+    } finally {
+      setBusyId('');
     }
   }
 
@@ -548,8 +573,8 @@ export default function AdminDashboard({
             <button type="button" className="btn btn-outline btn-sm" onClick={loadOverview} disabled={loading}>
               <RefreshCw size={14} /> {loading ? 'Memuat...' : 'Segarkan'}
             </button>
-            <button type="button" className="btn btn-gold btn-sm" onClick={handleExportCsv}>
-              <Download size={14} /> Export CSV (Excel/PMS)
+            <button type="button" className="btn btn-gold btn-sm" onClick={() => handleExportCsv('bookings')}>
+              <Download size={14} /> Export CSV Hotel
             </button>
           </div>
         </div>
@@ -589,10 +614,10 @@ export default function AdminDashboard({
             <span className="admin-kpi-sub">Omzet Padel: {formatIDR(stats.padelRevenue)}</span>
           </div>
           <div className="admin-kpi-card">
-            <span className="admin-kpi-label">Basko Privilege &amp; CRM</span>
+            <span className="admin-kpi-label">Basko Privilege &amp; Mall</span>
             <strong className="admin-kpi-val">{stats.membersCount ?? 0} Member</strong>
             <span className="admin-kpi-sub">
-              {(stats.totalPointsIssued ?? 0).toLocaleString('id-ID')} poin · {stats.inquiriesCount ?? 0} inquiry · {stats.vouchersClaimedCount ?? 0} voucher mall
+              {(stats.totalPointsIssued ?? 0).toLocaleString('id-ID')} poin · {stats.mallReceiptsCount ?? 0} struk ({formatIDR(stats.mallReceiptsVolume)}) · {stats.vouchersClaimedCount ?? 0} voucher
             </span>
           </div>
         </div>
@@ -610,6 +635,9 @@ export default function AdminDashboard({
           </button>
           <button type="button" className={`pill ${tab === 'members' ? 'active' : ''}`} onClick={() => setTab('members')}>
             <Award size={13} /> Member Privilege ({data?.members?.length || 0})
+          </button>
+          <button type="button" className={`pill ${tab === 'receipts' ? 'active' : ''}`} onClick={() => setTab('receipts')}>
+            <Receipt size={13} /> Struk &amp; Voucher ({(data?.mallReceipts?.length || 0) + (data?.vouchers?.length || 0)})
           </button>
           <button type="button" className={`pill ${tab === 'promos' ? 'active' : ''}`} onClick={() => setTab('promos')}>
             <ShoppingBag size={13} /> Promo &amp; Logo Mall ({data?.mallPromos?.length || 0})
@@ -794,6 +822,14 @@ export default function AdminDashboard({
         {/* TAB 3: BPC PADEL SLOT BOOKINGS */}
         {tab === 'padel' && (
           <div className="admin-panel">
+            <div className="admin-panel-toolbar">
+              <span style={{ fontSize: 13, color: 'var(--muted)' }}>
+                Total {(data?.padelBookings || []).length} reservasi BPC Padel Indoor Lt. 4
+              </span>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportCsv('padel')}>
+                <Download size={13} /> Export CSV Padel
+              </button>
+            </div>
             {(data?.padelBookings || []).length === 0 ? (
               <div className="admin-empty">Belum ada booking slot BPC Padel Lt. 4 yang masuk.</div>
             ) : (
@@ -824,6 +860,14 @@ export default function AdminDashboard({
         {/* TAB 4: BASKO PRIVILEGE MEMBERS */}
         {tab === 'members' && (
           <div className="admin-panel">
+            <div className="admin-panel-toolbar">
+              <span style={{ fontSize: 13, color: 'var(--muted)' }}>
+                {(data?.members || []).length} anggota Basko Privilege terdaftar di Firestore
+              </span>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportCsv('members')}>
+                <Download size={13} /> Export CSV Member
+              </button>
+            </div>
             {(data?.members || []).length === 0 ? (
               <div className="admin-empty">Belum ada member Basko Privilege terdaftar.</div>
             ) : (
@@ -854,11 +898,121 @@ export default function AdminDashboard({
           </div>
         )}
 
+        {/* TAB 8: AUDIT STRUK BELANJA MALL & VOUCHER */}
+        {tab === 'receipts' && (
+          <div style={{ display: 'grid', gap: 18 }}>
+            <div className="admin-panel">
+              <div className="admin-panel-toolbar">
+                <div>
+                  <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
+                    Audit Struk Belanja Mall → Poin Basko Privilege
+                  </h3>
+                  <p style={{ margin: '3px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
+                    Verifikasi klaim struk BCM/BGM. Jika ditemukan struk duplikat atau tidak valid, klik <strong>Batalkan Poin</strong> untuk memotong saldo poin member secara atomik.
+                  </p>
+                </div>
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportCsv('receipts')}>
+                  <Download size={13} /> Export CSV Struk
+                </button>
+              </div>
+              {(data?.mallReceipts || []).length === 0 ? (
+                <div className="admin-empty">Belum ada klaim struk belanja mall yang masuk.</div>
+              ) : (
+                <div className="admin-list">
+                  {(data?.mallReceipts || []).map((r) => {
+                    const isRevoked = r.status === 'revoked';
+                    return (
+                      <div key={r.id} className="admin-row-card">
+                        <div className="admin-row-top">
+                          <div>
+                            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                              <strong style={{ color: 'var(--brand)' }}>#{r.receiptNumber}</strong>
+                              <strong>{r.tenant}</strong>
+                              <span className="gateway-pill">
+                                {r.mallName || (r.mallId === 'basko-city-mall' ? 'Basko City Mall' : 'Basko Grand Mall')}
+                              </span>
+                              <span className={`status-pill ${isRevoked ? 'status-cancelled' : 'status-confirmed'}`}>
+                                {isRevoked ? <Ban size={11} /> : <CheckCircle2 size={11} />}
+                                {isRevoked ? 'Dibatalkan' : 'Terkredit'}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 3 }}>
+                              Member: {r.ownerEmail || r.ownerId} · Tanggal Belanja: {r.purchaseDate}
+                            </div>
+                            {isRevoked && r.revokedBy && (
+                              <div style={{ fontSize: 11.5, color: '#b91c1c', marginTop: 3 }}>
+                                Dibatalkan oleh {r.revokedBy} ({r.revokeReason || 'Audit staf'})
+                              </div>
+                            )}
+                          </div>
+                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+                            <div className="tabular" style={{ textAlign: 'right' }}>
+                              <strong>{formatIDR(r.amount)}</strong>
+                              <div style={{ fontSize: 12, color: isRevoked ? '#b91c1c' : '#065f46', fontWeight: 700 }}>
+                                {isRevoked ? `-${r.pointsEarned} poin ditarik` : `+${r.pointsEarned} poin`}
+                              </div>
+                            </div>
+                            {!isRevoked && (
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                style={{ color: '#b91c1c', borderColor: '#fecaca' }}
+                                disabled={busyId === r.id}
+                                onClick={() => handleRevokeReceipt(r)}
+                              >
+                                <Ban size={12} /> {busyId === r.id ? 'Memproses...' : 'Batalkan Poin'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="admin-panel">
+              <h3 style={{ margin: '0 0 12px', fontSize: 17, fontWeight: 800 }}>
+                Voucher Promo Mall Diklaim ({data?.vouchers?.length || 0})
+              </h3>
+              {(data?.vouchers || []).length === 0 ? (
+                <div className="admin-empty">Belum ada voucher promo mall yang diklaim pengunjung.</div>
+              ) : (
+                <div className="admin-list">
+                  {(data?.vouchers || []).map((v) => (
+                    <div key={v.id} className="admin-row-card">
+                      <div className="admin-row-top">
+                        <div>
+                          <strong style={{ color: 'var(--brand)' }}>{v.voucherCode}</strong> · <strong>{v.tenant}</strong>
+                          <span className="gateway-pill" style={{ marginLeft: 8 }}>{v.mallName}</span>
+                          <div style={{ fontSize: 13, color: 'var(--ink-2)', marginTop: 3 }}>{v.title}</div>
+                          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
+                            Member: {v.ownerEmail || v.ownerId} · Berlaku: {v.period}
+                          </div>
+                        </div>
+                        <span className="status-pill status-confirmed">
+                          <CheckCircle2 size={11} /> Aktif
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* TAB 5: INQUIRIES CRM & GATEWAY INTEGRATION */}
         {tab === 'inquiries' && (
           <div style={{ display: 'grid', gap: 18 }}>
             <div className="admin-panel">
-              <h3 style={{ margin: '0 0 12px', fontSize: 17, fontWeight: 800 }}>Pengajuan Ballroom, MICE &amp; Leasing Mall</h3>
+              <div className="admin-panel-toolbar">
+                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>Pengajuan Ballroom, MICE &amp; Leasing Mall</h3>
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportCsv('inquiries')}>
+                  <Download size={13} /> Export CSV Inquiry
+                </button>
+              </div>
               {(data?.inquiries || []).length === 0 ? (
                 <div className="admin-empty">Belum ada pengajuan inquiry masuk.</div>
               ) : (

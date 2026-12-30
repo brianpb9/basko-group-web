@@ -142,8 +142,55 @@ async function requireAdmin(req, res, next) {
 }
 
 const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+
+// Enterprise HTTP security headers
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
+
+// Lightweight in-memory sliding-window rate limiter for write endpoints
+function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 30, label = 'permintaan' } = {}) {
+  const hits = new Map();
+  return (req, res, next) => {
+    const ip = String(req.ip || req.socket?.remoteAddress || 'unknown');
+    const now = Date.now();
+    const bucket = (hits.get(ip) || []).filter((ts) => now - ts < windowMs);
+    if (bucket.length >= max) {
+      return res.status(429).json({
+        error: `Terlalu banyak ${label} dalam waktu singkat. Mohon tunggu beberapa menit lalu coba lagi.`
+      });
+    }
+    bucket.push(now);
+    hits.set(ip, bucket);
+    if (hits.size > 2000) {
+      for (const [k, arr] of hits.entries()) {
+        if (!arr.length || now - arr[arr.length - 1] >= windowMs) hits.delete(k);
+      }
+    }
+    return next();
+  };
+}
+
+const writeRateLimit = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 30, label: 'transaksi' });
+const promoRateLimit = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 60, label: 'pengecekan promo' });
+
+app.use('/api/bookings', (req, res, next) => (req.method === 'POST' ? writeRateLimit(req, res, next) : next()));
+app.use('/api/padel/bookings', (req, res, next) => (req.method === 'POST' ? writeRateLimit(req, res, next) : next()));
+app.use('/api/receipts/claim', (req, res, next) => (req.method === 'POST' ? writeRateLimit(req, res, next) : next()));
+app.use('/api/vouchers/claim', (req, res, next) => (req.method === 'POST' ? writeRateLimit(req, res, next) : next()));
+app.use('/api/inquiries', (req, res, next) => (req.method === 'POST' ? writeRateLimit(req, res, next) : next()));
+app.use('/api/promo/validate', (req, res, next) => (req.method === 'POST' ? promoRateLimit(req, res, next) : next()));
 
 app.get('/api/health', (_req, res) => {
   res.json({
@@ -151,6 +198,8 @@ app.get('/api/health', (_req, res) => {
     service: 'basko-padang-web',
     firestoreReady: Boolean(adminDb),
     authReady: Boolean(adminAuth),
+    securityHeaders: true,
+    rateLimiting: true,
     paymentGateway: getGatewayConfig(),
     roomsCount: SEED_ROOMS.length,
     tenantsCount: SEED_TENANTS.length,
@@ -1271,7 +1320,7 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
   if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
   try {
     await Promise.all([syncCatalogToFirestore(), ensureMallPromosSeeded(), ensureMallEventsSeeded()]);
-    const [bookingsSnap, paymentsSnap, pmsSnap, checkinsSnap, padelSnap, membersSnap, inquiriesSnap, roomsSnap, vouchersSnap, mallPromosSnap, mallEventsSnap] = await Promise.all([
+    const [bookingsSnap, paymentsSnap, pmsSnap, checkinsSnap, padelSnap, membersSnap, inquiriesSnap, roomsSnap, vouchersSnap, mallPromosSnap, mallEventsSnap, receiptsSnap] = await Promise.all([
       adminDb.collection('bookings').get(),
       adminDb.collection('payments').get(),
       adminDb.collection('pms_outbox').get(),
@@ -1282,7 +1331,8 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
       adminDb.collection('rooms').orderBy('sortOrder', 'asc').get(),
       adminDb.collection('vouchers').get(),
       adminDb.collection('mall_promos').get(),
-      adminDb.collection('mall_events').get()
+      adminDb.collection('mall_events').get(),
+      adminDb.collection('mall_receipts').get()
     ]);
 
     const payMap = new Map(paymentsSnap.docs.map((d) => [d.id, d.data()]));
@@ -1316,6 +1366,14 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
       .map((d) => ({ id: d.id, ...d.data() }))
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
 
+    const vouchers = vouchersSnap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.claimedAt || b.createdAt || '').localeCompare(a.claimedAt || a.createdAt || ''));
+
+    const mallReceipts = receiptsSnap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
     const rooms = roomsSnap.empty ? SEED_ROOMS : roomsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
     const mallPromos = (mallPromosSnap.empty ? SEED_MALL_PROMOS : mallPromosSnap.docs.map((d) => ({ id: d.id, ...d.data() })))
@@ -1344,6 +1402,8 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
 
     const activePadel = padelBookings.filter((p) => p.status === 'confirmed');
     const padelRevenue = activePadel.reduce((sum, p) => sum + (Number(p.totalPrice) || 0), 0);
+    const activeReceipts = mallReceipts.filter((r) => r.status !== 'revoked');
+    const mallReceiptsVolume = activeReceipts.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
 
     return res.json({
       adminEmail: req.user?.email || 'API-KEY',
@@ -1364,7 +1424,9 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
         vouchersClaimedCount: vouchersSnap.size,
         preCheckInsCount: checkinsSnap.size,
         mallPromosCount: mallPromos.length,
-        mallEventsCount: mallEvents.length
+        mallEventsCount: mallEvents.length,
+        mallReceiptsCount: activeReceipts.length,
+        mallReceiptsVolume
       },
       bookings,
       padelBookings,
@@ -1374,6 +1436,8 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
       promos: PROMO_CODES,
       mallPromos,
       mallEvents,
+      mallReceipts,
+      vouchers,
       logoPresets: TENANT_LOGO_PRESETS
     });
   } catch (err) {
@@ -1615,6 +1679,178 @@ app.delete('/api/admin/mall-events/:id', requireAdmin, async (req, res) => {
     return res.json({ deleted: true, id });
   } catch (err) {
     return res.status(500).json({ error: err?.message || 'Gagal menghapus event.' });
+  }
+});
+
+// Admin Mall Receipt Fraud Audit: Revoke Claimed Receipt & Atomically Revert Member Points
+app.post('/api/admin/receipts/:id/revoke', requireAdmin, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const id = String(req.params.id || '').trim();
+  const reason = String(req.body?.reason || 'Dibatalkan oleh verifikasi staf mall').trim().slice(0, 200);
+  if (!id) return res.status(400).json({ error: 'ID struk tidak valid.' });
+
+  try {
+    const receiptRef = adminDb.collection('mall_receipts').doc(id);
+    const result = await adminDb.runTransaction(async (tx) => {
+      const rSnap = await tx.get(receiptRef);
+      if (!rSnap.exists) {
+        const err = new Error('Data struk belanja tidak ditemukan.');
+        err.httpStatus = 404;
+        throw err;
+      }
+      const receipt = rSnap.data();
+      if (receipt.status === 'revoked') {
+        const err = new Error('Struk ini sudah pernah dibatalkan sebelumnya.');
+        err.httpStatus = 409;
+        throw err;
+      }
+
+      const nowIso = new Date().toISOString();
+      let updatedMember = null;
+      if (receipt.ownerId) {
+        const memberRef = adminDb.collection('members').doc(receipt.ownerId);
+        const mSnap = await tx.get(memberRef);
+        if (mSnap.exists) {
+          const m = mSnap.data();
+          const nextPoints = Math.max(0, (Number(m.points) || 0) - (Number(receipt.pointsEarned) || 0));
+          const nextSpend = Math.max(0, (Number(m.totalSpend) || 0) - (Number(receipt.amount) || 0));
+          const totalNights = Number(m.totalNights) || 0;
+          updatedMember = {
+            ...m,
+            points: nextPoints,
+            totalSpend: nextSpend,
+            tier: computeMemberTier(totalNights, nextSpend),
+            updatedAt: nowIso
+          };
+          tx.set(memberRef, updatedMember, { merge: true });
+        }
+      }
+
+      const updatedReceipt = {
+        ...receipt,
+        status: 'revoked',
+        revokeReason: reason,
+        revokedBy: req.user?.email || 'admin-api',
+        revokedAt: nowIso,
+        updatedAt: nowIso
+      };
+      tx.set(receiptRef, updatedReceipt, { merge: true });
+      return { receipt: { id, ...updatedReceipt }, member: updatedMember };
+    });
+
+    return res.json(result);
+  } catch (err) {
+    return res.status(err?.httpStatus || 500).json({ error: err?.message || 'Gagal membatalkan poin struk.' });
+  }
+});
+
+function csvSafeCell(val) {
+  let s = String(val ?? '');
+  // Prevent CSV formula injection in Excel / Google Sheets
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+// Multi-Dataset Accounting & CRM Export (`GET /api/admin/export/:dataset?format=csv|json`)
+app.get('/api/admin/export/:dataset', requireAdmin, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const dataset = String(req.params.dataset || '').trim().toLowerCase();
+  const format = String(req.query.format || 'csv').trim().toLowerCase();
+  const allowed = new Set(['padel', 'members', 'receipts', 'inquiries']);
+  if (!allowed.has(dataset)) {
+    return res.status(400).json({ error: 'Dataset export tidak valid (gunakan: padel, members, receipts, inquiries).' });
+  }
+
+  try {
+    let rows = [];
+    let headers = [];
+    if (dataset === 'padel') {
+      const snap = await adminDb.collection('padel_bookings').get();
+      rows = snap.docs
+        .map((d) => d.data())
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+        .map((p) => ({
+          bookingCode: p.bookingCode,
+          createdAt: p.createdAt,
+          status: p.status,
+          courtName: p.courtName,
+          date: p.date,
+          timeLabel: p.timeLabel,
+          playerName: p.playerName,
+          playerPhone: p.playerPhone,
+          playerEmail: p.playerEmail,
+          paymentChannelLabel: p.paymentChannelLabel,
+          totalPrice: p.totalPrice
+        }));
+      headers = ['bookingCode', 'createdAt', 'status', 'courtName', 'date', 'timeLabel', 'playerName', 'playerPhone', 'playerEmail', 'paymentChannelLabel', 'totalPrice'];
+    } else if (dataset === 'members') {
+      const snap = await adminDb.collection('members').get();
+      rows = snap.docs
+        .map((d) => d.data())
+        .sort((a, b) => (b.points || 0) - (a.points || 0))
+        .map((m) => ({
+          code: m.code,
+          name: m.name,
+          email: m.email,
+          whatsapp: m.whatsapp,
+          tier: m.tier,
+          points: m.points,
+          totalNights: m.totalNights,
+          totalSpend: m.totalSpend,
+          bookingsCount: m.bookingsCount,
+          rsvpResort: m.rsvpResort ? 'YES' : 'NO',
+          joinedAt: m.joinedAt
+        }));
+      headers = ['code', 'name', 'email', 'whatsapp', 'tier', 'points', 'totalNights', 'totalSpend', 'bookingsCount', 'rsvpResort', 'joinedAt'];
+    } else if (dataset === 'receipts') {
+      const snap = await adminDb.collection('mall_receipts').get();
+      rows = snap.docs
+        .map((d) => d.data())
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+        .map((r) => ({
+          receiptNumber: r.receiptNumber,
+          createdAt: r.createdAt,
+          status: r.status,
+          mallName: r.mallName,
+          tenant: r.tenant,
+          amount: r.amount,
+          pointsEarned: r.pointsEarned,
+          ownerEmail: r.ownerEmail,
+          purchaseDate: r.purchaseDate
+        }));
+      headers = ['receiptNumber', 'createdAt', 'status', 'mallName', 'tenant', 'amount', 'pointsEarned', 'ownerEmail', 'purchaseDate'];
+    } else if (dataset === 'inquiries') {
+      const snap = await adminDb.collection('inquiries').get();
+      rows = snap.docs
+        .map((d) => d.data())
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+        .map((i) => ({
+          createdAt: i.createdAt,
+          status: i.status,
+          inquiryType: i.inquiryType,
+          propertyName: i.propertyName,
+          contactName: i.contactName,
+          contactEmail: i.contactEmail,
+          contactPhone: i.contactPhone,
+          eventDate: i.eventDate,
+          estimatedGuests: i.estimatedGuests,
+          notes: i.notes
+        }));
+      headers = ['createdAt', 'status', 'inquiryType', 'propertyName', 'contactName', 'contactEmail', 'contactPhone', 'eventDate', 'estimatedGuests', 'notes'];
+    }
+
+    if (format === 'json') {
+      return res.json({ dataset, count: rows.length, rows });
+    }
+    const csvLines = [
+      headers.join(','),
+      ...rows.map((row) => headers.map((h) => csvSafeCell(row[h])).join(','))
+    ];
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="basko-padang-${dataset}-${new Date().toISOString().slice(0, 10)}.csv"`);
+    return res.send(csvLines.join('\n'));
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || `Gagal mengekspor data ${dataset}.` });
   }
 });
 
@@ -2066,6 +2302,11 @@ function renderSeoHtml(req) {
     )
     .replace('<!--SEO_HEAD-->', seoHead);
 }
+
+// Strict 404 JSON guard for unknown /api/* endpoints (never fall through to SPA HTML)
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found' });
+});
 
 app.get('/{*splat}', (req, res) => {
   const html = renderSeoHtml(req);
