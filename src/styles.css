@@ -6610,6 +6610,9 @@ textarea {
 }
 
 @media (max-width: 960px) {
+  #header-admin-btn {
+    display: none;
+  }
   .bento-photo-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-auto-rows: 175px;
