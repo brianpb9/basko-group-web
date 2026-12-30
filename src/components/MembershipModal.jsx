@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, Check, Award, Gift, QrCode, Users, Calendar, ArrowLeft, ArrowRight, BedDouble, LogOut, Receipt, Trophy } from 'lucide-react';
 import { BASKO_PRIVILEGE, BPC_PADEL, MEDIA } from '../data/seedData.js';
 import { MEMBER_TIERS, memberNightlyRate, PADEL_MEMBER_DISCOUNT_PCT, REFERRAL_POINTS, WELCOME_POINTS, tierRank } from '../data/membership.js';
@@ -8,6 +8,7 @@ import { formatIDR } from '../lib/format.js';
 import { useDialog } from '../lib/useDialog.js';
 import { LifeRow } from './LifeParts.jsx';
 import QrBadge from './QrBadge.jsx';
+import RewardsTab from './RewardsTab.jsx';
 import SignInError from './SignInError.jsx';
 
 export default function MembershipModal({
@@ -17,6 +18,7 @@ export default function MembershipModal({
   rooms = [],
   onOpenReceipt,
   onSaveProfile,
+  onRedeemed,
   onClose
 }) {
   const [tab, setTab] = useState(initialTab);
@@ -27,7 +29,11 @@ export default function MembershipModal({
   const [error, setError] = useState(null);
   const [showQr, setShowQr] = useState(false);
   const [copiedRef, setCopiedRef] = useState(false);
+  const [rewards, setRewards] = useState([]);
   useDialog(onClose);
+  useEffect(() => {
+    apiFetch('/api/rewards').then((res) => setRewards(res.rewards || [])).catch(() => {});
+  }, []);
 
   const isActiveMember = Boolean(memberProfile?.active);
   const activeName = memberProfile?.name || user?.displayName || 'Member Basko';
@@ -81,7 +87,7 @@ export default function MembershipModal({
       <div className="modal-card member-modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header member-modal-head">
           {tab !== 'card' && <button type="button" className="icon-close" onClick={() => setTab('card')} aria-label="Kembali"><ArrowLeft size={18} /></button>}
-          <h3>{tab === 'discounts' ? 'Keuntungan member' : tab === 'tiers' ? '4 level member' : isActiveMember ? 'Kartu saya' : 'Basko Privilege'}</h3>
+          <h3>{tab === 'rewards' ? 'Tukar poin' : tab === 'discounts' ? 'Keuntungan member' : tab === 'tiers' ? '4 level member' : isActiveMember ? 'Kartu saya' : 'Basko Privilege'}</h3>
           <button type="button" className="icon-close" onClick={onClose} aria-label="Tutup"><X size={18} /></button>
         </div>
 
@@ -172,6 +178,12 @@ export default function MembershipModal({
                 </div>
               )}
 
+              {rewards.length > 0 && (
+                <div className="lf-card">
+                  <LifeRow icon={Gift} title="Tukar poin" sub="Makan, padel, atau kamar" side={currentPoints >= Math.min(...rewards.map((r) => r.points)) ? 'Poin cukup' : null} onClick={() => setTab('rewards')} />
+                </div>
+              )}
+
               <h2>Dapat poin lagi</h2>
               <div className="lf-card">
                 <LifeRow icon={Receipt} title="Foto struk belanja" sub="1 poin tiap Rp 10.000" onClick={onOpenReceipt} />
@@ -179,12 +191,14 @@ export default function MembershipModal({
               </div>
               <h2>Kartu Anda</h2>
               <div className="lf-card">
-                <LifeRow icon={Gift} title="Keuntungan" sub="Diskon, poin, penukaran" onClick={() => setTab('discounts')} />
+                <LifeRow icon={Check} title="Keuntungan" sub="Diskon, poin, penukaran" onClick={() => setTab('discounts')} />
                 <LifeRow icon={Award} title="4 level" sub="Syarat naik level" onClick={() => setTab('tiers')} />
                 <LifeRow icon={LogOut} title="Keluar" sub={user?.email} onClick={() => { signOutUser(); onClose(); }} />
               </div>
             </div>
           )}
+
+          {tab === 'rewards' && <RewardsTab rewards={rewards} points={currentPoints} onRedeemed={onRedeemed} />}
 
           {/* TAB 2: DISKON & POIN */}
           {tab === 'discounts' && (
@@ -215,8 +229,8 @@ export default function MembershipModal({
                 </div>
                 <div className="points-rule-card">
                   <Gift size={16} color="var(--emerald-ink)" />
-                  <strong>Penukaran poin segera hadir</strong>
-                  <span>Poin tetap tersimpan. Pilihan hadiah akan diumumkan di sini.</span>
+                  <strong>{rewards.length ? 'Poin jadi hadiah' : 'Penukaran poin segera hadir'}</strong>
+                  <span>{rewards.length ? `Mulai ${Math.min(...rewards.map((r) => r.points)).toLocaleString('id-ID')} poin. Buka Tukar poin di kartu Anda.` : 'Poin tetap tersimpan. Pilihan hadiah akan diumumkan di sini.'}</span>
                 </div>
               </div>
             </div>

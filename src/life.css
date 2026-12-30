@@ -348,3 +348,24 @@ html[data-admin-theme='light'] .navbar .mobile-menu-btn { color: var(--brand); }
 .hotel-link { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; color: var(--brand); }
 /* Beri ruang untuk tombol bantuan yang mengambang di tepi kanan. */
 @media (min-width: 769px) and (max-width: 1240px) { .syn-day { padding-right: 34px; } }
+
+/* Tukar poin */
+.rw-item { padding-bottom: 12px; }
+.rw { scroll-margin-top: 20px; }
+.lf-row-text .rw-place { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 7px; }
+.rw-foot { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 12px; font-size: 13.5px; color: var(--muted); }
+.rw-foot > span { margin-right: auto; }
+.rw-foot b { color: var(--ink); }
+.rw-foot .rw-bar { flex: 1 1 120px; order: -1; }
+.rw-foot .rw-bar + span { margin: 0; }
+.rw-bar { display: block; height: 7px; border-radius: 9px; background: var(--mist); overflow: hidden; }
+.rw-bar i { display: block; height: 100%; background: var(--gold); }
+.rw-error { margin: 0; padding: 12px 14px; border-radius: 14px; background: var(--danger-soft, #fbe9e7); color: var(--danger); font-size: 14px; font-weight: 700; }
+
+/* HP sangat kecil: tahun di kotak tanggal tidak lagi tertutup ikon kalender. */
+@media (max-width: 360px) {
+  .booking-capsule { column-gap: 4px; }
+  .booking-capsule .capsule-field { padding: 4px 2px; }
+  .capsule-input[type='date'] { font-size: 13px; letter-spacing: -0.02em; }
+  .capsule-input[type='date']::-webkit-calendar-picker-indicator { margin: 0; padding: 0; width: 14px; }
+}

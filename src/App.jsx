@@ -2520,6 +2520,7 @@ export default function App() {
             onOpenReceipt={() => { setMembershipModalTab(null); setShowReceiptClaim(true); }}
             memberProfile={memberProfile}
             onSaveProfile={handleSaveMemberProfile}
+            onRedeemed={(member) => { handleSaveMemberProfile(member); refreshAccount(); }}
             onClose={() => {
               setMembershipModalTab(null);
               if (typeof window !== 'undefined' && window.location.pathname === '/basko-privilege') {
