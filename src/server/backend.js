@@ -1,11 +1,12 @@
 // Memilih sumber data: Firebase asli, demo di memori, atau tidak ada sama sekali.
 //   Cloud Run (K_SERVICE)      -> Firebase asli
-//   BASKO_DEMO=1               -> demo di memori, ditolak di Cloud Run / NODE_ENV=production
+//   BASKO_DEMO=1               -> demo di memori, ditolak di produksi (aturannya di demoMode.js)
 //   USE_LIVE_FIREBASE=1        -> Firebase asli dari laptop (sengaja harus eksplisit)
 //   selain itu                 -> tanpa database, API tulis menjawab 503
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
+import { isDemoAllowed } from './demoMode.js';
 import { MemoryFirestore } from './memoryFirestore.js';
 
 export const DEMO_ADMIN_EMAIL = 'admin@example.test';
@@ -23,9 +24,7 @@ function demoAuth() {
 
 export function createBackend(firebaseConfig, env = process.env) {
   if (env.BASKO_DEMO === '1') {
-    if (env.K_SERVICE || env.NODE_ENV === 'production') {
-      throw new Error('BASKO_DEMO tidak boleh dipakai di produksi.');
-    }
+    if (!isDemoAllowed(env)) throw new Error('BASKO_DEMO tidak boleh dipakai di produksi.');
     return { mode: 'demo', db: new MemoryFirestore(), auth: demoAuth() };
   }
   if (!env.K_SERVICE && env.USE_LIVE_FIREBASE !== '1') {

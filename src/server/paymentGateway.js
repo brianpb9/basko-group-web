@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { isDemoAllowed } from './demoMode.js';
 
 export const PAYMENT_CHANNELS = [
   {
@@ -104,7 +105,7 @@ export function getGatewayConfig(env = process.env) {
   const requested = String(env.PAYMENT_PROVIDER || '').toLowerCase().trim();
   const xenditConfigured = Boolean(env.XENDIT_SECRET_KEY && env.XENDIT_WEBHOOK_TOKEN);
   const duitkuConfigured = Boolean(env.DUITKU_MERCHANT_CODE && env.DUITKU_API_KEY);
-  const demo = env.BASKO_DEMO === '1' && !env.K_SERVICE;
+  const demo = isDemoAllowed(env);
 
   let activeProvider = 'none';
   if (demo) activeProvider = 'demo';

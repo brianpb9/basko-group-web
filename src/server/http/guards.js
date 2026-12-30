@@ -1,5 +1,6 @@
 // Pagar di depan semua jalur: header keamanan, pembatas permintaan, dan pembersih nama petugas.
 import { secretMatches } from './auth.js';
+import { createDemoGate } from './demoGate.js';
 import { createRateLimiter } from './rateLimit.js';
 
 // Nama petugas hanya untuk admin; jawaban ke tamu dibersihkan di satu tempat.
@@ -31,6 +32,7 @@ export function applyGuards(app, { isDemo }) {
     }
     next();
   });
+  if (isDemo && process.env.DEMO_PASSWORD) app.use(createDemoGate(process.env.DEMO_PASSWORD));
 
   const limiter = (max, label) => createRateLimiter({ max: isDemo ? 5000 : max, label });
 
