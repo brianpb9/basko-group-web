@@ -13,7 +13,8 @@ import {
   Clock,
   Trophy,
   Ticket,
-  Copy
+  Copy,
+  Bus
 } from 'lucide-react';
 import {
   signInWithGoogle,
@@ -47,6 +48,7 @@ export default function MyBookingsModal({ user, bookings, inquiries, onBookingCa
   const [checkinsById, setCheckinsById] = useState({});
   const [padelBookings, setPadelBookings] = useState([]);
   const [vouchers, setVouchers] = useState([]);
+  const [shuttleReservations, setShuttleReservations] = useState([]);
   const [copiedVoucher, setCopiedVoucher] = useState('');
 
   // Express Digital Pre-Check-In inline drawer state
@@ -75,6 +77,7 @@ export default function MyBookingsModal({ user, bookings, inquiries, onBookingCa
       setCheckinsById({});
       setPadelBookings([]);
       setVouchers([]);
+      setShuttleReservations([]);
       return;
     }
     apiFetch('/api/my-bookings', { requireAuth: true })
@@ -90,6 +93,7 @@ export default function MyBookingsModal({ user, bookings, inquiries, onBookingCa
         setCheckinsById(cMap);
         setPadelBookings(Array.isArray(res?.padelBookings) ? res.padelBookings : []);
         setVouchers(Array.isArray(res?.vouchers) ? res.vouchers : []);
+        setShuttleReservations(Array.isArray(res?.shuttleReservations) ? res.shuttleReservations : []);
       })
       .catch(() => {
         // fallback cleanly to Firestore bookings list
@@ -152,6 +156,22 @@ export default function MyBookingsModal({ user, bookings, inquiries, onBookingCa
       setPadelBookings((prev) => prev.map((item) => (item.id === pb.id ? { ...item, status: 'cancelled' } : item)));
     } catch (err) {
       setActionError(err?.message || 'Gagal membatalkan booking BPC Padel.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleCancelShuttle(sh) {
+    setActionError('');
+    setBusyId(sh.id);
+    try {
+      await apiFetch(`/api/shuttle/${encodeURIComponent(sh.id)}/cancel`, {
+        method: 'POST',
+        requireAuth: true
+      });
+      setShuttleReservations((prev) => prev.map((item) => (item.id === sh.id ? { ...item, status: 'cancelled' } : item)));
+    } catch (err) {
+      setActionError(err?.message || 'Gagal membatalkan kursi shuttle.');
     } finally {
       setBusyId(null);
     }
@@ -282,6 +302,14 @@ export default function MyBookingsModal({ user, bookings, inquiries, onBookingCa
             >
               <Trophy size={12} style={{ display: 'inline', marginRight: 4 }} />
               Padel ({padelBookings.length})
+            </button>
+            <button
+              type="button"
+              className={`pill ${activeTab === 'shuttle' ? 'active' : ''}`}
+              onClick={() => setActiveTab('shuttle')}
+            >
+              <Bus size={12} style={{ display: 'inline', marginRight: 4 }} />
+              Free Shuttle ({shuttleReservations.length})
             </button>
             <button
               type="button"
@@ -694,6 +722,55 @@ export default function MyBookingsModal({ user, bookings, inquiries, onBookingCa
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--muted)' }}>
                       Tunjukkan kode ini di kasir tenant · Berlaku hingga {v.expiresAt}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {activeTab === 'shuttle' && user && (
+            <div style={{ display: 'grid', gap: 14 }}>
+              {shuttleReservations.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '32px 16px', color: 'var(--muted)' }}>
+                  Belum ada Free Shuttle Boarding Pass. Pilih jam keberangkatan pada jadwal Basko Free Shuttle (GRATIS Rp 0).
+                </div>
+              ) : (
+                shuttleReservations.map((sh) => (
+                  <div key={sh.id} className="booking-list-item">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                      <div>
+                        <strong style={{ color: 'var(--brand)', fontSize: 15 }}>{sh.passCode}</strong>
+                        <span style={{ marginLeft: 8, fontSize: 12, fontWeight: 700, color: '#065f46' }}>
+                          {sh.seats} Kursi · GRATIS (Rp 0)
+                        </span>
+                      </div>
+                      <span className={`status-pill ${sh.status === 'cancelled' ? 'status-cancelled' : 'status-confirmed'}`}>
+                        {sh.status === 'cancelled' ? <Ban size={11} /> : <CheckCircle2 size={11} />}
+                        {sh.status === 'cancelled' ? 'Dibatalkan' : 'Boarding Aktif'}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--ink)' }}>
+                      {sh.routeLabel}
+                    </div>
+                    <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                      <Clock size={12} style={{ display: 'inline', marginRight: 4 }} />
+                      {sh.date} pukul <strong>{sh.departureTime} WIB</strong> · {sh.passengerName}
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                        Titik Jemput: {sh.pickupPoint}
+                      </span>
+                      {sh.status !== 'cancelled' && (
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          disabled={busyId === sh.id}
+                          onClick={() => handleCancelShuttle(sh)}
+                        >
+                          {busyId === sh.id ? 'Membatalkan...' : 'Batalkan Kursi'}
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))

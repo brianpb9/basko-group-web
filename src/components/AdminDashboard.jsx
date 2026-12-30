@@ -1000,6 +1000,34 @@ export default function AdminDashboard({
                 </div>
               )}
             </div>
+            <div className="admin-panel">
+              <h3 style={{ margin: '0 0 12px', fontSize: 17, fontWeight: 800 }}>
+                Manifest Basko Free Shuttle · Hotel/BGM ⇄ BCM ({data?.shuttleReservations?.length || 0})
+              </h3>
+              {(data?.shuttleReservations || []).length === 0 ? (
+                <div className="admin-empty">Belum ada reservasi kursi Free Shuttle yang masuk.</div>
+              ) : (
+                <div className="admin-list">
+                  {(data?.shuttleReservations || []).map((s) => (
+                    <div key={s.id} className="admin-row-card">
+                      <div className="admin-row-top">
+                        <div>
+                          <strong style={{ color: 'var(--brand)' }}>{s.passCode}</strong> · <strong>{s.passengerName}</strong>
+                          <span className="gateway-pill" style={{ marginLeft: 8 }}>{s.seats} Kursi · GRATIS</span>
+                          <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 3 }}>
+                            {s.routeLabel} · {s.date} pukul <strong>{s.departureTime} WIB</strong> {s.passengerPhone ? `· ${s.passengerPhone}` : ''}
+                          </div>
+                        </div>
+                        <span className={`status-pill ${s.status === 'cancelled' ? 'status-cancelled' : 'status-confirmed'}`}>
+                          {s.status === 'cancelled' ? <Ban size={11} /> : <CheckCircle2 size={11} />}
+                          {s.status === 'cancelled' ? 'Dibatalkan' : 'Boarding Aktif'}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 

@@ -1,7 +1,7 @@
 # Handover Lengkap — Website & Sistem Backend Basko Padang (Basko Group Sumatera Barat)
 
 **Status:** Production Live & Verified **10/10** (Frontend/UX/SEO 10/10 · Backend & Security 10/10 · Database & Tests 10/10)  
-**Last Updated:** 2026-12-29 (**Revision 26** — Courtside-Grade BPC Padel Multi-Slot Cart Booking (`1–4 Jam` atomic Firestore transaction, 7-day date strip, equipment/coach rental add-ons, split-bill 4 pemain, WhatsApp friend invite), IHG/Accor/Traveloka Hotel Booking Flow (inline date/rooms quick-adjuster, rate policy badges, quick-tap arrival & shuttle preference chips), & **Basko Free Shuttle** Live WIB Timetable linking Grand Basko Hotel / BGM ⇄ Basko City Mall across Beranda, Hotel, Mall, Padel & FAQ Schema.org)  
+**Last Updated:** 2026-12-29 (**Revision 27** — Interactive **Free Shuttle Seat Reservation & Digital Boarding Pass** (`SHL-YYMM-XXXX`, live 14-seat HiAce counter in Firestore, unified `Pesanan Saya` Shuttle tab & Admin Passenger Manifest), **Courtside Open Play / Cari Teman Main** (`GET/POST /api/padel/open-matches`, atomic join + `+25` community points, `PadelOpenPlayBoard.jsx`), & **IHG/Traveloka Room Side-by-Side Comparison** (`RoomCompareDrawer.jsx` on `/hotel-padang`))  
 **Live Public URL:** https://basko-group-816019241839.asia-southeast1.run.app  
 **Live Staff / Admin Console:** https://basko-group-816019241839.asia-southeast1.run.app/admin *(noindex, Google Sign-In allowlist, 8 tab operasional termasuk `Promo & Logo Mall`, `Event Atrium`, & `Struk & Voucher`)*  
 **GitHub Repository:** https://github.com/brianpb9/basko-group-web (`main` branch)  

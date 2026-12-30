@@ -73,6 +73,8 @@ import FloatingConcierge from './components/FloatingConcierge.jsx';
 import WeekendPlanner from './components/WeekendPlanner.jsx';
 import AtriumEventsStrip from './components/AtriumEventsStrip.jsx';
 import ShuttleScheduleBar from './components/ShuttleScheduleBar.jsx';
+import PadelOpenPlayBoard from './components/PadelOpenPlayBoard.jsx';
+import RoomCompareDrawer from './components/RoomCompareDrawer.jsx';
 
 function formatIDR(num) {
   return new Intl.NumberFormat('id-ID', {
@@ -217,6 +219,15 @@ export default function App() {
   const [guestMenuOpen, setGuestMenuOpen] = useState(false);
   const [selectedRatesByRoom, setSelectedRatesByRoom] = useState({});
   const [roomSort, setRoomSort] = useState('featured');
+  const [compareRoomIds, setCompareRoomIds] = useState([]);
+
+  function toggleCompareRoom(roomId) {
+    setCompareRoomIds((prev) => {
+      if (prev.includes(roomId)) return prev.filter((id) => id !== roomId);
+      if (prev.length >= 3) return [...prev.slice(1), roomId];
+      return [...prev, roomId];
+    });
+  }
 
   // Mall Explorer State
   const [activeMallId, setActiveMallId] = useState(initialRoute.mallId || 'basko-city-mall');
@@ -1249,7 +1260,13 @@ export default function App() {
               </div>
 
               <div style={{ marginTop: 18 }}>
-                <ShuttleScheduleBar compact highlightOrigin="hotel" />
+                <ShuttleScheduleBar
+                  compact
+                  highlightOrigin="hotel"
+                  user={user}
+                  memberProfile={memberProfile}
+                  onBooked={(_r, m) => m && handleSaveMemberProfile(m)}
+                />
               </div>
             </div>
           </section>
@@ -1459,7 +1476,13 @@ export default function App() {
               </div>
 
               <div style={{ marginBottom: 18 }}>
-                <ShuttleScheduleBar compact highlightOrigin="hotel" />
+                <ShuttleScheduleBar
+                  compact
+                  highlightOrigin="hotel"
+                  user={user}
+                  memberProfile={memberProfile}
+                  onBooked={(_r, m) => m && handleSaveMemberProfile(m)}
+                />
               </div>
 
               {/* 1-Tap Smart Date Quick-Pills (Traveloka / Accor Express UX) */}
@@ -1534,6 +1557,15 @@ export default function App() {
                   </select>
                 </div>
               </div>
+
+              {compareRoomIds.length > 0 && (
+                <RoomCompareDrawer
+                  rooms={rooms.filter((r) => compareRoomIds.includes(r.id))}
+                  onRemove={(id) => setCompareRoomIds((prev) => prev.filter((x) => x !== id))}
+                  onClear={() => setCompareRoomIds([])}
+                  onSelectRoom={(r) => setBookingRoom({ room: r, ratePlan: getRoomSelectedRate(r.id) })}
+                />
+              )}
 
               <div className="rooms-stack">
                 {filteredRooms.map((room) => {
@@ -1638,6 +1670,14 @@ export default function App() {
                             ) : (
                               'Penuh pada Tanggal Ini'
                             )}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            style={{ width: '100%', marginTop: 8, fontSize: 12 }}
+                            onClick={() => toggleCompareRoom(room.id)}
+                          >
+                            {compareRoomIds.includes(room.id) ? '✓ Dalam Perbandingan' : '+ Bandingkan Kamar Ini'}
                           </button>
                         </div>
                       </div>
@@ -1865,6 +1905,9 @@ export default function App() {
                 <ShuttleScheduleBar
                   compact={false}
                   highlightOrigin={activeMallId === 'basko-city-mall' ? 'bcm' : 'hotel'}
+                  user={user}
+                  memberProfile={memberProfile}
+                  onBooked={(_r, m) => m && handleSaveMemberProfile(m)}
                 />
               </div>
 
@@ -2244,8 +2287,20 @@ export default function App() {
             </div>
 
             <div style={{ marginTop: 20 }}>
-              <ShuttleScheduleBar compact highlightOrigin="hotel" />
+              <ShuttleScheduleBar
+                compact
+                highlightOrigin="hotel"
+                user={user}
+                memberProfile={memberProfile}
+                onBooked={(_r, m) => m && handleSaveMemberProfile(m)}
+              />
             </div>
+
+            <PadelOpenPlayBoard
+              user={user}
+              memberProfile={memberProfile}
+              onMemberUpdated={(m) => m && handleSaveMemberProfile(m)}
+            />
 
             <div style={{ marginTop: 28 }}>
               <span className="section-kicker">Promo &amp; Program Klub</span>

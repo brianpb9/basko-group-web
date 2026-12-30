@@ -346,3 +346,18 @@ test('Basko Free Shuttle schedule & live WIB next-departure calculation', async 
   assert.equal(next2.time, '10:00');
   assert.equal(next2.isTomorrow, true);
 });
+
+test('Courtside Open Play seeds & Free Shuttle Boarding Pass capacity/code validation', async () => {
+  const { SEED_PADEL_OPEN_MATCHES, generateShuttleCode } = await import('../src/server/bookingService.js');
+  const { FREE_SHUTTLE_CAPACITY } = await import('../src/data/shuttleSchedule.js');
+
+  assert.equal(FREE_SHUTTLE_CAPACITY, 14);
+  assert.ok(SEED_PADEL_OPEN_MATCHES.length >= 3);
+  for (const m of SEED_PADEL_OPEN_MATCHES) {
+    assert.ok(m.title && m.level && m.timeLabel);
+    assert.ok(m.players.length < m.maxPlayers, `Seed open match ${m.id} must have open slots`);
+    assert.ok(m.pricePerPlayer > 50000);
+  }
+  const passCode = generateShuttleCode();
+  assert.match(passCode, /^SHL-\d{4}-\d{4}$/);
+});

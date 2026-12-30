@@ -1,5 +1,7 @@
 // Free Scheduled Shuttle Service connecting Corridor 01 (Grand Basko Hotel / Basko Grand Mall) <-> Corridor 02 (Basko City Mall)
 
+export const FREE_SHUTTLE_CAPACITY = 14;
+
 export const FREE_SHUTTLE_INFO = {
   serviceName: 'Basko Free Shuttle',
   fareLabel: 'GRATIS · Rp 0',

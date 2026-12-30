@@ -332,12 +332,81 @@ export function computePadelQuote({ hours = [], isMember = false, addons = {} })
   };
 }
 
+export const SEED_PADEL_OPEN_MATCHES = [
+  {
+    id: 'open-morning-fun',
+    title: 'Morning Fun Padel · Padang Community',
+    level: 'Pemula / All Level',
+    courtId: 'court-1',
+    courtName: 'Court 1 · Panoramic Indoor Full AC',
+    dateOffsetDays: 1,
+    timeLabel: '08:00–10:00',
+    durationHours: 2,
+    pricePerPlayer: 140000,
+    maxPlayers: 4,
+    hostName: 'Raka Pratama',
+    players: [
+      { uid: 'seed-host-1', name: 'Raka Pratama', role: 'Host' },
+      { uid: 'seed-p-2', name: 'Dina Sari', role: 'Player' }
+    ],
+    notes: 'Santai & seru, cocok untuk pemula maupun yang baru coba padel di Padang!',
+    status: 'open'
+  },
+  {
+    id: 'open-afterwork-mix',
+    title: 'After-Work Mixed Doubles · Full AC',
+    level: 'Intermediate',
+    courtId: 'court-2',
+    courtName: 'Court 2 · Panoramic Indoor Full AC',
+    dateOffsetDays: 1,
+    timeLabel: '18:00–20:00',
+    durationHours: 2,
+    pricePerPlayer: 175000,
+    maxPlayers: 4,
+    hostName: 'Andi Minang',
+    players: [
+      { uid: 'seed-host-2', name: 'Andi Minang', role: 'Host' },
+      { uid: 'seed-p-3', name: 'Putri Rahma', role: 'Player' },
+      { uid: 'seed-p-4', name: 'Fajar Hidayat', role: 'Player' }
+    ],
+    notes: 'Kurang 1 pemain lagi! Bola baru sudah siap, habis main lanjut nongkrong di BCM.',
+    status: 'open'
+  },
+  {
+    id: 'open-weekend-comp',
+    title: 'Padang Night Rally · Competitive',
+    level: 'Intermediate+',
+    courtId: 'court-1',
+    courtName: 'Court 1 · Panoramic Indoor Full AC',
+    dateOffsetDays: 2,
+    timeLabel: '20:00–22:00',
+    durationHours: 2,
+    pricePerPlayer: 175000,
+    maxPlayers: 4,
+    hostName: 'Bram Wijaya',
+    players: [
+      { uid: 'seed-host-3', name: 'Bram Wijaya', role: 'Host' },
+      { uid: 'seed-p-5', name: 'Reza Alfarizi', role: 'Player' }
+    ],
+    notes: 'Americano / Mexicano mini format, 2 jam nonstop di Court 1 Full AC.',
+    status: 'open'
+  }
+];
+
 export function generatePadelCode() {
   const d = new Date();
   const yy = String(d.getUTCFullYear()).slice(-2);
   const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
   const rand = crypto.randomInt(1000, 9999);
   return `BPC-${yy}${mm}-${rand}`;
+}
+
+export function generateShuttleCode() {
+  const d = new Date();
+  const yy = String(d.getUTCFullYear()).slice(-2);
+  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const rand = crypto.randomInt(1000, 9999);
+  return `SHL-${yy}${mm}-${rand}`;
 }
 
 export function findRoomById(roomId, roomsList = SEED_ROOMS) {
