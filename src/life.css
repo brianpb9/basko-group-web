@@ -292,3 +292,4 @@ html[data-theme='dark'] .lf-cal-day.on { background: #3a2d12; }
 }
 .floor-zone-mini-logo span { color: #14120d; }
 .floor-map-grid > * { min-width: 0; }
+html[data-admin-theme='light'] .navbar .mobile-menu-btn { color: var(--brand); }
