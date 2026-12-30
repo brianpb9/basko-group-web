@@ -26,7 +26,18 @@ import {
   ExternalLink,
   Trophy,
   Receipt,
-  Briefcase
+  Briefcase,
+  Bus,
+  CalendarDays,
+  Images,
+  Info,
+  Map as MapIcon,
+  MessageCircle,
+  Moon,
+  PartyPopper,
+  Route,
+  Sparkles,
+  Sun
 } from 'lucide-react';
 import { auth, DEMO_USERS, IS_DEMO, ensureSignedIn, onUserChanged, signInDemo, signOutUser } from './firebase.js';
 import {
@@ -49,11 +60,14 @@ import {
 import { getTier, memberNightlyRate } from './data/membership.js';
 import { apiFetch } from './lib/api.js';
 import { formatIDR, formatDate } from './lib/format.js';
+import { hasEnded, isDated, upcoming } from './lib/events.js';
+import { currentTheme, saveTheme } from './lib/theme.js';
 import { addDays, wibDate } from './lib/wib.js';
 import SmartImage from './components/SmartImage.jsx';
 import FloatingConcierge from './components/FloatingConcierge.jsx';
 import WeekendPlanner from './components/WeekendPlanner.jsx';
-import AtriumEventsStrip from './components/AtriumEventsStrip.jsx';
+import BottomNav from './components/BottomNav.jsx';
+import { EventRow, Fold } from './components/LifeParts.jsx';
 import ShuttleScheduleBar from './components/ShuttleScheduleBar.jsx';
 import PadelOpenPlayBoard from './components/PadelOpenPlayBoard.jsx';
 import RoomCompareDrawer from './components/RoomCompareDrawer.jsx';
@@ -63,6 +77,7 @@ const MyBookingsModal = lazy(() => import('./components/MyBookingsModal.jsx'));
 const InquiryModal = lazy(() => import('./components/InquiryModal.jsx'));
 const MembershipModal = lazy(() => import('./components/MembershipModal.jsx'));
 const PadelBookingModal = lazy(() => import('./components/PadelBookingModal.jsx'));
+const EventsView = lazy(() => import('./components/EventsView.jsx'));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard.jsx'));
 const MallFloorMap = lazy(() => import('./components/MallFloorMap.jsx'));
 const ReceiptClaimModal = lazy(() => import('./components/ReceiptClaimModal.jsx'));
@@ -75,7 +90,7 @@ const cardLink = (open) => ({
   onClick: open,
   onKeyDown: (e) => { if (e.key === 'Enter') open(); }
 });
-const EMPTY_ACCOUNT = { bookings: [], padelBookings: [], vouchers: [], inquiries: [], shuttleReservations: [], member: null };
+const EMPTY_ACCOUNT = { bookings: [], padelBookings: [], vouchers: [], inquiries: [], shuttleReservations: [], eventRegistrations: [], member: null };
 const getDefaultDate = (offsetDays) => addDays(wibDate(), offsetDays);
 
 function calcNights(checkIn, checkOut) {
@@ -107,6 +122,19 @@ export default function App() {
 
   // Basko Privilege Membership State
   const [membershipModalTab, setMembershipModalTab] = useState(initialRoute.openMembership ? 'card' : null);
+
+  const [openDest, setOpenDest] = useState(''); // tips wisata yang sedang dibuka di HP
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [theme, setTheme] = useState(currentTheme);
+  useEffect(() => {
+    // Dashboard admin punya pilihan terang/gelap sendiri.
+    if (activeView !== 'admin') document.documentElement.dataset.theme = theme;
+  }, [activeView, theme]);
+  function toggleTheme() {
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    saveTheme(nextTheme);
+    setTheme(nextTheme);
+  }
 
   // Hotel Booking Capsule State (only rendered inside Hospitality portal)
   const [searchParams, setSearchParams] = useState({
@@ -145,7 +173,8 @@ export default function App() {
   // Modals
   const [bookingRoom, setBookingRoom] = useState(null);
   const [showMyBookings, setShowMyBookings] = useState(false);
-  const [showPadelBooking, setShowPadelBooking] = useState(false);
+  const [showPadelBooking, setShowPadelBooking] = useState(false); // true, atau tanggal yang langsung dibuka
+  const roomBooked = useRef(false);
   const [inquiryModalState, setInquiryModalState] = useState(null);
 
   const roomListRef = useRef(null);
@@ -216,10 +245,10 @@ export default function App() {
   }, [searchParams.checkIn, searchParams.checkOut]);
 
   useEffect(() => {
-    if (activeView === 'hospitality') {
+    if (activeView === 'hospitality' || bookingRoom) {
       refreshAvailability();
     }
-  }, [activeView, refreshAvailability]);
+  }, [activeView, Boolean(bookingRoom), refreshAvailability]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const tenantCount = (mallId) => tenants.filter((t) => t.mallId === mallId).length;
   const lowestRate = formatIDR(Math.min(...rooms.map((r) => Number(r.basePrice)).filter((n) => n > 0)));
@@ -254,6 +283,10 @@ export default function App() {
     const targetPath = opts.route || routeForView(nextView, opts);
     if (typeof window !== 'undefined' && window.location.pathname !== targetPath) {
       window.history.pushState({}, '', targetPath);
+    } else if (nextView === 'events' && window.location.search) {
+      // Sudah di halaman event: menekan "Event" menutup detail dan kembali ke kalender.
+      window.history.pushState({}, '', targetPath);
+      window.dispatchEvent(new PopStateEvent('popstate'));
     }
     syncDocumentSeo(targetPath);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -354,6 +387,8 @@ export default function App() {
 
   const activeMall = MALLS.find((m) => m.id === activeMallId) || MALLS[0];
 
+  const mallAgenda = mallEvents.filter((e) => e.mallId === activeMall.id && !hasEnded(e)).sort((a, b) => Number(isDated(b)) - Number(isDated(a)) || String(a.startIso).localeCompare(String(b.startIso)));
+
   const mallCategories = useMemo(() => {
     const cats = new Set(tenants.filter((t) => t.mallId === activeMallId).map((t) => t.category));
     return ['ALL', ...Array.from(cats)];
@@ -374,6 +409,26 @@ export default function App() {
 
   const isTenantFiltered = Boolean(tenantQuery.trim() || tenantFloor !== 'ALL' || tenantCategory !== 'ALL');
   const visibleTenants = showAllTenants || isTenantFiltered ? filteredTenants : filteredTenants.slice(0, 12);
+
+  // Dari halaman event: kamar untuk malam event, lalu padel besoknya bila dipilih "Pesan semua".
+  function bookRoomForEvent({ room, day, padelDay = '' }) {
+    setSearchParams((p) => ({ ...p, propertyId: room.propertyId, checkIn: day, checkOut: addDays(day, 1), roomsCount: 1 }));
+    setAvailabilityMap({});
+    roomBooked.current = false;
+    setBookingRoom({ room, ratePlan: 'member_rate', padelDay });
+  }
+  function openEvent(ev) {
+    switchView('events');
+    window.history.replaceState({}, '', `/event-padang?event=${encodeURIComponent(ev.id)}`);
+  }
+  function openShuttle() {
+    document.getElementById('shuttle')?.querySelector('.fold-head[aria-expanded="false"]')?.click();
+    document.getElementById('shuttle')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function openPromos() {
+    switchView('malls', { mallId: 'basko-city-mall' });
+    setTimeout(() => document.getElementById('promo')?.scrollIntoView({ block: 'start' }), 120);
+  }
 
   const scrollToRooms = useRef(false);
   function handleSearchSubmit(e) {
@@ -407,6 +462,7 @@ export default function App() {
     return room.basePrice;
   }
 
+  const homeEvents = upcoming(mallEvents).slice(0, 3);
   const activeBookingsCount = bookings.filter((b) => ['confirmed', 'pending_payment'].includes(b.status)).length;
 
   const bookingSearch = (
@@ -593,6 +649,14 @@ export default function App() {
               Basko Malls
             </a>
             <a
+              href="/event-padang"
+              id="nav-events"
+              className={`unit-nav-link ${activeView === 'events' ? 'active' : ''}`}
+              onClick={(e) => { e.preventDefault(); switchView('events'); }}
+            >
+              Event
+            </a>
+            <a
               href="/padel-padang"
               id="nav-padel"
               className={`unit-nav-link ${activeView === 'padel' ? 'active' : ''}`}
@@ -606,15 +670,21 @@ export default function App() {
               className={`unit-nav-link ${activeView === 'tourism' ? 'active' : ''}`}
               onClick={(e) => { e.preventDefault(); switchView('tourism'); }}
             >
-              Pariwisata Sumbar
+              Wisata
             </a>
           </nav>
 
           <div className="nav-actions">
+            {activeView !== 'admin' && (
+              <>
+                <button type="button" className="nav-icon hp-only" aria-label="Bantuan" onClick={() => setHelpOpen((v) => !v)}><MessageCircle size={19} /></button>
+                <button type="button" className="nav-icon" aria-label={theme === 'dark' ? 'Pakai tampilan terang' : 'Pakai tampilan gelap'} onClick={toggleTheme}>{theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}</button>
+              </>
+            )}
             <button
               type="button"
               id="my-bookings-btn"
-              className="btn btn-outline btn-sm"
+              className="btn btn-outline btn-sm nav-wide"
               onClick={() => setShowMyBookings(true)}
             >
               <Ticket size={14} className="nav-ticket-icon" />
@@ -626,17 +696,17 @@ export default function App() {
               <button
                 type="button"
                 id="header-signout-btn"
-                className="btn btn-gold btn-sm"
+                className="btn btn-gold btn-sm nav-wide"
                 onClick={() => setMembershipModalTab('card')}
                 title={user?.email}
               >
-                <Award size={14} /> Kartu Member
+                <Award size={14} /> <span className="tabular">{Number(memberProfile.points || 0).toLocaleString('id-ID')} poin</span>
               </button>
             ) : (
               <button
                 type="button"
                 id="header-signin-btn"
-                className="btn btn-night btn-sm"
+                className="btn btn-gold btn-sm nav-wide"
                 onClick={() => setMembershipModalTab('card')}
               >
                 {user ? 'Daftar Member' : 'Masuk / Member'}
@@ -655,15 +725,16 @@ export default function App() {
         </div>
 
         {mobileMenuOpen && (
-          <div style={{ padding: '14px 20px 20px', borderTop: '1px solid var(--border)', background: '#fff', display: 'grid', gap: 10 }}>
+          <div style={{ padding: '14px 20px 20px', borderTop: '1px solid var(--border)', background: 'var(--surface)', display: 'grid', gap: 10 }}>
             <button type="button" className="btn btn-outline" onClick={() => switchView('group')}>Beranda Basko Padang</button>
             <button type="button" className="btn btn-outline" onClick={() => switchView('hospitality')}>Hotel &amp; Resort</button>
             <button type="button" className="btn btn-outline" onClick={() => switchView('malls', { mallId: 'basko-city-mall' })}>Basko City Mall &amp; Grand Mall</button>
+            <button type="button" className="btn btn-outline" onClick={() => switchView('events')}>Kalender event</button>
             <button type="button" className="btn btn-outline" onClick={() => switchView('padel')}>BPC Padel Padang (Lt. 4 Full AC)</button>
             <button type="button" className="btn btn-outline" onClick={() => switchView('tourism')}>Pariwisata Sumatera Barat</button>
             <button
               type="button"
-              className="btn btn-crimson"
+              className="btn btn-gold"
               onClick={() => {
                 setMobileMenuOpen(false);
                 setMembershipModalTab('card');
@@ -696,6 +767,8 @@ export default function App() {
                   ? 'Basko City Mall & Basko Grand Mall Padang'
                   : activeView === 'padel'
                   ? 'BPC Padang — Padel Indoor Full AC'
+                  : activeView === 'events'
+                  ? 'Event di mal, hotel, dan padel'
                   : activeView === 'admin'
                   ? 'Dashboard Operasional & Backend Basko Padang'
                   : 'Pariwisata Sumatera Barat'}
@@ -712,7 +785,7 @@ export default function App() {
         <main id="top">
           {/* Calm Architectural Hero — Real Grand Basko Hotel Twilight Facade */}
           <section className="hero-wrap">
-            <div className="hero-frame">
+            <div className="hero-frame home">
               <div className="hero-media">
                 <SmartImage
                   src={MEDIA.grandBaskoHero.primary}
@@ -727,8 +800,8 @@ export default function App() {
               <div className="hero-content">
                 <p className="hero-eyebrow">Hotel · Mal · Padel di Padang</p>
                 <h1 className="hero-title">
-                  Menginap, belanja, <br />
-                  <em>dan bermain di Padang.</em>
+                  Mau ke mana <br />
+                  <em>hari ini?</em>
                 </h1>
                 <p className="hero-subtitle">
                   Pesan kamar Grand Basko Hotel langsung di sini. Basko Grand Mall dan lapangan padel hanya 45 meter dari hotel.
@@ -740,14 +813,134 @@ export default function App() {
             </div>
 
             <div className="container">
-              <nav className="quick-links" aria-label="Menu cepat">
-                <button type="button" onClick={() => switchView('malls', { mallId: 'basko-city-mall' })}><ShoppingBag size={18} /> Cari tenant mal</button>
-                <button type="button" onClick={() => { switchView('padel'); setShowPadelBooking(true); }}><Trophy size={18} /> Booking padel</button>
-                <button type="button" onClick={() => setShowReceiptClaim(true)}><Receipt size={18} /> Klaim poin struk</button>
-                <button type="button" onClick={() => setMembershipModalTab('card')}><Award size={18} /> {memberProfile?.active ? 'Kartu member' : 'Daftar member'}</button>
+              <nav className="lf-quick" aria-label="Menu cepat">
+                {[
+                  ['Hotel', BedDouble, () => switchView('hospitality')],
+                  ['Mal', ShoppingBag, () => switchView('malls', { mallId: 'basko-city-mall' })],
+                  ['Padel', Trophy, () => { switchView('padel'); setShowPadelBooking(true); }],
+                  ['Event', CalendarDays, () => switchView('events')],
+                  ['Shuttle', Bus, openShuttle],
+                  ['Voucher', Ticket, openPromos],
+                  ['Struk', Receipt, () => setShowReceiptClaim(true)],
+                  ['Wisata', MapPin, () => switchView('tourism')]
+                ].map(([label, Icon, go]) => (
+                  <button key={label} type="button" onClick={go}><span className="lf-ico"><Icon size={23} aria-hidden="true" /></span>{label}</button>
+                ))}
               </nav>
             </div>
           </section>
+
+          <section className="section-tight">
+            <div className="container">
+              <div className="privilege-strip" id="basko-privilege">
+                <div className="privilege-strip-inner">
+                  {/* Tactile Physical Metal Member Card with Interactive 3D Tilt */}
+                  <button
+                    type="button"
+                    className="privilege-card-visual privilege-card-photo"
+                    onClick={() => setMembershipModalTab('card')}
+                    onMouseMove={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const x = (e.clientX - rect.left) / rect.width;
+                      const y = (e.clientY - rect.top) / rect.height;
+                      e.currentTarget.style.setProperty('--ry', `${((x - 0.5) * 14).toFixed(2)}deg`);
+                      e.currentTarget.style.setProperty('--rx', `${((0.5 - y) * 10).toFixed(2)}deg`);
+                      e.currentTarget.style.setProperty('--gx', `${(x * 100).toFixed(1)}%`);
+                      e.currentTarget.style.setProperty('--gy', `${(y * 100).toFixed(1)}%`);
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.setProperty('--rx', '0deg');
+                      e.currentTarget.style.setProperty('--ry', '0deg');
+                    }}
+                    aria-label="Buka Kartu Digital Basko Privilege"
+                  >
+                    <img
+                      src={MEDIA.privilegeCard.primary}
+                      alt="Kartu Basko Privilege Padang"
+                      className="privilege-card-img"
+                      loading="eager"
+                    />
+                    <span className="pcard-sheen" aria-hidden="true" />
+                    <div className="pcard-photo-overlay">
+                      <span className="pcard-photo-code tabular">
+                        {memberProfile?.code || 'BASKO PRIVILEGE'}
+                      </span>
+                      <span className="pcard-photo-holder">
+                        {memberProfile?.name || user?.displayName || 'HOTEL · MALL · PADEL'}
+                      </span>
+                    </div>
+                  </button>
+
+                  <div className="privilege-brand-col">
+                    <span className="privilege-kicker">
+                      <Award size={12} /> BASKO PRIVILEGE
+                    </span>
+                    <h2>
+                      {memberProfile?.active
+                        ? memberProfile.name || user?.displayName || 'Member Basko'
+                        : 'Hemat mulai 5%'}
+                    </h2>
+                    <p className="privilege-sub">{memberProfile?.active ? `${Number(memberProfile.points || 0).toLocaleString('id-ID')} poin · ${memberProfile.tier}` : 'Gratis, langsung 250 poin'}</p>
+                    <div className="privilege-pills">
+                      <span>Kamar hemat 5–12%</span>
+                      <span>Padel hemat 10%</span>
+                      <span>1 poin tiap Rp 10.000</span>
+                    </div>
+                  </div>
+
+                  <div className="privilege-actions-wrap">
+                    <div className="privilege-actions">
+                      <button
+                        type="button"
+                        className="btn btn-gold privilege-cta-primary btn-magnetic"
+                        onClick={() => setMembershipModalTab('card')}
+                      >
+                        {memberProfile?.active ? 'Kartu & QR' : 'Ambil kartu'}
+                        <ArrowRight size={14} />
+                      </button>
+
+                      {user ? (
+                        <button
+                          type="button"
+                          className="privilege-cta-ghost"
+                          onClick={() => setMembershipModalTab('discounts')}
+                        >
+                          Lihat Benefit <ArrowRight size={13} />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="privilege-cta-ghost"
+                          onClick={() => setMembershipModalTab('card')}
+                        >
+                          Masuk Member
+                        </button>
+                      )}
+                    </div>
+
+                    {!user && (
+                      <button
+                        type="button"
+                        className="privilege-benefit-link"
+                        onClick={() => setMembershipModalTab('discounts')}
+                      >
+                        Lihat Diskon &amp; 4 Level Member <ArrowRight size={12} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {homeEvents.length > 0 && (
+            <section className="section-tight">
+              <div className="container">
+                <div className="lf-title"><h2>Event terdekat</h2><button type="button" className="lf-link" onClick={() => switchView('events')}>Semua</button></div>
+                <div className="lf-events">{homeEvents.map((e) => <EventRow key={e.id} event={e} onOpen={openEvent} />)}</div>
+              </div>
+            </section>
+          )}
 
           {/* SYMMETRICAL 2×2 BUSINESS UNITS DIRECTORY (ULTRA-CLEAN + HOVER REVEAL) */}
           <section id="unit-bisnis" className="section">
@@ -756,7 +949,7 @@ export default function App() {
                 <div>
                   <span className="section-kicker">Jelajahi</span>
                   <h2 className="section-title">
-                    Mau ke <span className="serif">mana hari ini?</span>
+                    Semua tempat <span className="serif">di Basko</span>
                   </h2>
                 </div>
               </div>
@@ -948,7 +1141,7 @@ export default function App() {
           {/* VISUAL LIFESTYLE BENTO GALLERY (SHOW, DON'T TELL — ZERO PARAGRAPHS) */}
           <section className="section-tight" aria-label="Galeri Visual Basko Padang">
             <div className="container">
-              <div className="section-header" style={{ marginBottom: 18 }}>
+              <div className="section-header fold-hide" style={{ marginBottom: 18 }}>
                 <div>
                   <span className="section-kicker">Galeri</span>
                   <h2 className="section-title">
@@ -957,7 +1150,8 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="bento-photo-grid">
+              <Fold icon={Images} title="Galeri foto" sub="Hotel, mal, kuliner, wisata">
+<div className="bento-photo-grid">
                 <article
                   className="bento-tile bento-tile-lead"
                   {...cardLink(() => switchView('hospitality', { propertyId: 'grand-basko-hotel' }))}
@@ -1013,110 +1207,8 @@ export default function App() {
                   </div>
                 </article>
               </div>
-            </div>
-          </section>
 
-          <section className="section-tight">
-            <div className="container">
-              {/* BASKO PRIVILEGE — REAL NANO BANANA PHYSICAL METAL VIP CARD */}
-              <div className="privilege-strip" id="basko-privilege">
-                <div className="privilege-strip-inner">
-                  {/* Tactile Physical Metal Member Card with Interactive 3D Tilt */}
-                  <button
-                    type="button"
-                    className="privilege-card-visual privilege-card-photo"
-                    onClick={() => setMembershipModalTab('card')}
-                    onMouseMove={(e) => {
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      const x = (e.clientX - rect.left) / rect.width;
-                      const y = (e.clientY - rect.top) / rect.height;
-                      e.currentTarget.style.setProperty('--ry', `${((x - 0.5) * 14).toFixed(2)}deg`);
-                      e.currentTarget.style.setProperty('--rx', `${((0.5 - y) * 10).toFixed(2)}deg`);
-                      e.currentTarget.style.setProperty('--gx', `${(x * 100).toFixed(1)}%`);
-                      e.currentTarget.style.setProperty('--gy', `${(y * 100).toFixed(1)}%`);
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.setProperty('--rx', '0deg');
-                      e.currentTarget.style.setProperty('--ry', '0deg');
-                    }}
-                    aria-label="Buka Kartu Digital Basko Privilege"
-                  >
-                    <img
-                      src={MEDIA.privilegeCard.primary}
-                      alt="Kartu Basko Privilege Padang"
-                      className="privilege-card-img"
-                      loading="eager"
-                    />
-                    <span className="pcard-sheen" aria-hidden="true" />
-                    <div className="pcard-photo-overlay">
-                      <span className="pcard-photo-code tabular">
-                        {memberProfile?.code || 'BASKO PRIVILEGE'}
-                      </span>
-                      <span className="pcard-photo-holder">
-                        {memberProfile?.name || user?.displayName || 'HOTEL · MALL · PADEL'}
-                      </span>
-                    </div>
-                  </button>
-
-                  <div className="privilege-brand-col">
-                    <span className="privilege-kicker">
-                      <Award size={12} /> BASKO PRIVILEGE
-                    </span>
-                    <h2>
-                      {memberProfile?.active
-                        ? `Member Aktif · ${memberProfile?.name || user?.displayName || 'Basko'}`
-                        : 'Satu Kartu. Semua Unit.'}
-                    </h2>
-                    <div className="privilege-pills">
-                      <span>Kamar hemat 5–12%</span>
-                      <span>Padel hemat 10%</span>
-                      <span>1 poin tiap Rp 10.000</span>
-                    </div>
-                  </div>
-
-                  <div className="privilege-actions-wrap">
-                    <div className="privilege-actions">
-                      <button
-                        type="button"
-                        className="btn btn-gold privilege-cta-primary btn-magnetic"
-                        onClick={() => setMembershipModalTab('card')}
-                      >
-                        {memberProfile?.active ? 'Kartu & QR' : 'Daftar Gratis'}
-                        <ArrowRight size={14} />
-                      </button>
-
-                      {user ? (
-                        <button
-                          type="button"
-                          className="privilege-cta-ghost"
-                          onClick={() => setMembershipModalTab('discounts')}
-                        >
-                          Lihat Benefit <ArrowRight size={13} />
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="privilege-cta-ghost"
-                          onClick={() => setMembershipModalTab('card')}
-                        >
-                          Masuk Member
-                        </button>
-                      )}
-                    </div>
-
-                    {!user && (
-                      <button
-                        type="button"
-                        className="privilege-benefit-link"
-                        onClick={() => setMembershipModalTab('discounts')}
-                      >
-                        Lihat Diskon &amp; 4 Level Member <ArrowRight size={12} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
+</Fold>            </div>
           </section>
 
           <section className="section-tight" id="kawasan-padang">
@@ -1170,7 +1262,7 @@ export default function App() {
                 })}
               </div>
 
-              <div style={{ marginTop: 18 }}>
+              <div style={{ marginTop: 18 }} id="shuttle">
                 <ShuttleScheduleBar
                   compact
                   highlightOrigin="hotel"
@@ -1185,7 +1277,7 @@ export default function App() {
           {/* FAQ LOKAL PADANG & SUMATERA BARAT (MINIMALIS COLLAPSIBLE + SEO FAQ SCHEMA) */}
           <section className="section-tight" id="faq-padang">
             <div className="container">
-              <div className="section-header">
+              <div className="section-header fold-hide">
                 <div>
                   <span className="section-kicker">Informasi Pengunjung</span>
                   <h2 className="section-title">
@@ -1194,7 +1286,8 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="faq-list">
+              <Fold icon={Info} title="Tanya jawab" sub="Lokasi, jam, dan cara pesan">
+<div className="faq-list">
                 {PADANG_FAQS.map((item) => (
                   <details key={item.q} className="faq-item">
                     <summary>{item.q}</summary>
@@ -1202,7 +1295,8 @@ export default function App() {
                   </details>
                 ))}
               </div>
-            </div>
+
+</Fold>            </div>
           </section>
         </main>
       )}
@@ -1213,7 +1307,7 @@ export default function App() {
       {activeView === 'hospitality' && (
         <main id="top">
           <section className="hero-wrap">
-            <div className="hero-frame" style={{ minHeight: 500 }}>
+            <div className="hero-frame hotel">
               <div className="hero-media">
                 <SmartImage
                   src={isResortView ? MEDIA.baskoCityResort.primary : MEDIA.grandBaskoHero.primary}
@@ -1228,13 +1322,13 @@ export default function App() {
                 <h1 className="hero-title">
                   {isResortView ? (
                     <>
-                      Urban Sanctuary Baru, <br />
-                      <em>Basko Resort</em>
+                      Basko Resort, <br />
+                      <em>dibuka 2027</em>
                     </>
                   ) : (
                     <>
-                      Kemewahan Bintang 5, <br />
-                      <em>Grand Basko Hotel Padang</em>
+                      Menginap di <br />
+                      <em>Grand Basko Hotel</em>
                     </>
                   )}
                 </h1>
@@ -1316,7 +1410,7 @@ export default function App() {
                   </div>
                   <select
                     aria-label="Urutkan kamar"
-                    style={{ border: '1px solid var(--border-strong)', borderRadius: 10, padding: '8px 12px', fontSize: 13, fontWeight: 600, background: '#fff' }}
+                    style={{ border: '1px solid var(--border-strong)', borderRadius: 10, padding: '8px 12px', fontSize: 13, fontWeight: 600, background: 'var(--surface)' }}
                     value={roomSort}
                     onChange={(e) => setRoomSort(e.target.value)}
                   >
@@ -1414,9 +1508,9 @@ export default function App() {
                               className="avail-tag"
                               style={
                                 !canBook
-                                  ? { background: '#fef2f2', color: '#b91c1c', borderColor: '#fecaca' }
+                                  ? { background: 'var(--danger-bg)', color: 'var(--danger)', borderColor: 'var(--danger-line)' }
                                   : isLowStock
-                                  ? { background: '#fffbeb', color: '#b45309', borderColor: '#fde68a' }
+                                  ? { background: 'var(--gold-soft)', color: 'var(--brand)', borderColor: 'var(--gold-line)' }
                                   : undefined
                               }
                             >
@@ -1476,7 +1570,8 @@ export default function App() {
               </div>
 
               {/* Verified Traveloka / Tiket.com Policies & Landmarks */}
-              <div className="ota-info-strip">
+              <Fold icon={Clock} title="Jam, sarapan, dan jarak" sub="Check-in, anak, bandara">
+<div className="ota-info-strip">
                 <div>
                   <span className="section-kicker">Kebijakan Akomodasi</span>
                   <h3 style={{ margin: '0 0 14px', fontSize: 20, fontWeight: 800 }}>Standar Grand Basko Hotel</h3>
@@ -1502,8 +1597,10 @@ export default function App() {
                 </div>
               </div>
 
+</Fold>
               {/* CORPORATE & GOVERNMENT B2B RATE PORTAL (IHG Business Edge / Marriott Corporate Style) */}
-              <div className="corp-b2b-strip">
+              <Fold icon={Briefcase} title="Tarif kantor −15%" sub="Instansi, BUMN, kampus, perusahaan">
+<div className="corp-b2b-strip">
                 <div style={{ maxWidth: 620 }}>
                   <span className="section-kicker" style={{ color: 'var(--gold-bright)', marginBottom: 4 }}>
                     <Briefcase size={12} style={{ display: 'inline', marginRight: 5, verticalAlign: '-1px' }} />
@@ -1543,12 +1640,14 @@ export default function App() {
                   </button>
                 </div>
               </div>
-            </div>
+
+</Fold>            </div>
           </section>
 
           <section className="section-tight">
             <div className="container">
-              <div className="lifestyle-grid">
+              <Fold icon={PartyPopper} title="Restoran dan ballroom" sub="Reservasi meja, pernikahan, rapat">
+<div className="lifestyle-grid">
                 <div className="editorial-card">
                   <SmartImage src={MEDIA.bajambaDining.primary} fallback={MEDIA.bajambaDining.fallback} alt="Bajamba Restaurant" />
                   <div className="editorial-scrim" />
@@ -1594,7 +1693,8 @@ export default function App() {
                   </div>
                 </div>
               </div>
-            </div>
+
+</Fold>            </div>
           </section>
         </main>
       )}
@@ -1821,7 +1921,7 @@ export default function App() {
               </div>
 
               {/* PROMO: hanya yang diisi admin */}
-              <div className="promo-section-bar">
+              <div className="promo-section-bar" id="promo">
                 <h3 style={{ margin: '0 0 16px', fontSize: 22, fontWeight: 800 }}>Promo di {activeMall.name}</h3>
                 {(() => {
                   const list = mallPromos.filter((p) => p.mallId === activeMall.id && p.active !== false);
@@ -1902,7 +2002,7 @@ export default function App() {
                                 )}
                               </div>
                             </div>
-                            {claimError?.promoId === pr.id && <p role="alert" style={{ margin: '8px 0 0', color: '#b91c1c', fontWeight: 600 }}>{claimError.message}</p>}
+                            {claimError?.promoId === pr.id && <p role="alert" style={{ margin: '8px 0 0', color: 'var(--danger)', fontWeight: 600 }}>{claimError.message}</p>}
                           </div>
                         );
                       })}
@@ -1934,7 +2034,8 @@ export default function App() {
               </div>
 
               {/* INTERACTIVE ARCHITECTURAL MALL FLOOR MAP */}
-              <Suspense fallback={<div style={{ padding: 20, textAlign: 'center', fontSize: 13, color: 'var(--muted)' }}>Memuat peta lantai mall...</div>}>
+              <Fold icon={MapIcon} title="Denah lantai" sub="Letak gerai dan fasilitas">
+<Suspense fallback={<div style={{ padding: 20, textAlign: 'center', fontSize: 13, color: 'var(--muted)' }}>Memuat peta lantai mall...</div>}>
                 <MallFloorMap
                   mallId={activeMall.id}
                   tenants={tenants}
@@ -1947,11 +2048,14 @@ export default function App() {
                 />
               </Suspense>
 
+</Fold>
               {/* LIVE ATRIUM EVENTS CALENDAR (FIRESTORE + GOOGLE CALENDAR) */}
-              <AtriumEventsStrip
-                mallName={activeMall.name}
-                events={mallEvents.filter((e) => e.mallId === activeMall.id && e.active !== false)}
-              />
+              {mallAgenda.length > 0 && (
+                <div className="lf-mall-events">
+                  <div className="lf-title"><h3>Acara di {activeMall.name}</h3><button type="button" className="lf-link" onClick={() => switchView('events')}>Kalender</button></div>
+                  <div className="lf-events">{mallAgenda.map((e) => <EventRow key={e.id} event={e} onOpen={openEvent} />)}</div>
+                </div>
+              )}
 
               {/* FREE SHUTTLE TRANSPORT: GRAND BASKO HOTEL / BGM <-> BASKO CITY MALL */}
               <div style={{ padding: '0 24px 20px' }}>
@@ -1965,8 +2069,10 @@ export default function App() {
               </div>
 
               {/* SMART 1-TAP WEEKEND DAY-OUT PLANNER + CINEMA XXI QUICK ACCESS */}
-              <WeekendPlanner onNavigateView={switchView} />
+              <Fold icon={Route} title="Rencana sehari" sub="Pilihan jalan akhir pekan">
+<WeekendPlanner onNavigateView={switchView} />
 
+</Fold>
             </div>
           </div>
         </main>
@@ -2084,15 +2190,18 @@ export default function App() {
               />
             </div>
 
-            <PadelOpenPlayBoard
+            <Fold icon={Users} title="Cari teman main" sub="Gabung atau buat ajakan">
+<PadelOpenPlayBoard
               user={user}
               memberProfile={memberProfile}
             />
 
-            <div style={{ marginTop: 28 }}>
-              <span className="section-kicker">Promo &amp; Program Klub</span>
-              <h3 style={{ margin: '0 0 18px', fontSize: 22, fontWeight: 800 }}>Program BPC Padang</h3>
-              <div className="promo-grid-3">
+</Fold>
+            <div className="lf-gap">
+              <span className="section-kicker fold-hide">Promo &amp; Program Klub</span>
+              <h3 className="fold-hide" style={{ margin: '0 0 18px', fontSize: 22, fontWeight: 800 }}>Program BPC Padang</h3>
+              <Fold icon={Sparkles} title="Program klub" sub="Kelas, komunitas, dan promo">
+<div className="promo-grid-3">
                 {BPC_PADEL.promos.map((pr) => (
                   <div key={pr.title} className="promo-card">
                     <span className="promo-tag">{pr.tag}</span>
@@ -2102,7 +2211,8 @@ export default function App() {
                   </div>
                 ))}
               </div>
-            </div>
+
+</Fold>            </div>
           </div>
         </main>
       )}
@@ -2145,7 +2255,15 @@ export default function App() {
 
             <div className="tourism-grid">
               {SUMBAR_TOURISM.destinations.map((dest) => (
-                <article key={dest.id} className="tourism-card">
+                <article
+                  key={dest.id}
+                  className={`tourism-card ${openDest === dest.id ? 'open' : ''}`}
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={openDest === dest.id}
+                  onClick={() => setOpenDest((id) => (id === dest.id ? '' : dest.id))}
+                  onKeyDown={(e) => { if (e.key === 'Enter') setOpenDest((id) => (id === dest.id ? '' : dest.id)); }}
+                >
                   <div className="tourism-media">
                     <SmartImage src={dest.image} fallback={MEDIA.sumbarHeritage.primary} alt={dest.name} loading="eager" />
                     <div className="tourism-hover-tip">
@@ -2188,7 +2306,8 @@ export default function App() {
                 </button>
               </div>
 
-              <div className="itinerary-grid">
+              <Fold icon={Route} title="Rencana 3 hari 2 malam" sub="Contoh perjalanan dari hotel">
+<div className="itinerary-grid">
                 {SUMBAR_TOURISM.itinerary.map((step) => (
                   <div key={step.day} className="itinerary-card">
                     <span className="promo-tag">{step.day}</span>
@@ -2197,9 +2316,25 @@ export default function App() {
                   </div>
                 ))}
               </div>
-            </div>
+
+</Fold>            </div>
           </div>
         </main>
+      )}
+
+      {activeView === 'events' && (
+        <Suspense fallback={<div className="lf-page">Memuat kalender…</div>}>
+          <EventsView
+            events={mallEvents}
+            rooms={rooms}
+            registrations={account.eventRegistrations || []}
+            user={user}
+            memberProfile={memberProfile}
+            onBookRoom={bookRoomForEvent}
+            onBookPadel={(date) => setShowPadelBooking(date)}
+            onRefresh={() => Promise.all([refreshAccount(), refreshMallEvents()])}
+          />
+        </Suspense>
       )}
 
       {/* ===================================================================== */}
@@ -2255,6 +2390,7 @@ export default function App() {
               <ul>
                 <li><a href="/basko-city-mall" onClick={(e) => { e.preventDefault(); switchView('malls', { mallId: 'basko-city-mall' }); }}>Basko City Mall</a></li>
                 <li><a href="/basko-grand-mall" onClick={(e) => { e.preventDefault(); switchView('malls', { mallId: 'basko-grand-mall' }); }}>Basko Grand Mall</a></li>
+                <li><a href="/event-padang" onClick={(e) => { e.preventDefault(); switchView('events'); }}>Kalender Event</a></li>
                 <li><a href="/wisata-sumatera-barat" onClick={(e) => { e.preventDefault(); switchView('tourism'); }}>Pariwisata Sumatera Barat</a></li>
                 <li><a href="/basko-privilege" onClick={(e) => { e.preventDefault(); setMembershipModalTab('card'); }}>Daftar Member Basko Privilege</a></li>
               </ul>
@@ -2290,16 +2426,21 @@ export default function App() {
             remainingUnits={availabilityMap[bookingRoom.room.id]?.remainingUnits}
             user={user}
             memberProfile={memberProfile}
-            onClose={() => setBookingRoom(null)}
+            onClose={() => {
+              const { padelDay } = bookingRoom;
+              setBookingRoom(null);
+              if (padelDay && roomBooked.current) setShowPadelBooking(padelDay);
+            }}
             onOpenMembership={() => setMembershipModalTab('card')}
             onOpenBookings={() => { setBookingRoom(null); setShowMyBookings(true); }}
             onUpdateSearchParams={(patch) => setSearchParams((p) => ({ ...p, ...patch }))}
-            onBookingChanged={() => { refreshAvailability(); refreshAccount(); }}
+            onBookingChanged={(booked) => { if (typeof booked === 'boolean') roomBooked.current = booked; refreshAvailability(); refreshAccount(); }}
           />
         )}
 
         {showPadelBooking && (
           <PadelBookingModal
+            initialDate={typeof showPadelBooking === 'string' ? showPadelBooking : ''}
             user={user}
             memberProfile={memberProfile}
             onBooked={refreshAccount}
@@ -2313,7 +2454,7 @@ export default function App() {
             user={user}
             account={account}
             loadError={accountError}
-            onRefresh={() => { refreshAccount(); refreshAvailability(); }}
+            onRefresh={() => { refreshAccount(); refreshAvailability(); refreshMallEvents(); }}
             onClose={() => setShowMyBookings(false)}
           />
         )}
@@ -2331,6 +2472,8 @@ export default function App() {
           <MembershipModal
             user={user}
             initialTab={membershipModalTab}
+            rooms={rooms}
+            onOpenReceipt={() => { setMembershipModalTab(null); setShowReceiptClaim(true); }}
             memberProfile={memberProfile}
             onSaveProfile={handleSaveMemberProfile}
             onClose={() => {
@@ -2356,7 +2499,12 @@ export default function App() {
       </Suspense>
 
       {activeView !== 'admin' && (
+        <BottomNav activeView={activeView} count={activeBookingsCount} onView={(v) => switchView(v)} onOrders={() => setShowMyBookings(true)} onMember={() => setMembershipModalTab('card')} />
+      )}
+      {activeView !== 'admin' && (
         <FloatingConcierge
+          open={helpOpen}
+          setOpen={setHelpOpen}
           onNavigateView={switchView}
           onOpenReceiptClaim={() => setShowReceiptClaim(true)}
           onOpenMembership={() => setMembershipModalTab('card')}

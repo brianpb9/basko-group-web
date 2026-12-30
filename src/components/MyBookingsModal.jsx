@@ -20,6 +20,7 @@ import { IS_DEMO, ensureSignedIn } from '../firebase.js';
 import { apiFetch } from '../lib/api.js';
 import { formatIDR, formatDate, formatClockWib } from '../lib/format.js';
 import { useDialog } from '../lib/useDialog.js';
+import { eventWhen, hasEnded } from '../lib/events.js';
 import { wibDate } from '../lib/wib.js';
 import SignInError from './SignInError.jsx';
 import QrBadge from './QrBadge.jsx';
@@ -31,7 +32,7 @@ import {
 } from '../lib/voucherUtils.js';
 
 export default function MyBookingsModal({ user, account, loadError, onRefresh, onClose }) {
-  const { bookings, inquiries, padelBookings, vouchers, shuttleReservations } = account;
+  const { bookings, inquiries, padelBookings, vouchers, shuttleReservations, eventRegistrations = [] } = account;
   useDialog(onClose);
   const [busyId, setBusyId] = useState(null);
   const [activeTab, setActiveTab] = useState(user ? 'bookings' : 'verify');
@@ -204,6 +205,10 @@ export default function MyBookingsModal({ user, account, loadError, onRefresh, o
               <Bus size={12} style={{ display: 'inline', marginRight: 4 }} />
               Shuttle ({shuttleReservations.length})
             </button>
+            <button type="button" className={`pill ${activeTab === 'events' ? 'active' : ''}`} onClick={() => setActiveTab('events')}>
+              <Calendar size={12} style={{ display: 'inline', marginRight: 4 }} />
+              Event ({eventRegistrations.length})
+            </button>
             <button
               type="button"
               className={`pill ${activeTab === 'vouchers' ? 'active' : ''}`}
@@ -217,7 +222,7 @@ export default function MyBookingsModal({ user, account, loadError, onRefresh, o
               className={`pill ${activeTab === 'inquiries' ? 'active' : ''}`}
               onClick={() => setActiveTab('inquiries')}
             >
-              Acara ({inquiries.length})
+              Permintaan ({inquiries.length})
             </button>
             <button
               type="button"
@@ -363,7 +368,7 @@ export default function MyBookingsModal({ user, account, loadError, onRefresh, o
                           {(b.status === 'confirmed' || ['refund_pending', 'refunded'].includes(pay?.status)) && (
                             <span
                               className={`pay-status-chip tone-${payBadge.tone}`}
-                              style={payBadge.tone === 'hotel' ? { background: '#eef2ff', color: '#1e3a8a' } : undefined}
+                              style={payBadge.tone === 'hotel' ? { background: 'var(--gold-soft)', color: 'var(--brand)' } : undefined}
                             >
                               <CreditCard size={11} /> {payBadge.label}
                             </span>
@@ -382,7 +387,7 @@ export default function MyBookingsModal({ user, account, loadError, onRefresh, o
                       </div>
 
                       {b.status === 'pending_payment' && (
-                        <div style={{ fontSize: 13, color: '#92400e', fontWeight: 600 }}>
+                        <div style={{ fontSize: 13, color: 'var(--brand)', fontWeight: 600 }}>
                           Bayar sebelum {formatClockWib(b.holdExpiresAt)}. Setelah itu kamar dilepas.
                         </div>
                       )}
@@ -404,7 +409,7 @@ export default function MyBookingsModal({ user, account, loadError, onRefresh, o
                       )}
 
                       {preCheckIn && b.status === 'confirmed' && (
-                        <div style={{ fontSize: 12, background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#065f46', borderRadius: 10, padding: '7px 11px', fontWeight: 600 }}>
+                        <div style={{ fontSize: 12, background: 'var(--emerald-bg)', border: '1px solid var(--emerald-line)', color: 'var(--emerald-ink)', borderRadius: 10, padding: '7px 11px', fontWeight: 600 }}>
                           <Clock size={12} style={{ display: 'inline', marginRight: 5, verticalAlign: 'text-bottom' }} />
                           Permintaan check-in tersimpan: tiba {preCheckIn.etaTime} · {preCheckIn.bedPreference} · {preCheckIn.floorPreference}
                           {preCheckIn.airportTransfer ? ' · Jemput Bandara BIM' : ''}
@@ -412,7 +417,7 @@ export default function MyBookingsModal({ user, account, loadError, onRefresh, o
                       )}
 
                       {pay?.vaNumber && b.status === 'pending_payment' && (
-                        <div style={{ fontSize: 12.5, background: '#f8fafc', border: '1px dashed var(--border-strong)', borderRadius: 10, padding: '8px 12px' }}>
+                        <div style={{ fontSize: 12.5, background: 'var(--mist)', border: '1px dashed var(--border-strong)', borderRadius: 10, padding: '8px 12px' }}>
                           No. VA ({pay.channelLabel}): <strong className="tabular">{pay.vaNumber}</strong>
                         </div>
                       )}
@@ -590,6 +595,27 @@ export default function MyBookingsModal({ user, account, loadError, onRefresh, o
             </div>
           )}
 
+          {activeTab === 'events' && user && (
+            <div className="lf-stack">
+              {eventRegistrations.length === 0 && <div className="lf-empty">Belum ada event yang diikuti.</div>}
+              {eventRegistrations.map((reg) => {
+                const live = reg.status === 'registered';
+                return (
+                  <div key={reg.id} className="lf-card lf-ticket">
+                    {live && <QrBadge value={reg.code} size={74} label={`Kode event ${reg.code}`} />}
+                    <div>
+                      <b className={live ? 'lf-ok' : 'lf-danger'}>{live ? 'Terdaftar' : reg.status === 'event_cancelled' ? 'Event dibatalkan' : 'Dibatalkan'}</b>
+                      <strong>{reg.title}</strong>
+                      <small>{eventWhen(reg)} · {reg.location}</small>
+                      <small className="tabular">{reg.code} · {reg.seats} orang</small>
+                      {live && !hasEnded(reg) && cancelButton(reg.id, `/api/events/${encodeURIComponent(reg.eventId)}/cancel`, 'Batal daftar')}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {activeTab === 'shuttle' && user && (
             <div style={{ display: 'grid', gap: 14 }}>
               {shuttleReservations.length === 0 ? (
@@ -602,7 +628,7 @@ export default function MyBookingsModal({ user, account, loadError, onRefresh, o
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                       <div>
                         <strong style={{ color: 'var(--brand)', fontSize: 15 }}>{sh.passCode}</strong>
-                        <span style={{ marginLeft: 8, fontSize: 12, fontWeight: 700, color: '#065f46' }}>
+                        <span style={{ marginLeft: 8, fontSize: 12, fontWeight: 700, color: 'var(--emerald-ink)' }}>
                           {sh.seats} kursi
                         </span>
                       </div>

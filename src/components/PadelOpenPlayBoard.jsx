@@ -110,7 +110,7 @@ export default function PadelOpenPlayBoard({ user, memberProfile }) {
       </div>
 
       {toast && (
-        <div className="alert-box" style={{ background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46', marginTop: 12 }}>
+        <div className="alert-box" style={{ background: 'var(--emerald-bg)', borderColor: 'var(--emerald-line)', color: 'var(--emerald-ink)', marginTop: 12 }}>
           <CheckCircle2 size={14} style={{ display: 'inline', marginRight: 6, verticalAlign: 'text-bottom' }} />
           {toast}
         </div>

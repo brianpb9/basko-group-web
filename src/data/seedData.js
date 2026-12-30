@@ -1,4 +1,5 @@
 import { SCRAPED_TENANTS } from './scrapedTenants.js';
+import { addDays, wibDate } from '../lib/wib.js';
 import { MEMBER_TIERS, PADEL_MEMBER_DISCOUNT_PCT } from './membership.js';
 
 export const MEDIA = {
@@ -459,19 +460,30 @@ export const BOOKING_ADDONS = [
   { id: 'mall_voucher', label: 'Voucher Belanja & Kuliner Basko Malls (Senilai Rp 250 rb)', price: 200000 }
 ];
 
-export const SEED_MALL_EVENTS = ['basko-city-mall', 'basko-grand-mall'].map((mallId, i) => ({
-  id: `contoh-event-${i + 1}`,
+// Hanya untuk mode demo; tanggalnya dihitung dari hari ini supaya kalender ada isinya.
+const demoEvent = (id, mallId, title, day, from, to, location, ctaNote, sortOrder) => ({
+  id: `contoh-event-${id}`,
   mallId,
-  title: 'Contoh event mal',
+  title,
   category: 'CONTOH',
-  location: 'Contoh lokasi atrium',
-  dateLabel: 'Contoh jadwal',
+  location,
+  dateLabel: `${from}–${to} WIB`,
+  startIso: new Date(`${addDays(wibDate(), day)}T${from}:00+07:00`).toISOString(),
+  endIso: new Date(`${addDays(wibDate(), day)}T${to}:00+07:00`).toISOString(),
   desc: 'Ini contoh tampilan. Event asli diisi lewat dashboard admin.',
-  ctaNote: '',
+  ctaNote,
+  quota: 0,
   active: true,
   sample: true,
-  sortOrder: i + 1
-}));
+  sortOrder
+});
+
+export const SEED_MALL_EVENTS = [
+  demoEvent(1, 'basko-city-mall', 'Festival Kopi Minang', 5, '11:00', '21:00', 'Main Atrium Maroko · GF Basko City Mall', 'Gratis masuk', 1),
+  demoEvent(2, 'bpc-padel', 'Turnamen Padel Pemula', 5, '15:00', '18:00', 'Lt. 4 Grand Basko · BPC Padel', '', 2),
+  demoEvent(3, 'grand-basko-hotel', 'Pameran Pernikahan', 12, '10:00', '18:00', 'Grand Ballroom · Grand Basko Hotel', '', 3),
+  demoEvent(4, 'basko-grand-mall', 'Lomba Mewarnai Anak', 19, '10:00', '13:00', 'Atrium GF · Basko Grand Mall', 'Gratis masuk', 4)
+];
 
 export const LEGACY_SAMPLE_EVENT_IDS = new Set([
   'evt-bcm-minang-fest',

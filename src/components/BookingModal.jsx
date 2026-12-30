@@ -152,7 +152,7 @@ export default function BookingModal({
         const res = await apiFetch(`/api/payments/${encodeURIComponent(booking.id)}`, { requireAuth: true });
         if (res.booking.status !== 'pending_payment') {
           setResult((prev) => ({ ...prev, ...res }));
-          onBookingChanged?.();
+          onBookingChanged?.(res.booking.status === 'confirmed');
         }
       } catch { /* dicoba lagi pada putaran berikutnya */ }
     }, 6000);
@@ -204,7 +204,7 @@ export default function BookingModal({
       setNow(Date.now());
       setResult(res);
       setStep(4);
-      onBookingChanged?.();
+      onBookingChanged?.(true);
     } catch (err) {
       // Koneksi putus: kunci dipertahankan, jadi menekan lagi tidak membuat pesanan ganda.
       if (err.status) requestKey.current = newKey();
@@ -356,7 +356,7 @@ export default function BookingModal({
                     ))}
                     {promoCode && <button type="button" className="promo-mini-chip" onClick={() => { setPromoCode(''); setPromoInput(''); }}>Hapus promo</button>}
                   </div>
-                  {promoError && <div role="alert" style={{ fontSize: 12.5, color: '#b91c1c', fontWeight: 600 }}>{promoError}</div>}
+                  {promoError && <div role="alert" style={{ fontSize: 12.5, color: 'var(--danger)', fontWeight: 600 }}>{promoError}</div>}
                 </div>
               </details>
 
@@ -456,7 +456,7 @@ export default function BookingModal({
                   <p style={{ fontSize: 14, lineHeight: 1.6 }}>
                     {booking.status === 'cancelled' ? 'Pesanan ini sudah dibatalkan.' : 'Batas waktu bayar sudah lewat dan kamar dilepas. Jangan membayar tagihan ini; silakan pesan ulang.'}
                   </p>
-                  <button type="button" className="btn btn-primary" onClick={() => { requestKey.current = newKey(); setResult(null); goTo(1); onBookingChanged?.(); }}>Pesan ulang</button>
+                  <button type="button" className="btn btn-primary" onClick={() => { requestKey.current = newKey(); setResult(null); goTo(1); onBookingChanged?.(false); }}>Pesan ulang</button>
                 </>
               ) : (
                 <>

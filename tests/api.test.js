@@ -334,6 +334,70 @@ test('shuttle: satu akun satu reservasi per jadwal, tidak bisa jauh hari, batal 
   assert.equal((await call(`/api/shuttle/${id}/cancel`, { as: 'naik', method: 'POST' })).status, 409);
 });
 
+const eventInput = (extra = {}) => ({
+  mallId: 'bpc-padel', title: 'Uji Turnamen', location: 'Lapangan uji', dateLabel: 'Sabtu · 10.00 WIB', desc: 'Deskripsi uji event.',
+  startIso: `${addDays(today, 5)}T10:00:00+07:00`, endIso: `${addDays(today, 5)}T17:00:00+07:00`, ...extra
+});
+
+test('event: tanggal wajib masuk akal dan tempat harus dikenal', async () => {
+  for (const bad of [{ mallId: 'mal-lain' }, { startIso: 'ngawur' }, { endIso: '' }, { endIso: `${addDays(today, 4)}T10:00:00+07:00` }, { quota: -1 }, { quota: 'banyak' }]) {
+    assert.equal((await call('/api/admin/mall-events', { as: 'admin', body: eventInput(bad) })).status, 400, JSON.stringify(bad));
+  }
+  assert.equal((await call('/api/admin/mall-events', { as: 'tamu-a', body: eventInput() })).status, 403);
+});
+
+test('event: batal daftar mengikuti jadwal terbaru dari petugas', async () => {
+  const { event } = (await call('/api/admin/mall-events', { as: 'admin', body: eventInput() })).body;
+  const edit = (body) => call(`/api/admin/mall-events/${event.id}`, { as: 'admin', method: 'PATCH', body });
+  const cancel = () => call(`/api/events/${event.id}/cancel`, { as: 'pendaftar-jadwal', method: 'POST' });
+  assert.equal((await call(`/api/events/${event.id}/register`, { as: 'pendaftar-jadwal', body: { name: 'Jadwal', seats: 1 } })).status, 201);
+  const past = { startIso: `${addDays(today, -2)}T10:00:00+07:00`, endIso: `${addDays(today, -2)}T17:00:00+07:00` };
+  assert.equal((await edit(eventInput(past))).status, 200);
+  assert.equal((await cancel()).status, 409);
+  assert.equal((await edit(eventInput({ startIso: '', endIso: '' }))).status, 200);
+  const mine = (await call('/api/my-bookings', { as: 'pendaftar-jadwal' })).body.eventRegistrations[0];
+  assert.equal(mine.startIso, '');
+  assert.equal((await cancel()).body.registration.status, 'cancelled');
+});
+
+test('event: kuota tidak bisa jebol saat 15 orang mendaftar bersamaan', async () => {
+  const { event } = (await call('/api/admin/mall-events', { as: 'admin', body: eventInput({ quota: 5 }) })).body;
+  const path = `/api/events/${event.id}/register`;
+  const results = await Promise.all(Array.from({ length: 15 }, (_, i) => call(path, { as: `pendaftar${i}`, body: { name: `Orang ${i}`, seats: 1 } })));
+  assert.equal(results.filter((r) => r.status === 201).length, 5);
+  assert.equal(results.filter((r) => r.status === 409).length, 10);
+  const winner = results.findIndex((r) => r.status === 201);
+  const again = await call(path, { as: `pendaftar${winner}`, body: { name: 'Orang', seats: 1 } });
+  assert.equal(again.body.alreadyRegistered, true);
+  assert.equal(again.body.registration.code, results[winner].body.registration.code);
+
+  assert.equal((await call(`/api/events/${event.id}/cancel`, { as: `pendaftar${winner}`, method: 'POST' })).body.registration.status, 'cancelled');
+  await call(`/api/events/${event.id}/cancel`, { as: `pendaftar${winner}`, method: 'POST' });
+  const publicEvent = (await call('/api/mall-events')).body.events.find((e) => e.id === event.id);
+  assert.equal(publicEvent.registeredSeats, 4);
+  assert.equal((await call(path, { as: 'pendaftar-telat', body: { name: 'Telat', seats: 2 } })).status, 409);
+  assert.equal((await call(path, { as: 'pendaftar-telat', body: { name: 'Telat', seats: 1 } })).status, 201);
+
+  await call(`/api/admin/mall-events/${event.id}`, { as: 'admin', method: 'DELETE' });
+  const mine = (await call('/api/my-bookings', { as: 'pendaftar-telat' })).body.eventRegistrations;
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].status, 'event_cancelled');
+});
+
+test('event: belum ada tanggal, sudah lewat, atau jumlah ngawur ditolak', async () => {
+  const make = async (extra) => (await call('/api/admin/mall-events', { as: 'admin', body: eventInput(extra) })).body.event.id;
+  const undated = await make({ startIso: '', endIso: '' });
+  const past = await make({ startIso: `${addDays(today, -3)}T10:00:00+07:00`, endIso: `${addDays(today, -3)}T12:00:00+07:00` });
+  const open = await make({});
+  const hidden = await make({ active: false });
+  assert.equal((await call(`/api/events/${undated}/register`, { as: 'tamu-a', body: { name: 'Tamu' } })).status, 409);
+  assert.equal((await call(`/api/events/${past}/register`, { as: 'tamu-a', body: { name: 'Tamu' } })).status, 409);
+  assert.equal((await call(`/api/events/${hidden}/register`, { as: 'tamu-a', body: { name: 'Tamu' } })).status, 404);
+  for (const seats of [0, 7, 1.5, 'dua', -1]) assert.equal((await call(`/api/events/${open}/register`, { as: 'tamu-a', body: { name: 'Tamu', seats } })).status, 400);
+  assert.equal((await call(`/api/events/${open}/register`, { body: { name: 'Tamu' } })).status, 401);
+  assert.equal((await call(`/api/events/${open}/cancel`, { as: 'tamu-b', method: 'POST' })).status, 404);
+});
+
 test('ajakan main dibatasi per akun dan bisa dihapus admin', async () => {
   const make = (date) => call('/api/padel/open-matches', { as: 'ramai', body: { title: 'Main lagi', date, startHour: 19 } });
   assert.equal((await make('2099-01-01')).status, 400);

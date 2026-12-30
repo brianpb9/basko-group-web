@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   Sparkles,
   X,
@@ -11,12 +11,12 @@ import {
 } from 'lucide-react';
 
 export default function FloatingConcierge({
+  open,
+  setOpen,
   onNavigateView,
   onOpenReceiptClaim,
   onOpenMembership
 }) {
-  const [open, setOpen] = useState(false);
-
   return (
     <div className="concierge-dock" aria-label="Basko Padang Digital Concierge">
       {open && (

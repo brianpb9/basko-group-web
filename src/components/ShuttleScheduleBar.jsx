@@ -1,6 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
-  Bus,
   Clock,
   MapPin,
   ChevronDown,
@@ -20,12 +19,12 @@ import { addDays, wibDate } from '../lib/wib.js';
 import SignInError from './SignInError.jsx';
 import QrBadge from './QrBadge.jsx';
 
-export default function ShuttleScheduleBar({ compact = false, defaultExpanded = false, highlightOrigin = 'hotel', user, memberProfile, onBooked }) {
+export default function ShuttleScheduleBar({ compact = false, defaultExpanded = false, highlightOrigin = 'hotel', initialDate = '', user, memberProfile, onBooked }) {
   const [expanded, setExpanded] = useState(defaultExpanded || !compact);
   const [activeRouteId, setActiveRouteId] = useState(
     highlightOrigin === 'bcm' ? 'bcm-to-hotel' : 'hotel-to-bcm'
   );
-  const [date, setDate] = useState(wibDate());
+  const [date, setDate] = useState(initialDate || wibDate());
   const [availability, setAvailability] = useState({});
   const [selectedSlot, setSelectedSlot] = useState(null); // { routeId, time }
   const [seats, setSeats] = useState(1);
@@ -171,7 +170,7 @@ export default function ShuttleScheduleBar({ compact = false, defaultExpanded = 
       {expanded && (
         <div className="shuttle-body">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12, color: 'rgba(226, 232, 240, 0.85)', fontWeight: 600 }}>
+            <span style={{ fontSize: 12, color: 'rgba(248, 244, 234, 0.85)', fontWeight: 600 }}>
               Pilih jam keberangkatan untuk memesan 1–4 kursi:
             </span>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--gold-bright)', fontWeight: 700 }}>
@@ -297,7 +296,7 @@ export default function ShuttleScheduleBar({ compact = false, defaultExpanded = 
                     <div style={{ fontSize: 17, fontWeight: 800, color: '#fff', marginTop: 2 }}>
                       {boardingPass.passCode} · {boardingPass.routeLabel}
                     </div>
-                    <div style={{ fontSize: 12.5, color: 'rgba(226,232,240,0.9)', marginTop: 2 }}>
+                    <div style={{ fontSize: 12.5, color: 'rgba(248, 244, 234,0.9)', marginTop: 2 }}>
                       {formatDate(boardingPass.date)} pukul <strong>{boardingPass.departureTime} WIB</strong> · {boardingPass.seats} Kursi · {boardingPass.passengerName}
                     </div>
                   </div>

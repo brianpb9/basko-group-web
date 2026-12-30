@@ -15,6 +15,8 @@ import {
 } from './src/data/seedData.js';
 import { memberNightlyRate, PADEL_MEMBER_DISCOUNT_PCT } from './src/data/membership.js';
 import { addDays, wibDate } from './src/lib/wib.js';
+import { EVENT_PLACES } from './src/data/eventPlaces.js';
+import { cancelEventRegistration, deleteEvent, parseEventTimes, registerForEvent } from './src/server/eventFlow.js';
 import { SEO_ROUTES, SITE_ORIGIN, normalizePathname, buildJsonLd } from './src/data/seoRoutes.js';
 import {
   parseIsoDateUTC,
@@ -1219,11 +1221,10 @@ app.post('/api/admin/receipts/:id/review', requireDb, requireAdmin, async (req, 
 // MALL ATRIUM EVENTS CALENDAR (PUBLIC READ + ADMIN CMS CRUD IN FIRESTORE)
 // =========================================================================
 function sanitizeMallEventPayload(body = {}, isPartial = false) {
-  const allowedMalls = new Set(['basko-city-mall', 'basko-grand-mall']);
   const out = {};
   if (!isPartial || body.mallId !== undefined) {
     const mallId = String(body.mallId || '').trim();
-    if (!allowedMalls.has(mallId)) return { error: 'Pilih mall yang valid (Basko City Mall / Basko Grand Mall).' };
+    if (!EVENT_PLACES.some((place) => place.id === mallId)) return { error: 'Pilih tempat event yang tersedia.' };
     out.mallId = mallId;
   }
   if (!isPartial || body.title !== undefined) {
@@ -1244,8 +1245,16 @@ function sanitizeMallEventPayload(body = {}, isPartial = false) {
     if (dl.length < 3) return { error: 'Jadwal / jam event wajib diisi.' };
     out.dateLabel = dl;
   }
-  if (body.startIso !== undefined) out.startIso = String(body.startIso || '').trim().slice(0, 40);
-  if (body.endIso !== undefined) out.endIso = String(body.endIso || '').trim().slice(0, 40);
+  if (body.startIso !== undefined || body.endIso !== undefined) {
+    const times = parseEventTimes(body.startIso, body.endIso);
+    if (times.error) return times;
+    Object.assign(out, times);
+  }
+  if (body.quota !== undefined) {
+    const quota = Number(body.quota || 0);
+    if (!Number.isInteger(quota) || quota < 0 || quota > 100000) return { error: 'Kuota event harus angka 0 atau lebih. 0 berarti tanpa batas.' };
+    out.quota = quota;
+  }
   if (!isPartial || body.desc !== undefined) {
     const desc = String(body.desc || '').trim().slice(0, 400);
     if (desc.length < 5) return { error: 'Deskripsi event minimal 5 karakter.' };
@@ -1279,6 +1288,23 @@ app.get('/api/mall-events', async (req, res) => {
   }
 });
 
+app.post('/api/events/:id/register', requireDb, requireAuth, async (req, res) => {
+  try {
+    const result = await registerForEvent(adminDb, { user: req.user, eventId: req.params.id, input: req.body || {}, isVisible: isPublicEvent });
+    return res.status(result.alreadyRegistered ? 200 : 201).json(result);
+  } catch (err) {
+    return sendError(res, err, 'Gagal mendaftar event.');
+  }
+});
+
+app.post('/api/events/:id/cancel', requireDb, requireAuth, async (req, res) => {
+  try {
+    return res.json(await cancelEventRegistration(adminDb, { user: req.user, eventId: req.params.id }));
+  } catch (err) {
+    return sendError(res, err, 'Gagal membatalkan pendaftaran event.');
+  }
+});
+
 // =========================================================================
 // BASKO PADANG OPERATIONS & FRONT-OFFICE ADMIN DASHBOARD API (`/api/admin/*`)
 // =========================================================================
@@ -1286,7 +1312,7 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
   if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
   try {
     await Promise.all([syncCatalogToFirestore(), ensureMallPromosSeeded(), ensureMallEventsSeeded()]);
-    const [bookingsSnap, paymentsSnap, pmsSnap, checkinsSnap, padelSnap, membersSnap, inquiriesSnap, roomsSnap, vouchersSnap, mallPromosSnap, mallEventsSnap, receiptsSnap, shuttleSnap, waitlistSnap, incidentsSnap] = await Promise.all([
+    const [bookingsSnap, paymentsSnap, pmsSnap, checkinsSnap, padelSnap, membersSnap, inquiriesSnap, roomsSnap, vouchersSnap, mallPromosSnap, mallEventsSnap, receiptsSnap, shuttleSnap, waitlistSnap, incidentsSnap, eventRegsSnap] = await Promise.all([
       adminDb.collection('bookings').get(),
       adminDb.collection('payments').get(),
       adminDb.collection('pms_outbox').get(),
@@ -1301,7 +1327,8 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
       adminDb.collection('mall_receipts').get(),
       adminDb.collection('shuttle_reservations').get(),
       adminDb.collection('padel_waitlist').get(),
-      adminDb.collection('payment_incidents').orderBy('createdAt', 'desc').limit(20).get()
+      adminDb.collection('payment_incidents').orderBy('createdAt', 'desc').limit(20).get(),
+      adminDb.collection('event_registrations').get()
     ]);
 
     const payMap = new Map(paymentsSnap.docs.map((d) => [d.id, d.data()]));
@@ -1424,6 +1451,7 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
       promos: PROMO_CODES,
       mallPromos,
       mallEvents,
+      eventRegistrations: docsOf(eventRegsSnap).sort(newestFirst()),
       mallReceipts,
       vouchers,
       shuttleReservations,
@@ -1653,14 +1681,9 @@ app.patch('/api/admin/mall-events/:id', requireAdmin, async (req, res) => {
 
 app.delete('/api/admin/mall-events/:id', requireAdmin, async (req, res) => {
   if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
-  const id = String(req.params.id || '').trim();
   try {
     await ensureMallEventsSeeded();
-    const ref = adminDb.collection('mall_events').doc(id);
-    const snap = await ref.get();
-    if (!snap.exists) return res.status(404).json({ error: 'Event tidak ditemukan.' });
-    await ref.delete();
-    return res.json({ deleted: true, id });
+    return res.json(await deleteEvent(adminDb, { eventId: req.params.id }));
   } catch (err) {
     return sendError(res, err, 'Gagal menghapus event.');
   }
@@ -1968,7 +1991,7 @@ app.get('/api/my-bookings', requireAuth, async (req, res) => {
     return res.status(503).json({ error: 'Database unavailable' });
   }
   try {
-    const [bookingsSnap, paymentsSnap, checkinsSnap, padelSnap, vouchersSnap, inquiriesSnap, shuttleSnap, memberSnap] = await Promise.all([
+    const [bookingsSnap, paymentsSnap, checkinsSnap, padelSnap, vouchersSnap, inquiriesSnap, shuttleSnap, memberSnap, eventRegsSnap] = await Promise.all([
       adminDb.collection('bookings').where('ownerId', '==', req.user.uid).get(),
       adminDb.collection('payments').where('ownerId', '==', req.user.uid).get(),
       adminDb.collection('checkins').where('ownerId', '==', req.user.uid).get(),
@@ -1976,7 +1999,8 @@ app.get('/api/my-bookings', requireAuth, async (req, res) => {
       adminDb.collection('vouchers').where('ownerId', '==', req.user.uid).get(),
       adminDb.collection('inquiries').where('ownerId', '==', req.user.uid).get(),
       adminDb.collection('shuttle_reservations').where('ownerId', '==', req.user.uid).get(),
-      adminDb.collection('members').doc(req.user.uid).get()
+      adminDb.collection('members').doc(req.user.uid).get(),
+      adminDb.collection('event_registrations').where('ownerId', '==', req.user.uid).get()
     ]);
     const payMap = new Map(paymentsSnap.docs.map((d) => [d.id, d.data()]));
     const checkinMap = new Map(checkinsSnap.docs.map((d) => [d.id, d.data()]));
@@ -2004,7 +2028,12 @@ app.get('/api/my-bookings', requireAuth, async (req, res) => {
       .map((doc) => ({ id: doc.id, ...doc.data() }))
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     const member = memberSnap.exists ? memberSnap.data() : null;
-    return res.json({ bookings, padelBookings, vouchers, inquiries, shuttleReservations, member });
+    // Jadwal bisa diubah petugas setelah tamu mendaftar; tampilkan yang terbaru.
+    const eventRegistrations = await Promise.all(docsOf(eventRegsSnap).sort(newestFirst()).map(async (reg) => {
+      const live = reg.status === 'registered' ? (await adminDb.collection('mall_events').doc(reg.eventId).get()).data() : null;
+      return live ? { ...reg, title: live.title, location: live.location, startIso: live.startIso || '', endIso: live.endIso || '' } : reg;
+    }));
+    return res.json({ bookings, padelBookings, vouchers, inquiries, shuttleReservations, member, eventRegistrations });
   } catch (err) {
     return sendError(res, err, 'Failed to load bookings');
   }

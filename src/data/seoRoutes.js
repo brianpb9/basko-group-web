@@ -154,6 +154,16 @@ export const SEO_ROUTES = {
     priority: '0.9',
     changefreq: 'weekly'
   },
+  '/event-padang': {
+    view: 'events',
+    title: 'Kalender Event Padang — Basko City Mall, Grand Mall, Hotel & Padel',
+    description:
+      'Jadwal event di Basko City Mall, Basko Grand Mall, Grand Basko Hotel, dan BPC Padel Padang. Daftar event, lalu pesan kamar, padel, dan shuttle untuk tanggal yang sama.',
+    keywords: 'event Padang, acara Padang, kalender event Padang, event Basko City Mall, event Basko Grand Mall, turnamen padel Padang',
+    image: '/images/bcm-atrium-v9.jpg',
+    priority: '0.85',
+    changefreq: 'daily'
+  },
   '/basko-privilege': {
     view: 'group',
     openMembership: true,
@@ -195,6 +205,7 @@ export function routeForView(view, opts = {}) {
   }
   if (view === 'padel') return '/padel-padang';
   if (view === 'tourism') return '/wisata-sumatera-barat';
+  if (view === 'events') return '/event-padang';
   if (view === 'admin') return '/admin';
   return '/';
 }
@@ -211,7 +222,7 @@ export function buildJsonLd(pathname, origin = SITE_ORIGIN) {
     name: 'Basko Padang (Basko Group Sumatera Barat)',
     alternateName: ['Basko Group Padang', 'PT Basko Minang Plaza'],
     url: origin,
-    logo: `${origin}/images/hero-hotel.jpg`,
+    logo: `${origin}/images/basko-logo.png`,
     telephone: '+62-751-4488888',
     address: {
       '@type': 'PostalAddress',

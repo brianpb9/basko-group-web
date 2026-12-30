@@ -21,3 +21,4 @@ Setiap langkah butuh persetujuan pemilik. Kerjakan berurutan.
 ## Mundur bila ada masalah
 - Server: `gcloud run services update-traffic basko-group --region=asia-southeast1 --project=upbeat-renderer-t4flp --to-revisions=NAMA_REVISI_LAMA=100`
 - Aturan Firestore boleh tetap yang baru: booking lewat server tidak bergantung padanya.
+- Pendaftaran event tersimpan di koleksi `event_registrations`. Koleksi ini hanya dibuka lewat server; versi lama mengabaikannya, jadi aman bila mundur.

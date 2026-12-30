@@ -4,6 +4,8 @@ import {
   Sliders, ArrowLeft, ShoppingBag, Plus, Pencil, Trash2, Upload, Calendar, Receipt, Printer, MessageCircle,
   Bus, ChevronRight, Clock, Ellipsis, Moon, Sun, Ticket, TriangleAlert, Undo2
 } from 'lucide-react';
+import { EVENT_PLACES, eventPlace } from '../data/eventPlaces.js';
+import { eventWhen, isDated } from '../lib/events.js';
 import { auth, ensureSignedIn } from '../firebase.js';
 import { MEDIA, SEED_TENANTS, TENANT_LOGO_PRESETS } from '../data/seedData.js';
 import { MEMBER_TIERS as TIERS, memberNightlyRate } from '../data/membership.js';
@@ -52,8 +54,14 @@ const EMPTY_EVENT_FORM = {
   desc: '',
   ctaNote: '',
   externalUrl: '',
+  startAt: '',
+  endAt: '',
+  quota: '',
   active: true
 };
+// Isian tanggal di formulir selalu jam Padang (WIB), apa pun zona waktu komputernya.
+const toWibInput = (iso) => (iso ? new Date(Date.parse(iso) + 7 * 3600000).toISOString().slice(0, 16) : '');
+const fromWibInput = (value) => (value ? `${value}:00+07:00` : '');
 
 export default function AdminDashboard({
   user,
@@ -99,6 +107,7 @@ export default function AdminDashboard({
 
   useEffect(() => {
     document.documentElement.dataset.adminTheme = theme;
+    document.documentElement.dataset.theme = theme;
     return () => { delete document.documentElement.dataset.adminTheme; };
   }, [theme]);
 
@@ -639,8 +648,13 @@ export default function AdminDashboard({
         ? `/api/admin/mall-events/${encodeURIComponent(editingEventId)}`
         : '/api/admin/mall-events';
       const method = editingEventId ? 'PATCH' : 'POST';
-      await apiFetch(endpoint, { method, requireAuth: true, body: eventForm });
-      showToast(editingEventId ? 'Event atrium berhasil diperbarui.' : 'Event atrium baru dipublikasikan ke halaman mall.');
+      const { startAt, endAt, ...fields } = eventForm;
+      await apiFetch(endpoint, {
+        method,
+        requireAuth: true,
+        body: { ...fields, startIso: fromWibInput(startAt), endIso: fromWibInput(endAt), quota: Number(eventForm.quota) || 0 }
+      });
+      showToast(editingEventId ? 'Event diperbarui.' : 'Event baru sudah tampil di kalender.');
       setEditingEventId('');
       setEventForm({ ...EMPTY_EVENT_FORM, mallId: eventForm.mallId });
       onMallEventsUpdated?.();
@@ -663,6 +677,9 @@ export default function AdminDashboard({
       desc: ev.desc || '',
       ctaNote: ev.ctaNote || '',
       externalUrl: ev.externalUrl || '',
+      startAt: toWibInput(ev.startIso),
+      endAt: toWibInput(ev.endIso),
+      quota: ev.quota ? String(ev.quota) : '',
       active: ev.active !== false
     });
     setFormOpen('event');
@@ -1729,7 +1746,7 @@ export default function AdminDashboard({
 
         {tab === 'events' && (
           <section className="adm-panel">
-            <Head title="Event mal" count={data?.mallEvents?.length || 0} info="Agenda pameran, bazar, turnamen, dan acara akhir pekan yang tampil di halaman mal.">
+            <Head title="Event" count={data?.mallEvents?.length || 0} info="Event dengan tanggal mulai dan selesai masuk ke kalender pelanggan dan bisa didaftar. Tanpa tanggal, event tampil sebagai Tanggal menyusul.">
               <button type="button" className={mainBtn} onClick={() => setFormOpen(formOpen === 'event' ? '' : 'event')}>
                 <Plus size={15} /> {formOpen === 'event' ? 'Tutup Form' : 'Event baru'}
               </button>
@@ -1738,7 +1755,7 @@ export default function AdminDashboard({
               <form className="admin-promo-form-card" onSubmit={handleSubmitMallEvent}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <strong style={{ fontSize: 14.5, color: 'var(--ink)' }}>
-                  {editingEventId ? 'Edit Event Atrium' : 'Tambah Event Atrium Baru'}
+                  {editingEventId ? 'Edit event' : 'Tambah event baru'}
                 </strong>
                 {editingEventId && (
                   <button
@@ -1757,22 +1774,13 @@ export default function AdminDashboard({
 
               <div className="admin-promo-form-grid">
                 <div className="form-field">
-                  <label>Lokasi Mall</label>
+                  <label htmlFor="event-place">Tempat</label>
                   <select
+                    id="event-place"
                     value={eventForm.mallId}
-                    onChange={(e) =>
-                      setEventForm((p) => ({
-                        ...p,
-                        mallId: e.target.value,
-                        location:
-                          e.target.value === 'basko-city-mall'
-                            ? 'Main Atrium Maroko · GF Basko City Mall'
-                            : 'Atrium GF · Basko Grand Mall'
-                      }))
-                    }
+                    onChange={(e) => setEventForm((p) => ({ ...p, mallId: e.target.value, location: eventPlace(e.target.value).area }))}
                   >
-                    <option value="basko-city-mall">Basko City Mall</option>
-                    <option value="basko-grand-mall">Basko Grand Mall</option>
+                    {EVENT_PLACES.map((place) => <option key={place.id} value={place.id}>{place.name}</option>)}
                   </select>
                 </div>
 
@@ -1799,7 +1807,22 @@ export default function AdminDashboard({
                 </div>
 
                 <div className="form-field">
-                  <label>Jadwal &amp; Jam</label>
+                  <label htmlFor="event-start">Mulai (WIB)</label>
+                  <input id="event-start" type="datetime-local" value={eventForm.startAt} onChange={(e) => setEventForm((p) => ({ ...p, startAt: e.target.value, endAt: p.endAt && p.endAt > e.target.value ? p.endAt : '' }))} />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="event-end">Selesai (WIB)</label>
+                  <input id="event-end" type="datetime-local" min={eventForm.startAt} required={Boolean(eventForm.startAt)} value={eventForm.endAt} onChange={(e) => setEventForm((p) => ({ ...p, endAt: e.target.value }))} />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="event-quota">Kuota orang (kosong = bebas)</label>
+                  <input id="event-quota" type="number" min="0" inputMode="numeric" value={eventForm.quota} onChange={(e) => setEventForm((p) => ({ ...p, quota: e.target.value }))} />
+                </div>
+
+                <div className="form-field">
+                  <label>Tulisan jadwal</label>
                   <input
                     type="text"
                     required
@@ -1848,7 +1871,7 @@ export default function AdminDashboard({
                     ? 'Menyimpan...'
                     : editingEventId
                     ? 'Simpan Perubahan Event'
-                    : 'Publikasikan Event Atrium'}
+                    : 'Tampilkan event'}
                 </button>
               </div>
             </form>
@@ -1859,12 +1882,16 @@ export default function AdminDashboard({
                 key={ev.id}
                 icon={Calendar}
                 title={ev.title}
-                sub={mallName(ev.mallId)}
-                state={ev.sample ? 'Contoh' : ''}
+                sub={`${eventWhen(ev)} · ${eventPlace(ev.mallId).name}`}
+                state={ev.sample ? 'Contoh' : isDated(ev) ? '' : 'Isi tanggal'}
+                amount={isDated(ev) ? `${Number(ev.registeredSeats) || 0}${ev.quota ? `/${ev.quota}` : ''} orang` : ''}
                 actions={<button type="button" className="btn btn-outline btn-sm" onClick={() => handleEditMallEvent(ev)}><Pencil size={14} /> Edit</button>}
               >
                 <Fact label="Jadwal">{ev.dateLabel}</Fact>
                 <Fact label="Lokasi">{ev.location}</Fact>
+                <Fact label="Pendaftar">
+                  {(data?.eventRegistrations || []).filter((g) => g.eventId === ev.id && g.status === 'registered').map((g) => `${g.name} (${g.seats}) ${g.code}${g.phone ? ` ${g.phone}` : ''}`).join(' · ') || 'Belum ada'}
+                </Fact>
                 <Fact label="Kategori">{ev.category}</Fact>
                 <Fact label="Isi">{ev.desc}</Fact>
                 <div className="adm-detail-actions">

@@ -90,7 +90,7 @@ export default function ReceiptClaimModal({
         <div className="modal-body">
           {successData ? (
             <div style={{ textAlign: 'center', padding: '12px 4px', display: 'grid', gap: 14 }}>
-              <div style={{ display: 'inline-flex', justifyContent: 'center', color: '#b45309' }}>
+              <div style={{ display: 'inline-flex', justifyContent: 'center', color: 'var(--brand)' }}>
                 <Clock size={42} />
               </div>
               <h4 style={{ margin: 0, fontSize: 21, fontWeight: 800 }}>

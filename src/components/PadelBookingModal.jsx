@@ -55,11 +55,11 @@ function formatSelectedTimeRange(hours) {
   return `${sorted.map((h) => `${String(h).padStart(2, '0')}:00`).join(', ')} WIB`;
 }
 
-export default function PadelBookingModal({ user, memberProfile, onClose, onBooked, onOpenMembership }) {
+export default function PadelBookingModal({ initialDate, user, memberProfile, onClose, onBooked, onOpenMembership }) {
   useDialog(onClose);
   const sevenDays = useMemo(() => buildNextSevenDays(), []);
   const [step, setStep] = useState(1); // 1: Schedule & Add-ons (Courtside), 2: Player & Pay, 3: E-Ticket
-  const [date, setDate] = useState(sevenDays[0].iso);
+  const [date, setDate] = useState(initialDate || sevenDays[0].iso);
   const [courts, setCourts] = useState([]);
   const [addonsCatalog, setAddonsCatalog] = useState([]);
   const [activeCourtId, setActiveCourtId] = useState('court-1');
@@ -266,7 +266,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
           <SignInError error={errorMsg} />
 
           {waitlistMsg && (
-            <div className="alert-box" style={{ background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46', marginBottom: 12 }}>
+            <div className="alert-box" style={{ background: 'var(--emerald-bg)', borderColor: 'var(--emerald-line)', color: 'var(--emerald-ink)', marginBottom: 12 }}>
               <Bell size={14} style={{ display: 'inline', marginRight: 6, verticalAlign: 'text-bottom' }} />
               {waitlistMsg}
             </div>
