@@ -365,3 +365,27 @@ test('Courtside Open Play seeds & Free Shuttle Boarding Pass capacity/code valid
   const passCode = generateShuttleCode();
   assert.match(passCode, /^SHL-\d{4}-\d{4}$/);
 });
+
+test('Every MEDIA.<key> referenced across src/ exists in seedData.MEDIA and on disk', async () => {
+  const { MEDIA } = await import('../src/data/seedData.js');
+  const srcFiles = [
+    path.join(ROOT_DIR, 'src', 'App.jsx'),
+    ...fs
+      .readdirSync(path.join(ROOT_DIR, 'src', 'components'))
+      .filter((f) => f.endsWith('.jsx') || f.endsWith('.js'))
+      .map((f) => path.join(ROOT_DIR, 'src', 'components', f))
+  ];
+  const refRegex = /\bMEDIA\.([A-Za-z0-9_]+)/g;
+  for (const file of srcFiles) {
+    const code = fs.readFileSync(file, 'utf8');
+    let m;
+    while ((m = refRegex.exec(code)) !== null) {
+      const key = m[1];
+      assert.ok(MEDIA[key], `Undefined MEDIA.${key} referenced in ${path.basename(file)}`);
+      if (MEDIA[key].primary?.startsWith('/')) {
+        const diskPath = path.join(ROOT_DIR, 'public', MEDIA[key].primary);
+        assert.ok(fs.existsSync(diskPath), `Missing MEDIA.${key}.primary on disk: ${MEDIA[key].primary}`);
+      }
+    }
+  }
+});

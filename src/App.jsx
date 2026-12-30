@@ -1156,7 +1156,7 @@ export default function App() {
                   className="bento-tile"
                   onClick={() => switchView('malls', { mallId: 'basko-city-mall' })}
                 >
-                  <SmartImage src={MEDIA.cityMall.fallback} fallback={MEDIA.cityMall.primary} alt="Atrium Maroko Basko City Mall" />
+                  <SmartImage src={MEDIA.baskoCityMallAlt.primary} fallback={MEDIA.baskoCityMall.primary} alt="Atrium Maroko Basko City Mall" />
                   <div className="bento-caption">
                     <span className="bento-tag">Basko City Mall</span>
                     <h3>Atrium Maroko &amp; 83 Tenant</h3>
@@ -1167,7 +1167,7 @@ export default function App() {
                   className="bento-tile"
                   onClick={() => switchView('hospitality', { propertyId: 'grand-basko-hotel' })}
                 >
-                  <SmartImage src={MEDIA.dining.primary} fallback={MEDIA.dining.fallback} alt="Bajamba Restaurant Padang" />
+                  <SmartImage src={MEDIA.bajambaDining.primary} fallback={MEDIA.bajambaDining.fallback} alt="Bajamba Restaurant Padang" />
                   <div className="bento-caption">
                     <span className="bento-tag">Kuliner Minang</span>
                     <h3>Bajamba Dining</h3>
@@ -1178,7 +1178,7 @@ export default function App() {
                   className="bento-tile"
                   onClick={() => setInquiryModalState({ type: 'ballroom_wedding', property: 'Grand Basko Hotel — Grand Ballroom' })}
                 >
-                  <SmartImage src={MEDIA.ballroom.primary} fallback={MEDIA.ballroom.fallback} alt="Grand Ballroom 1.200 Tamu Padang" />
+                  <SmartImage src={MEDIA.grandBallroom.primary} fallback={MEDIA.grandBallroom.fallback} alt="Grand Ballroom 1.200 Tamu Padang" />
                   <div className="bento-caption">
                     <span className="bento-tag">MICE &amp; Wedding</span>
                     <h3>Grand Ballroom 1.200 Tamu</h3>
@@ -1270,7 +1270,7 @@ export default function App() {
                   className="visual-promo-card"
                   onClick={() => switchView('malls', { mallId: 'basko-city-mall' })}
                 >
-                  <SmartImage src={MEDIA.cityMall.fallback} fallback={MEDIA.cityMall.primary} alt="Promo Basko Malls" />
+                  <SmartImage src={MEDIA.baskoCityMallAlt.primary} fallback={MEDIA.baskoCityMall.primary} alt="Promo Basko Malls" />
                   <div className="visual-promo-overlay">
                     <span className="visual-promo-tag">Basko Malls</span>
                     <h4>Sale s.d. 50% · Uniqlo &amp; Cinema XXI</h4>
@@ -1282,7 +1282,7 @@ export default function App() {
                   className="visual-promo-card"
                   onClick={() => switchView('padel')}
                 >
-                  <SmartImage src={MEDIA.padel.primary} fallback={MEDIA.padel.fallback} alt="Promo BPC Padel Padang" />
+                  <SmartImage src={MEDIA.bpcPadel.primary} fallback={MEDIA.bpcPadel.fallback} alt="Promo BPC Padel Padang" />
                   <div className="visual-promo-overlay">
                     <span className="visual-promo-tag">BPC Padel · Full AC</span>
                     <h4>Mulai Rp 280 rb + Free Gym &amp; 2 Dus Air</h4>
@@ -1294,7 +1294,7 @@ export default function App() {
                   className="visual-promo-card"
                   onClick={() => switchView('hospitality')}
                 >
-                  <SmartImage src={MEDIA.suite.primary} fallback={MEDIA.suite.fallback} alt="Promo Hotel & Resort Basko" />
+                  <SmartImage src={MEDIA.vipSuite.primary} fallback={MEDIA.vipSuite.fallback} alt="Promo Hotel & Resort Basko" />
                   <div className="visual-promo-overlay">
                     <span className="visual-promo-tag">Hotel &amp; Resort</span>
                     <h4>Mulai Rp 540 rb · Member Hemat 12%</h4>
@@ -1319,7 +1319,7 @@ export default function App() {
 
               <div className="corridor-grid">
                 {PADANG_CORRIDORS.map((cor, idx) => {
-                  const photo = idx === 0 ? MEDIA.hotelCard : MEDIA.cityMall;
+                  const photo = idx === 0 ? MEDIA.grandBaskoCard : MEDIA.baskoCityMall;
                   const shortTags =
                     idx === 0
                       ? ['Grand Basko Hotel ★5', 'Basko Grand Mall · 39 Tenant', 'BPC Padel Lt. 4 Full AC']
