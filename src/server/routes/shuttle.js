@@ -5,7 +5,7 @@ import { parseIsoDateUTC, generateShuttleCode } from '../bookingService.js';
 import { HttpError, sendError } from '../errors.js';
 
 export function registerShuttleRoutes(app, ctx) {
-  const { adminDb, requireAuth, requireAdmin } = ctx;
+  const { adminDb, requireDb, requireAuth, requireAdmin } = ctx;
 
   // BASKO FREE SHUTTLE SEAT RESERVATION (HOTEL / BGM <-> BASKO CITY MALL)
   app.get('/api/shuttle/availability', async (req, res) => {
@@ -33,8 +33,7 @@ export function registerShuttleRoutes(app, ctx) {
     return res.json({ date, capacity: FREE_SHUTTLE_CAPACITY, seatsBySlot, routes: FREE_SHUTTLE_INFO.routes });
   });
 
-  app.post('/api/shuttle/book', requireAuth, async (req, res) => {
-    if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  app.post('/api/shuttle/book', requireDb, requireAuth, async (req, res) => {
     const {
       date = '',
       routeId = '',
@@ -119,8 +118,7 @@ export function registerShuttleRoutes(app, ctx) {
     }
   });
 
-  app.post('/api/shuttle/:id/cancel', requireAuth, async (req, res) => {
-    if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  app.post('/api/shuttle/:id/cancel', requireDb, requireAuth, async (req, res) => {
     const id = String(req.params.id || '').trim();
     try {
       const resRef = adminDb.collection('shuttle_reservations').doc(id);
@@ -158,8 +156,7 @@ export function registerShuttleRoutes(app, ctx) {
   });
 
   // Admin Concierge: Mark Free Shuttle Passenger as Boarded
-  app.post('/api/admin/shuttle/:id/boarded', requireAdmin, async (req, res) => {
-    if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  app.post('/api/admin/shuttle/:id/boarded', requireDb, requireAdmin, async (req, res) => {
     const id = String(req.params.id || '').trim();
     if (!id) return res.status(400).json({ error: 'ID reservasi shuttle tidak valid.' });
     try {

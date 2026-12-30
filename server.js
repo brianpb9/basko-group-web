@@ -1,4 +1,5 @@
 // Titik masuk server: merangkai pengaturan, pagar keamanan, dan semua jalur API.
+import compression from 'compression';
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,6 +11,7 @@ import { createCatalogStore } from './src/server/catalogStore.js';
 import { sendError } from './src/server/errors.js';
 import { createAuth } from './src/server/http/auth.js';
 import { applyGuards } from './src/server/http/guards.js';
+import { stopGracefully } from './src/server/http/shutdown.js';
 import { createPmsSync } from './src/server/pmsOutbox.js';
 import { registerAccountRoutes } from './src/server/routes/account.js';
 import { registerAdminRoutes } from './src/server/routes/admin.js';
@@ -42,6 +44,7 @@ const ctx = { ...core, ...createAuth(core), ...catalog, syncBookingToPms: create
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
+app.use(compression());
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 applyGuards(app, ctx);
@@ -71,3 +74,4 @@ const server = app.listen(port, host, () => {
   console.log(`Basko Padang server listening at http://localhost:${server.address().port} (mode: ${backend.mode})`);
   catalog.syncCatalogToFirestore();
 });
+stopGracefully(server);

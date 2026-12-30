@@ -10,6 +10,9 @@ import {
 } from '../data/seedData.js';
 import { memberNightlyRate } from '../data/membership.js';
 import { isBookableProperty } from './bookingFlow.js';
+import { createCache } from './cache.js';
+
+const PUBLIC_CACHE_MS = 30 * 1000;
 
 export function publicRooms(rooms) {
   return rooms
@@ -28,6 +31,7 @@ export const keepsSample = (doc, legacyIds, changes) =>
 
 export function createCatalogStore({ adminDb, isDemo }) {
   let catalogSynced = false;
+  const publicCache = createCache(PUBLIC_CACHE_MS);
 
   // Hanya menambah kamar/tenant yang belum ada. Harga, kuota, dan data yang sudah diubah admin tidak disentuh.
   async function syncCatalogToFirestore() {
@@ -56,7 +60,6 @@ export function createCatalogStore({ adminDb, isDemo }) {
 
   const isPublicEvent = (e) => e.active !== false && (isDemo || !e.sample) && !isUntouchedSample(e, LEGACY_SAMPLE_EVENT_IDS);
 
-  // MALL PROMOS & TENANT LOGOS (PUBLIC READ + ADMIN CMS CRUD IN FIRESTORE)
   // Contoh isi hanya ditanam di mode demo. Situs asli kosong sampai admin mengisi promo atau event yang benar.
   const seededSamples = new Set();
 
@@ -71,5 +74,5 @@ export function createCatalogStore({ adminDb, isDemo }) {
 
   const ensureMallEventsSeeded = () => seedDemoSamples('mall_events', SEED_MALL_EVENTS);
 
-  return { syncCatalogToFirestore, isPublicPromo, isPublicEvent, ensureMallPromosSeeded, ensureMallEventsSeeded };
+  return { publicCache, syncCatalogToFirestore, isPublicPromo, isPublicEvent, ensureMallPromosSeeded, ensureMallEventsSeeded };
 }

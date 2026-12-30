@@ -7,15 +7,14 @@ import { getGatewayConfig } from '../paymentGateway.js';
 import { sendError } from '../errors.js';
 import { effectiveStatus, isBookableProperty } from '../bookingFlow.js';
 import { voucherStatus } from '../voucherFlow.js';
-import { docsOf, newestFirst, byCmsOrder, csvSafeCell } from '../http/helpers.js';
+import { docsOf, newestFirst, byCmsOrder, csvSafeCell, wholeNumber } from '../http/helpers.js';
 import { isUntouchedSample } from '../catalogStore.js';
 
 export function registerAdminRoutes(app, ctx) {
-  const { adminDb, requireAdmin, syncCatalogToFirestore, ensureMallPromosSeeded, ensureMallEventsSeeded } = ctx;
+  const { publicCache, adminDb, requireDb, requireAdmin, syncCatalogToFirestore, ensureMallPromosSeeded, ensureMallEventsSeeded } = ctx;
 
   // BASKO PADANG OPERATIONS & FRONT-OFFICE ADMIN DASHBOARD API (`/api/admin/*`)
-  app.get('/api/admin/overview', requireAdmin, async (req, res) => {
-    if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  app.get('/api/admin/overview', requireDb, requireAdmin, async (req, res) => {
     try {
       await Promise.all([syncCatalogToFirestore(), ensureMallPromosSeeded(), ensureMallEventsSeeded()]);
       const [bookingsSnap, paymentsSnap, pmsSnap, checkinsSnap, padelSnap, membersSnap, inquiriesSnap, roomsSnap, vouchersSnap, mallPromosSnap, mallEventsSnap, receiptsSnap, shuttleSnap, waitlistSnap, incidentsSnap, eventRegsSnap] = await Promise.all([
@@ -169,20 +168,19 @@ export function registerAdminRoutes(app, ctx) {
   });
 
   // Admin Room Inventory Quota & Base Price Manager
-  app.patch('/api/admin/rooms/:roomId', requireAdmin, async (req, res) => {
-    if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  app.patch('/api/admin/rooms/:roomId', requireDb, requireAdmin, async (req, res) => {
     const roomId = String(req.params.roomId || '').trim();
     const { availableUnits, basePrice } = req.body || {};
     const updates = {};
     if (availableUnits !== undefined) {
-      const u = Math.trunc(Number(availableUnits));
+      const u = wholeNumber(availableUnits);
       if (!Number.isInteger(u) || u < 0 || u > 200) {
         return res.status(400).json({ error: 'Kuota kamar harus antara 0 hingga 200.' });
       }
       updates.availableUnits = u;
     }
     if (basePrice !== undefined) {
-      const bp = Math.trunc(Number(basePrice));
+      const bp = wholeNumber(basePrice);
       if (!Number.isInteger(bp) || bp < 200000 || bp > 50000000) {
         return res.status(400).json({ error: 'Tarif dasar kamar tidak valid.' });
       }
@@ -199,6 +197,7 @@ export function registerAdminRoutes(app, ctx) {
       const snap = await ref.get();
       if (!snap.exists) return res.status(404).json({ error: 'Tipe kamar tidak ditemukan.' });
       await ref.set(updates, { merge: true });
+      publicCache.clear('catalog');
       return res.json({ room: { id: snap.id, ...snap.data(), ...updates } });
     } catch (err) {
       return sendError(res, err, 'Gagal memperbarui kuota kamar.');
@@ -206,8 +205,7 @@ export function registerAdminRoutes(app, ctx) {
   });
 
   // Admin Inquiry CRM Status Manager
-  app.patch('/api/admin/inquiries/:id', requireAdmin, async (req, res) => {
-    if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  app.patch('/api/admin/inquiries/:id', requireDb, requireAdmin, async (req, res) => {
     const id = String(req.params.id || '').trim();
     const status = String(req.body?.status || '').trim();
     const allowed = new Set(['received', 'contacted', 'proposal_sent', 'closed']);
@@ -224,8 +222,7 @@ export function registerAdminRoutes(app, ctx) {
   });
 
   // Multi-Dataset Accounting & CRM Export (`GET /api/admin/export/:dataset?format=csv|json`)
-  app.get('/api/admin/export/:dataset', requireAdmin, async (req, res) => {
-    if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  app.get('/api/admin/export/:dataset', requireDb, requireAdmin, async (req, res) => {
     const dataset = String(req.params.dataset || '').trim().toLowerCase();
     const format = String(req.query.format || 'csv').trim().toLowerCase();
     const allowed = new Set(['padel', 'members', 'receipts', 'inquiries', 'shuttle', 'waitlist']);
@@ -363,9 +360,7 @@ export function registerAdminRoutes(app, ctx) {
   });
 
   // Hotel PMS / Accounting Export Endpoint (`GET /api/admin/bookings-export?format=json|csv`)
-  app.get('/api/admin/bookings-export', requireAdmin, async (req, res) => {
-    if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
-
+  app.get('/api/admin/bookings-export', requireDb, requireAdmin, async (req, res) => {
     try {
       const [bookingsSnap, paymentsSnap] = await Promise.all([
         adminDb.collection('bookings').get(),

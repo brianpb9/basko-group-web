@@ -117,7 +117,7 @@ export function registerPages(app, { distDir, publicBaseUrl, isDemo }) {
 
   // Strict 404 JSON guard for unknown /api/* endpoints (never fall through to SPA HTML)
   app.use('/api', (_req, res) => {
-    res.status(404).json({ error: 'API endpoint not found' });
+    res.status(404).json({ error: 'Alamat API tidak ditemukan.' });
   });
 
   app.get('/{*splat}', (req, res) => {

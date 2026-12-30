@@ -8,13 +8,10 @@ import { docsOf, newestFirst } from '../http/helpers.js';
 const withVoucherStatus = (v) => ({ ...v, status: voucherStatus(v) });
 
 export function registerAccountRoutes(app, ctx) {
-  const { adminDb, requireAuth } = ctx;
+  const { requireDb, adminDb, requireAuth } = ctx;
 
   // Authenticated user dashboard: bookings (joined with live payments & preCheckIn) + padelBookings + vouchers + inquiries + membership
-  app.get('/api/my-bookings', requireAuth, async (req, res) => {
-    if (!adminDb) {
-      return res.status(503).json({ error: 'Database unavailable' });
-    }
+  app.get('/api/my-bookings', requireDb, requireAuth, async (req, res) => {
     try {
       const [bookingsSnap, paymentsSnap, checkinsSnap, padelSnap, vouchersSnap, inquiriesSnap, shuttleSnap, memberSnap, eventRegsSnap] = await Promise.all([
         adminDb.collection('bookings').where('ownerId', '==', req.user.uid).get(),
@@ -60,15 +57,12 @@ export function registerAccountRoutes(app, ctx) {
       }));
       return res.json({ bookings, padelBookings, vouchers, inquiries, shuttleReservations, member, eventRegistrations });
     } catch (err) {
-      return sendError(res, err, 'Failed to load bookings');
+      return sendError(res, err, 'Pesanan belum bisa dimuat.');
     }
   });
 
   // Server-validated Ballroom, MICE & Mall Leasing Inquiries
-  app.post('/api/inquiries', requireAuth, async (req, res) => {
-    if (!adminDb) {
-      return res.status(503).json({ error: 'Database unavailable' });
-    }
+  app.post('/api/inquiries', requireDb, requireAuth, async (req, res) => {
     const validated = validateInquiryPayload(req.body);
     if (validated.error) {
       return res.status(400).json({ error: validated.error });
@@ -89,10 +83,7 @@ export function registerAccountRoutes(app, ctx) {
     }
   });
 
-  app.delete('/api/inquiries/:id', requireAuth, async (req, res) => {
-    if (!adminDb) {
-      return res.status(503).json({ error: 'Database unavailable' });
-    }
+  app.delete('/api/inquiries/:id', requireDb, requireAuth, async (req, res) => {
     const inquiryId = String(req.params.id || '').trim();
     if (!inquiryId) {
       return res.status(400).json({ error: 'ID permintaan tidak valid.' });

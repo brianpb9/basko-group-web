@@ -144,8 +144,7 @@ export function registerBookingsRoutes(app, ctx) {
   });
 
   // Digital Pre-Check-In & Express Arrival Preferences (Marriott Bonvoy / ALL Accor pattern)
-  app.post('/api/bookings/:id/checkin', requireAuth, async (req, res) => {
-    if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  app.post('/api/bookings/:id/checkin', requireDb, requireAuth, async (req, res) => {
     const bookingId = String(req.params.id || '').trim();
     if (!bookingId) return res.status(400).json({ error: 'ID reservasi tidak valid.' });
 

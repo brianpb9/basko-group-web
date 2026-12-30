@@ -1,31 +1,9 @@
 // Pagar di depan semua jalur: header keamanan, pembatas permintaan, dan pembersih nama petugas.
 import { secretMatches } from './auth.js';
-
-// Lightweight in-memory sliding-window rate limiter for write endpoints
-function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 30, label = 'permintaan' } = {}) {
-  const hits = new Map();
-  return (req, res, next) => {
-    const ip = String(req.ip || req.socket?.remoteAddress || 'unknown');
-    const now = Date.now();
-    const bucket = (hits.get(ip) || []).filter((ts) => now - ts < windowMs);
-    if (bucket.length >= max) {
-      return res.status(429).json({
-        error: `Terlalu banyak ${label} dalam waktu singkat. Mohon tunggu beberapa menit lalu coba lagi.`
-      });
-    }
-    bucket.push(now);
-    hits.set(ip, bucket);
-    if (hits.size > 2000) {
-      for (const [k, arr] of hits.entries()) {
-        if (!arr.length || now - arr[arr.length - 1] >= windowMs) hits.delete(k);
-      }
-    }
-    return next();
-  };
-}
+import { createRateLimiter } from './rateLimit.js';
 
 // Nama petugas hanya untuk admin; jawaban ke tamu dibersihkan di satu tempat.
-const STAFF_FIELDS = new Set(['verifiedBy', 'updatedBy', 'reviewedBy', 'refundedBy', 'redeemedBy', 'issuedBy', 'revokedBy', 'createdBy']);
+const STAFF_FIELDS = new Set(['verifiedBy', 'updatedBy', 'reviewedBy', 'refundedBy', 'redeemedBy', 'issuedBy', 'revokedBy', 'createdBy', 'contactedBy']);
 
 function withoutStaff(value) {
   if (Array.isArray(value)) return value.map(withoutStaff);
@@ -41,7 +19,7 @@ function withoutStaff(value) {
 const isSafeDocId = (id) => /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$/.test(id) && !/^__.*__$/.test(id);
 
 export function applyGuards(app, { isDemo }) {
-  // Enterprise HTTP security headers
+  // Header keamanan
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
@@ -56,16 +34,14 @@ export function applyGuards(app, { isDemo }) {
 
   const limiter = (max, label) => createRateLimiter({ max: isDemo ? 5000 : max, label });
 
-  const writeRateLimit = limiter(30, 'transaksi');
-
-  const quoteRateLimit = limiter(200, 'pengecekan harga');
-
+  // Satu alamat internet bisa dipakai banyak orang (WiFi mal, jaringan seluler), jadi batas per alamat longgar.
+  // Batas ketat untuk pesan dan daftar dihitung per akun di auth.js.
+  const writeRateLimit = limiter(300, 'transaksi');
+  const quoteRateLimit = limiter(1000, 'pengecekan harga');
+  const promoRateLimit = limiter(300, 'pengecekan promo');
+  const readRateLimit = limiter(2000, 'pengecekan');
+  // Tetap ketat: dua ini bisa dipakai menebak-nebak kode.
   const lookupRateLimit = limiter(20, 'pengecekan kode booking');
-
-  const promoRateLimit = limiter(60, 'pengecekan promo');
-
-  const readRateLimit = limiter(400, 'pengecekan');
-
   const adminKeyRateLimit = limiter(20, 'percobaan kunci admin');
 
   app.use('/api', (req, res, next) => {

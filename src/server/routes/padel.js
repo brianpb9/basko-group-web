@@ -105,8 +105,7 @@ export function registerPadelRoutes(app, ctx) {
     }
   });
 
-  app.post('/api/padel/open-matches', requireAuth, async (req, res) => {
-    if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  app.post('/api/padel/open-matches', requireDb, requireAuth, async (req, res) => {
     const {
       title = '',
       level = 'Pemula / All Level',
@@ -166,8 +165,7 @@ export function registerPadelRoutes(app, ctx) {
     }
   });
 
-  app.post('/api/padel/open-matches/:id/join', requireAuth, async (req, res) => {
-    if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  app.post('/api/padel/open-matches/:id/join', requireDb, requireAuth, async (req, res) => {
     const matchId = String(req.params.id || '').trim();
     const cleanName = String(req.body?.playerName || req.user.name || 'Pemain Basko').trim().slice(0, 80);
     if (!matchId) return res.status(400).json({ error: 'ID match tidak valid.' });
@@ -203,8 +201,7 @@ export function registerPadelRoutes(app, ctx) {
   });
 
   // Courtside-Style Padel Slot Waitlist ("Kabari Jika Slot Kosong")
-  app.post('/api/padel/waitlist', requireAuth, async (req, res) => {
-    if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  app.post('/api/padel/waitlist', requireDb, requireAuth, async (req, res) => {
     const { date = '', courtId = 'court-1', hour, playerName = '', playerPhone = '' } = req.body || {};
     const court = PADEL_COURTS.find((c) => c.id === courtId);
     const hourNum = Math.trunc(Number(hour));
@@ -274,8 +271,7 @@ export function registerPadelRoutes(app, ctx) {
     }
   });
 
-  app.post('/api/admin/padel-waitlist/:id/contacted', requireAdmin, async (req, res) => {
-    if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  app.post('/api/admin/padel-waitlist/:id/contacted', requireDb, requireAdmin, async (req, res) => {
     const id = String(req.params.id || '').trim();
     if (!id) return res.status(400).json({ error: 'ID waitlist tidak valid.' });
     try {

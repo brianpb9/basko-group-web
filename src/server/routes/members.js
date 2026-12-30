@@ -1,13 +1,13 @@
 // Kartu Basko Privilege: daftar sendiri dan pengaturan oleh petugas.
 import { HttpError, sendError } from '../errors.js';
 import { adjustCard, guestProfile, issueCard, registerMember } from '../memberFlow.js';
-import { adminLabelOf } from '../http/helpers.js';
+import { adminLabelOf, wholeNumber } from '../http/helpers.js';
 
 // Admin Member Card Management: Issue New VIP Card or Update Tier & Points
 const ALLOWED_MEMBER_TIERS = new Set(['Classic', 'Silver', 'Gold', 'Platinum']);
 
 const parsePoints = (value, min) => {
-  const points = Math.trunc(Number(value));
+  const points = wholeNumber(value);
   if (!Number.isFinite(points) || points < min || points > 5000000) throw new HttpError(400, 'Jumlah poin tidak valid.');
   return points;
 };

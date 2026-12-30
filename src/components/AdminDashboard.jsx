@@ -372,8 +372,8 @@ export default function AdminDashboard({
         method: 'PATCH',
         requireAuth: true,
         body: {
-          availableUnits: Number(ed.availableUnits),
-          basePrice: Number(ed.basePrice)
+          availableUnits: ed.availableUnits,
+          basePrice: ed.basePrice
         }
       });
       showToast('Kuota & tarif kamar tersimpan.');
@@ -428,7 +428,7 @@ export default function AdminDashboard({
         requireAuth: true,
         body: {
           tier: ed.tier,
-          points: Number(ed.points) || 0
+          points: ed.points
         }
       });
       showToast(`Kartu member diperbarui (${ed.tier} · ${Number(ed.points || 0).toLocaleString('id-ID')} poin).`);

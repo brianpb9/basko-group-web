@@ -12,14 +12,14 @@ import { sanitizeMallPromoPayload, sanitizeMallEventPayload } from '../mallConte
 const withVoucherStatus = (v) => ({ ...v, status: voucherStatus(v) });
 
 export function registerMallRoutes(app, ctx) {
-  const { adminDb, requireDb, requireAuth, requireAdmin, isPublicPromo, isPublicEvent, ensureMallPromosSeeded, ensureMallEventsSeeded } = ctx;
+  const { publicCache, adminDb, requireDb, requireAuth, requireAdmin, isPublicPromo, isPublicEvent, ensureMallPromosSeeded, ensureMallEventsSeeded } = ctx;
 
   app.get('/api/mall-promos', async (req, res) => {
     const mallFilter = String(req.query.mallId || '').trim();
     if (!adminDb) return res.json({ promos: [], logoPresets: TENANT_LOGO_PRESETS });
     try {
       await ensureMallPromosSeeded();
-      const promos = docsOf(await adminDb.collection('mall_promos').get())
+      const promos = (await publicCache.get('promos', async () => docsOf(await adminDb.collection('mall_promos').get())))
         .filter((p) => isPublicPromo(p) && (!mallFilter || p.mallId === mallFilter))
         .sort(byCmsOrder)
         .map(({ createdBy, updatedBy, ...promo }) => promo);
@@ -70,7 +70,7 @@ export function registerMallRoutes(app, ctx) {
     if (!adminDb) return res.json({ events: [] });
     try {
       await ensureMallEventsSeeded();
-      const events = docsOf(await adminDb.collection('mall_events').get())
+      const events = (await publicCache.get('events', async () => docsOf(await adminDb.collection('mall_events').get())))
         .filter((e) => isPublicEvent(e) && (!mallFilter || e.mallId === mallFilter))
         .sort(byCmsOrder)
         .map(({ createdBy, updatedBy, ...event }) => event);
@@ -83,6 +83,7 @@ export function registerMallRoutes(app, ctx) {
   app.post('/api/events/:id/register', requireDb, requireAuth, async (req, res) => {
     try {
       const result = await registerForEvent(adminDb, { user: req.user, eventId: req.params.id, input: req.body || {}, isVisible: isPublicEvent });
+      publicCache.clear('events');
       return res.status(result.alreadyRegistered ? 200 : 201).json(result);
     } catch (err) {
       return sendError(res, err, 'Gagal mendaftar event.');
@@ -91,7 +92,9 @@ export function registerMallRoutes(app, ctx) {
 
   app.post('/api/events/:id/cancel', requireDb, requireAuth, async (req, res) => {
     try {
-      return res.json(await cancelEventRegistration(adminDb, { user: req.user, eventId: req.params.id }));
+      const result = await cancelEventRegistration(adminDb, { user: req.user, eventId: req.params.id });
+      publicCache.clear('events');
+      return res.json(result);
     } catch (err) {
       return sendError(res, err, 'Gagal membatalkan pendaftaran event.');
     }
@@ -106,8 +109,7 @@ export function registerMallRoutes(app, ctx) {
   });
 
   // Admin Mall Promo & Tenant Logo CMS (`POST / PATCH / DELETE /api/admin/mall-promos`)
-  app.post('/api/admin/mall-promos', requireAdmin, async (req, res) => {
-    if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  app.post('/api/admin/mall-promos', requireDb, requireAdmin, async (req, res) => {
     const parsed = sanitizeMallPromoPayload(req.body, false);
     if (parsed.error) return res.status(400).json({ error: parsed.error });
     try {
@@ -122,14 +124,14 @@ export function registerMallRoutes(app, ctx) {
         updatedAt: nowIso
       };
       await docRef.set(record);
+      publicCache.clear('promos');
       return res.status(201).json({ promo: { id: docRef.id, ...record } });
     } catch (err) {
       return sendError(res, err, 'Gagal menambah promo mall.');
     }
   });
 
-  app.patch('/api/admin/mall-promos/:id', requireAdmin, async (req, res) => {
-    if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  app.patch('/api/admin/mall-promos/:id', requireDb, requireAdmin, async (req, res) => {
     const id = String(req.params.id || '').trim();
     if (!id) return res.status(400).json({ error: 'ID promo tidak valid.' });
     const parsed = sanitizeMallPromoPayload(req.body, true);
@@ -149,14 +151,14 @@ export function registerMallRoutes(app, ctx) {
         updatedAt: new Date().toISOString()
       };
       await ref.set(updates, { merge: true });
+      publicCache.clear('promos');
       return res.json({ promo: { id: snap.id, ...snap.data(), ...updates } });
     } catch (err) {
       return sendError(res, err, 'Gagal memperbarui promo mall.');
     }
   });
 
-  app.delete('/api/admin/mall-promos/:id', requireAdmin, async (req, res) => {
-    if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  app.delete('/api/admin/mall-promos/:id', requireDb, requireAdmin, async (req, res) => {
     const id = String(req.params.id || '').trim();
     if (!id) return res.status(400).json({ error: 'ID promo tidak valid.' });
     try {
@@ -165,6 +167,7 @@ export function registerMallRoutes(app, ctx) {
       const snap = await ref.get();
       if (!snap.exists) return res.status(404).json({ error: 'Promo mall tidak ditemukan.' });
       await ref.delete();
+      publicCache.clear('promos');
       return res.json({ deleted: true, id });
     } catch (err) {
       return sendError(res, err, 'Gagal menghapus promo mall.');
@@ -172,8 +175,7 @@ export function registerMallRoutes(app, ctx) {
   });
 
   // Admin Mall Atrium Events CMS (`POST / PATCH / DELETE /api/admin/mall-events`)
-  app.post('/api/admin/mall-events', requireAdmin, async (req, res) => {
-    if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  app.post('/api/admin/mall-events', requireDb, requireAdmin, async (req, res) => {
     const parsed = sanitizeMallEventPayload(req.body, false);
     if (parsed.error) return res.status(400).json({ error: parsed.error });
     try {
@@ -188,14 +190,14 @@ export function registerMallRoutes(app, ctx) {
         updatedAt: nowIso
       };
       await docRef.set(record);
+      publicCache.clear('events');
       return res.status(201).json({ event: { id: docRef.id, ...record } });
     } catch (err) {
       return sendError(res, err, 'Gagal menambah event atrium.');
     }
   });
 
-  app.patch('/api/admin/mall-events/:id', requireAdmin, async (req, res) => {
-    if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  app.patch('/api/admin/mall-events/:id', requireDb, requireAdmin, async (req, res) => {
     const id = String(req.params.id || '').trim();
     const parsed = sanitizeMallEventPayload(req.body, true);
     if (parsed.error) return res.status(400).json({ error: parsed.error });
@@ -206,17 +208,19 @@ export function registerMallRoutes(app, ctx) {
       if (!snap.exists) return res.status(404).json({ error: 'Event tidak ditemukan.' });
       const updates = { ...parsed.data, sample: keepsSample({ id, ...snap.data() }, LEGACY_SAMPLE_EVENT_IDS, parsed.data), updatedBy: req.user?.email || 'admin-api', updatedAt: new Date().toISOString() };
       await ref.set(updates, { merge: true });
+      publicCache.clear('events');
       return res.json({ event: { id: snap.id, ...snap.data(), ...updates } });
     } catch (err) {
       return sendError(res, err, 'Gagal memperbarui event.');
     }
   });
 
-  app.delete('/api/admin/mall-events/:id', requireAdmin, async (req, res) => {
-    if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  app.delete('/api/admin/mall-events/:id', requireDb, requireAdmin, async (req, res) => {
     try {
       await ensureMallEventsSeeded();
-      return res.json(await deleteEvent(adminDb, { eventId: req.params.id }));
+      const result = await deleteEvent(adminDb, { eventId: req.params.id });
+      publicCache.clear('events');
+      return res.json(result);
     } catch (err) {
       return sendError(res, err, 'Gagal menghapus event.');
     }

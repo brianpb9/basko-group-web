@@ -1,4 +1,5 @@
 // Pemeriksaan isian promo dan event yang diketik petugas.
+import { wholeNumber } from './http/helpers.js';
 import { EVENT_PLACES } from '../data/eventPlaces.js';
 import { parseEventTimes } from './eventFlow.js';
 
@@ -85,7 +86,7 @@ export function sanitizeMallPromoPayload(body = {}, isPartial = false) {
   }
 
   if (body.sortOrder !== undefined) {
-    const so = Math.trunc(Number(body.sortOrder));
+    const so = wholeNumber(body.sortOrder);
     if (Number.isFinite(so) && so >= 0 && so <= 999) out.sortOrder = so;
   }
 

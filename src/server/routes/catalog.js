@@ -6,10 +6,24 @@ import { docsOf } from '../http/helpers.js';
 import { publicRooms, publicTenants } from '../catalogStore.js';
 
 export function registerCatalogRoutes(app, ctx) {
-  const { adminDb, mode, requireDb, syncCatalogToFirestore } = ctx;
+  const { adminDb, mode, requireDb, syncCatalogToFirestore, publicCache } = ctx;
 
-  app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'basko-padang-web', mode: mode, databaseReady: Boolean(adminDb) });
+  // databaseReady berarti database benar-benar terbaca, bukan sekadar terpasang.
+  const databaseReady = () =>
+    publicCache
+      .get('health', () =>
+        Promise.race([
+          adminDb.collection('rooms').limit(1).get().then(() => true),
+          new Promise((_resolve, reject) => setTimeout(() => reject(new Error('Database tidak menjawab')), 3000).unref())
+        ])
+      )
+      .catch((err) => {
+        console.warn('Health check:', err?.message || err);
+        return false;
+      });
+
+  app.get('/api/health', async (_req, res) => {
+    res.json({ ok: true, service: 'basko-padang-web', mode, databaseReady: Boolean(adminDb) && (await databaseReady()) });
   });
 
   app.get('/api/catalog', async (_req, res) => {
@@ -17,12 +31,15 @@ export function registerCatalogRoutes(app, ctx) {
     if (!adminDb) return fallback();
     try {
       await syncCatalogToFirestore();
-      const [roomsSnap, tenantsSnap] = await Promise.all([
-        adminDb.collection('rooms').orderBy('sortOrder', 'asc').get(),
-        adminDb.collection('tenants').get()
-      ]);
-      if (roomsSnap.empty || tenantsSnap.empty) return fallback();
-      return res.json({ rooms: publicRooms(docsOf(roomsSnap)), tenants: publicTenants(docsOf(tenantsSnap)), source: 'firestore' });
+      const catalog = await publicCache.get('catalog', async () => {
+        const [roomsSnap, tenantsSnap] = await Promise.all([
+          adminDb.collection('rooms').orderBy('sortOrder', 'asc').get(),
+          adminDb.collection('tenants').get()
+        ]);
+        if (roomsSnap.empty || tenantsSnap.empty) throw new Error('katalog masih kosong');
+        return { rooms: publicRooms(docsOf(roomsSnap)), tenants: publicTenants(docsOf(tenantsSnap)), source: 'firestore' };
+      });
+      return res.json(catalog);
     } catch (err) {
       console.warn('Catalog read fallback:', err?.message || err);
       return fallback();
