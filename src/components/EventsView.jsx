@@ -7,9 +7,11 @@ import { ensureSignedIn } from '../firebase.js';
 import { apiFetch } from '../lib/api.js';
 import { eventHours, eventWhen, firstDay, googleCalendarUrl, hasEnded, isDated, isOnDay, longDate, monthDays, monthLabel, shiftMonth, upcoming, weekdayName } from '../lib/events.js';
 import { formatDate, formatIDR } from '../lib/format.js';
+import { useSaved } from '../lib/saved.js';
 import { addDays, wibDate } from '../lib/wib.js';
 import { EventRow, LifeRow, useWide } from './LifeParts.jsx';
 import QrBadge from './QrBadge.jsx';
+import SaveButton from './SaveButton.jsx';
 import ShuttleScheduleBar from './ShuttleScheduleBar.jsx';
 import SignInError from './SignInError.jsx';
 
@@ -24,7 +26,10 @@ export default function EventsView({ events, rooms, registrations, user, memberP
   const wide = useWide();
   const today = wibDate();
   const next = useMemo(() => upcoming(events)[0], [events]);
-  const [group, setGroup] = useState('all');
+  const savedIds = useSaved().events;
+  const hasSaved = events.some((e) => savedIds.includes(e.id));
+  const [groupPick, setGroup] = useState('all');
+  const group = groupPick === 'saved' && !hasSaved ? 'all' : groupPick;
   const [picked, setPicked] = useState(''); // tanggal pilihan tamu
   const [monthPick, setMonthPick] = useState('');
   const [openId, setOpenId] = useState(eventInUrl);
@@ -39,7 +44,7 @@ export default function EventsView({ events, rooms, registrations, user, memberP
   const startDay = linked && isDated(linked) ? firstDay(linked) : next && firstDay(next) > today ? firstDay(next) : today;
   const day = picked || startDay;
   const month = monthPick || day.slice(0, 7);
-  const shown = events.filter((e) => group === 'all' || eventPlace(e.mallId).group === group);
+  const shown = events.filter((e) => group === 'all' || (group === 'saved' ? savedIds.includes(e.id) : eventPlace(e.mallId).group === group));
   const dayEvents = shown.filter((e) => isOnDay(e, day)).sort((a, b) => a.startIso.localeCompare(b.startIso));
   const undated = shown.filter((e) => !isDated(e));
   const nextShown = upcoming(shown).find((e) => firstDay(e) > day);
@@ -91,6 +96,7 @@ export default function EventsView({ events, rooms, registrations, user, memberP
           </div>
           <div className="lf-chips" role="group" aria-label="Pilih tempat">
             {EVENT_GROUPS.map((g) => <button key={g.id} type="button" aria-pressed={group === g.id} onClick={() => setGroup(g.id)}>{g.label}</button>)}
+            {hasSaved && <button type="button" aria-pressed={group === 'saved'} onClick={() => setGroup('saved')}>Tersimpan</button>}
           </div>
           <div className="lf-cal">
             {['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'].map((d) => <div key={d} className="lf-cal-week">{d}</div>)}
@@ -162,7 +168,10 @@ function EventDetail({ event: ev, rooms, registration, user, memberProfile, onBo
 
   return (
     <article className="lf-detail">
-      <img className="lf-detail-photo" src={place.image} alt={place.name} />
+      <div className="lf-detail-media">
+        <img className="lf-detail-photo" src={place.image} alt={place.name} />
+        <SaveButton kind="events" id={ev.id} name={ev.title} />
+      </div>
       <div>
         {ev.sample && <em className="lf-tag">Contoh</em>}
         <h2 className="lf-detail-title">{ev.title}</h2>

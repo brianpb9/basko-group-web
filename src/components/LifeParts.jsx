@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { eventPlace } from '../data/eventPlaces.js';
 import { eventWhen } from '../lib/events.js';
+import { formatIDR } from '../lib/format.js';
 
 export function useWide(query = '(min-width: 961px)') {
   const [wide, setWide] = useState(() => window.matchMedia(query).matches);
@@ -39,6 +40,20 @@ export function EventRow({ event, onOpen, selected }) {
           {event.sample && <em className="lf-tag">Contoh</em>}
           {event.ctaNote && <strong>{event.ctaNote}</strong>}
         </span>
+      </span>
+      <ChevronRight size={18} className="lf-chev" aria-hidden="true" />
+    </button>
+  );
+}
+
+export function RoomRow({ room, onOpen }) {
+  return (
+    <button type="button" className="lf-event" onClick={() => onOpen(room)}>
+      <img src={room.image} alt="" loading="lazy" />
+      <span className="lf-row-text">
+        <b>{room.name}</b>
+        <small>{room.propertyName}</small>
+        <span className="lf-event-foot"><strong>{formatIDR(room.basePrice)} / malam</strong></span>
       </span>
       <ChevronRight size={18} className="lf-chev" aria-hidden="true" />
     </button>

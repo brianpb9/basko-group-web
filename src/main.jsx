@@ -3,9 +3,11 @@ import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import './styles.css';
 import './life.css';
+import { setupInstall } from './lib/install.js';
 import { currentTheme } from './lib/theme.js';
 
 document.documentElement.dataset.theme = currentTheme();
+setupInstall();
 
 // Setelah rilis baru, tab lama meminta berkas yang sudah tidak ada. Muat ulang sekali agar memakai versi baru.
 window.addEventListener('vite:preloadError', (event) => {

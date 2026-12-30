@@ -9,6 +9,7 @@ import {
   BedDouble,
   Maximize2,
   Eye,
+  Heart,
   Clock,
   Phone,
   Mail,
@@ -67,7 +68,10 @@ import SmartImage from './components/SmartImage.jsx';
 import FloatingConcierge from './components/FloatingConcierge.jsx';
 import WeekendPlanner from './components/WeekendPlanner.jsx';
 import BottomNav from './components/BottomNav.jsx';
-import { EventRow, Fold } from './components/LifeParts.jsx';
+import InstallRow from './components/InstallRow.jsx';
+import { EventRow, Fold, RoomRow } from './components/LifeParts.jsx';
+import SaveButton from './components/SaveButton.jsx';
+import { useSaved } from './lib/saved.js';
 import ShuttleScheduleBar from './components/ShuttleScheduleBar.jsx';
 import PadelOpenPlayBoard from './components/PadelOpenPlayBoard.jsx';
 import RoomCompareDrawer from './components/RoomCompareDrawer.jsx';
@@ -150,6 +154,7 @@ export default function App() {
   const [guestMenuOpen, setGuestMenuOpen] = useState(false);
   const [selectedRatesByRoom, setSelectedRatesByRoom] = useState({});
   const [roomSort, setRoomSort] = useState('featured');
+  const [savedOnly, setSavedOnly] = useState(false);
   const [compareRoomIds, setCompareRoomIds] = useState([]);
 
   function toggleCompareRoom(roomId) {
@@ -378,13 +383,20 @@ export default function App() {
     });
   }, [refreshAccount]);
 
+  const saved = useSaved();
+  const savedRooms = saved.rooms.map((id) => rooms.find((r) => r.id === id)).filter(Boolean);
+  const savedEvents = saved.events.map((id) => mallEvents.find((e) => e.id === id)).filter((e) => e && !hasEnded(e));
+  const canFilterSaved = savedRooms.some((r) => searchParams.propertyId === 'all' || r.propertyId === searchParams.propertyId);
+  const showSavedOnly = savedOnly && canFilterSaved;
+
   const filteredRooms = useMemo(() => {
     let list = rooms.filter((r) => searchParams.propertyId === 'all' || r.propertyId === searchParams.propertyId);
+    if (showSavedOnly) list = list.filter((r) => saved.rooms.includes(r.id));
     if (roomSort === 'price_asc') list = [...list].sort((a, b) => a.basePrice - b.basePrice);
     else if (roomSort === 'price_desc') list = [...list].sort((a, b) => b.basePrice - a.basePrice);
     else if (roomSort === 'size_desc') list = [...list].sort((a, b) => b.sizeSqm - a.sizeSqm);
     return list;
-  }, [rooms, searchParams.propertyId, roomSort]);
+  }, [rooms, searchParams.propertyId, roomSort, showSavedOnly, saved.rooms]);
 
   const activeMall = MALLS.find((m) => m.id === activeMallId) || MALLS[0];
 
@@ -423,7 +435,7 @@ export default function App() {
     window.history.replaceState({}, '', `/event-padang?event=${encodeURIComponent(ev.id)}`);
   }
   function openShuttle() {
-    document.getElementById('shuttle')?.querySelector('.fold-head[aria-expanded="false"]')?.click();
+    document.getElementById('shuttle')?.querySelector('.shuttle-header [aria-expanded="false"]')?.click();
     document.getElementById('shuttle')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   function openPromos() {
@@ -463,7 +475,7 @@ export default function App() {
     return room.basePrice;
   }
 
-  const homeEvents = upcoming(mallEvents).slice(0, 3);
+  const homeEvents = upcoming(mallEvents).filter((e) => !saved.events.includes(e.id)).slice(0, 3);
   const activeBookingsCount = bookings.filter((b) => ['confirmed', 'pending_payment'].includes(b.status)).length;
 
   const bookingSearch = (
@@ -948,6 +960,20 @@ export default function App() {
               </button>
             </div>
           </section>
+
+          {savedRooms.length + savedEvents.length > 0 && (
+            <section className="section-tight">
+              <div className="container">
+                <div className="lf-title"><h2>Tersimpan</h2></div>
+                <div className="lf-events">
+                  {savedRooms.map((r) => <RoomRow key={r.id} room={r} onOpen={() => setBookingRoom({ room: r, ratePlan: getRoomSelectedRate(r.id) })} />)}
+                  {savedEvents.map((e) => <EventRow key={e.id} event={e} onOpen={openEvent} />)}
+                </div>
+              </div>
+            </section>
+          )}
+
+          <InstallRow />
 
           {homeEvents.length > 0 && (
             <section className="section-tight">
@@ -1441,6 +1467,9 @@ export default function App() {
                     <option value="price_desc">Harga: Tertinggi</option>
                     <option value="size_desc">Luas Kamar: Terluas</option>
                   </select>
+                  {canFilterSaved && (
+                    <button type="button" className="saved-chip" aria-pressed={showSavedOnly} onClick={() => setSavedOnly((v) => !v)}><Heart size={16} aria-hidden="true" /> Tersimpan</button>
+                  )}
                 </div>
               </div>
 
@@ -1486,6 +1515,7 @@ export default function App() {
                     <article key={room.id} className="room-card">
                       <div className="room-media">
                         <SmartImage src={room.image} fallback={room.fallbackImage} alt={room.name} />
+                        <SaveButton kind="rooms" id={room.id} name={room.name} />
                       </div>
 
                       <div className="room-info">
