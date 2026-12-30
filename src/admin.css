@@ -78,7 +78,7 @@ div.adm-alert, .adm-alert summary { display: flex; gap: 9px; align-items: center
 .t-green { background: var(--t-green-bg); color: var(--t-green); } .c-green { color: var(--t-green); }
 .t-mute { background: var(--mist); color: var(--muted); } .c-mute { color: var(--muted); }
 
-.adm-nav { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; margin-top: 6px; scroll-margin-top: 92px; }
+.adm-nav { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin-top: 6px; scroll-margin-top: 92px; }
 .adm-nav button { display: grid; justify-items: center; gap: 5px; padding: 12px 2px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--muted); font-size: 13px; font-weight: 700; cursor: pointer; }
 .adm-nav button.on { background: var(--act); border-color: var(--act); color: var(--act-ink); }
 
@@ -125,6 +125,36 @@ div.adm-alert, .adm-alert summary { display: flex; gap: 9px; align-items: center
 .adm .admin-member-card-preview { margin: 0; border-radius: 18px; background: #0d0c09; border: 1px solid #6b5426; }
 .adm .admin-logo-chip img { background: #fff; border-radius: 6px; }
 
+/* Ringkasan Grup dan contoh pesan */
+.adm-view { display: flex; gap: 8px; }
+.grp { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.grp-hero em { flex: none; font-style: normal; font-size: 13px; color: #b9b09b; }
+.grp-two { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.grp-three { display: grid; gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grp .adm-stat, .grp .adm-stat:hover { cursor: default; border-color: var(--border); }
+.grp-total { margin: 0 0 12px; font-size: 30px; font-weight: 800; line-height: 1.2; }
+.grp-total small { font-size: 14px; font-weight: 600; color: var(--muted); }
+.grp-bars { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.grp-bars li { display: flex; align-items: center; gap: 12px; }
+.grp-bars li > div { flex: 1; min-width: 0; }
+.grp-bars small { font-size: 13px; color: var(--muted); }
+.grp-line { display: flex; justify-content: space-between; gap: 10px; font-size: 15px; }
+.grp-line strong { white-space: nowrap; }
+.grp-bar { display: block; height: 10px; margin: 5px 0 3px; border-radius: 0 4px 4px 0; background: var(--mist); overflow: hidden; }
+.grp-bar i { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--meter); }
+.msg-off { padding: 7px 14px; border-radius: 99px; background: var(--mist); color: var(--muted); font-size: 13px; font-weight: 700; }
+.msg-grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) minmax(0, 380px); align-items: start; }
+.msg-list { display: grid; gap: 8px; }
+.msg-list button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; }
+.msg-list button.on { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
+.msg-n { flex: none; text-align: right; }
+.msg-n b { display: block; font-size: 20px; line-height: 1.1; }
+.msg-n small { font-size: 12.5px; color: var(--muted); }
+.msg-phone { padding: 14px; border: 1px solid var(--border); border-radius: 22px; background: var(--mist); }
+.msg-phone header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 15px; }
+.msg-phone header img { width: 34px; height: 34px; border-radius: 10px; }
+.msg-phone p { margin: 0 24px 0 0; padding: 12px 14px; border-radius: 4px 16px 16px 16px; background: var(--surface); font-size: 14.5px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+
 @media (max-width: 760px) {
   .adm { padding: 14px 0 32px; }
   .adm-wrap { gap: 10px; }
@@ -139,7 +169,12 @@ div.adm-alert, .adm-alert summary { display: flex; gap: 9px; align-items: center
   .adm-tile strong { font-size: 24px; }
   .adm-stat { padding: 12px; }
   .adm-stat strong { font-size: 20px; }
-  .adm-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .adm-nav { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .adm-nav:has(:nth-child(9)) { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  .grp-two, .msg-grid { grid-template-columns: minmax(0, 1fr); }
+  .grp-three { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .grp-three > :first-child { grid-column: 1 / -1; }
+  .grp-hero { flex-direction: column; align-items: flex-start; gap: 6px; }
   .adm-row { padding: 14px; }
   .adm-row-main { flex-wrap: wrap; gap: 10px 12px; }
   .adm-row-text { flex: 1 1 50%; }
@@ -158,4 +193,11 @@ div.adm-alert, .adm-alert summary { display: flex; gap: 9px; align-items: center
   .demo-bar, .adm-top .btn, .adm-menu, .adm-nav, .adm-filter, .adm-actions, .adm-detail-actions, .adm .admin-member-edit-row, .adm-round, .adm-hero .btn, .adm-inline, .adm-head-actions { display: none !important; }
   .adm-detail.closed { display: grid; }
   .adm-row { break-inside: avoid; }
+}
+
+@media (max-width: 360px) {
+  .adm-tile { padding: 10px 8px; gap: 6px; font-size: 12px; }
+  .adm-tile .adm-ico { width: 26px; height: 26px; border-radius: 8px; }
+  .adm-tile .adm-ico svg { width: 16px; }
+  .adm-tile > span:last-child { min-width: 0; }
 }

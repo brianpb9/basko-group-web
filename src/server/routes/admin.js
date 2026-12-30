@@ -1,6 +1,7 @@
 // Dashboard petugas: ringkasan, kuota kamar, permintaan, dan ekspor.
 import { TENANT_LOGO_PRESETS, LEGACY_SAMPLE_PROMO_IDS, LEGACY_SAMPLE_EVENT_IDS } from '../../data/seedData.js';
 import { memberNightlyRate } from '../../data/membership.js';
+import { groupSummary } from '../../lib/groupSummary.js';
 import { wibDate } from '../../lib/wib.js';
 import { PROMO_CODES } from '../bookingService.js';
 import { getGatewayConfig } from '../paymentGateway.js';
@@ -122,6 +123,7 @@ export function registerAdminRoutes(app, ctx) {
       return res.json({
         adminEmail: req.user?.email || 'API-KEY',
         gateway: getGatewayConfig(),
+        group: groupSummary({ bookings, padelBookings, mallReceipts, shuttleReservations, members, vouchers }),
         stats: {
           totalBookings: bookings.length,
           confirmedBookings: confirmedCount,

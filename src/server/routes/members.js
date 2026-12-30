@@ -1,6 +1,8 @@
 // Kartu Basko Privilege: daftar sendiri dan pengaturan oleh petugas.
+import { rewardsFor } from '../../data/rewards.js';
 import { HttpError, sendError } from '../errors.js';
 import { adjustCard, guestProfile, issueCard, registerMember } from '../memberFlow.js';
+import { redeemReward } from '../rewardFlow.js';
 import { adminLabelOf, wholeNumber } from '../http/helpers.js';
 
 // Admin Member Card Management: Issue New VIP Card or Update Tier & Points
@@ -13,7 +15,8 @@ const parsePoints = (value, min) => {
 };
 
 export function registerMembersRoutes(app, ctx) {
-  const { adminDb, requireDb, requireAuth, requireAdmin } = ctx;
+  const { adminDb, isDemo, requireDb, requireAuth, requireAdmin } = ctx;
+  const rewards = rewardsFor(isDemo);
 
   app.post('/api/admin/members', requireDb, requireAdmin, async (req, res) => {
     try {
@@ -51,6 +54,18 @@ export function registerMembersRoutes(app, ctx) {
       return res.json({ member: await adjustCard(adminDb, { uid: req.params.uid, changes, adminLabel: adminLabelOf(req) }) });
     } catch (err) {
       return sendError(res, err, 'Gagal memperbarui kartu member.');
+    }
+  });
+
+  app.get('/api/rewards', (_req, res) => res.json({ rewards }));
+
+  app.post('/api/rewards/redeem', requireDb, requireAuth, async (req, res) => {
+    try {
+      const { rewardId, requestId } = req.body || {};
+      const result = await redeemReward(adminDb, { user: req.user, rewards, rewardId, requestId });
+      return res.status(result.alreadyRedeemed ? 200 : 201).json(result);
+    } catch (err) {
+      return sendError(res, err, 'Gagal menukar poin.');
     }
   });
 

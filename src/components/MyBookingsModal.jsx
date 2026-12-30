@@ -215,7 +215,7 @@ export default function MyBookingsModal({ user, account, loadError, onRefresh, o
               onClick={() => setActiveTab('vouchers')}
             >
               <Ticket size={12} style={{ display: 'inline', marginRight: 4 }} />
-              Voucher Mall ({vouchers.length})
+              Voucher ({vouchers.length})
             </button>
             <button
               type="button"
@@ -561,7 +561,7 @@ export default function MyBookingsModal({ user, account, loadError, onRefresh, o
             <div style={{ display: 'grid', gap: 14 }}>
               {vouchers.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '32px 16px', color: 'var(--muted)' }}>
-                  Belum ada voucher. Voucher bisa diambil dari halaman mal saat ada promo.
+                  Belum ada voucher. Ambil dari promo mal atau tukar poin.
                 </div>
               ) : (
                 vouchers.map((v) => (

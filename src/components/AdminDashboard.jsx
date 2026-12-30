@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { EVENT_PLACES, eventPlace } from '../data/eventPlaces.js';
 import { eventWhen, isDated } from '../lib/events.js';
-import { auth, ensureSignedIn } from '../firebase.js';
+import { auth, ensureSignedIn, IS_DEMO } from '../firebase.js';
 import { MEDIA, SEED_TENANTS, TENANT_LOGO_PRESETS } from '../data/seedData.js';
 import { MEMBER_TIERS as TIERS, memberNightlyRate } from '../data/membership.js';
 import { getTenantBrandInfo } from '../data/tenantBrands.js';
@@ -17,6 +17,8 @@ import { wibDate } from '../lib/wib.js';
 import QrBadge from './QrBadge.jsx';
 import SignInError from './SignInError.jsx';
 import { Fact, Head, Row, shortDay, shortIDR, shortStay } from './AdminParts.jsx';
+import GroupSummary from './GroupSummary.jsx';
+import RemindersPanel from './RemindersPanel.jsx';
 import '../admin.css';
 
 const MEMBER_TIERS = TIERS.map((t) => t.name);
@@ -70,6 +72,7 @@ export default function AdminDashboard({
   onMallPromosUpdated,
   onMallEventsUpdated
 }) {
+  const [view, setView] = useState('daily');
   const [tab, setTab] = useState('bookings');
   const [data, setData] = useState(null);
   const [bookingStatusFilter, setBookingStatusFilter] = useState('ALL');
@@ -118,6 +121,7 @@ export default function AdminDashboard({
   }
 
   function goTo(nextTab, filter) {
+    setView('daily');
     setTab(nextTab);
     if (filter) {
       setBookingStatusFilter(filter);
@@ -838,7 +842,8 @@ export default function AdminDashboard({
 
   const NAV = [
     ['bookings', 'Hotel', Building2], ['rooms', 'Kuota', Sliders], ['padel', 'Padel', Trophy], ['members', 'Member', Award],
-    ['receipts', 'Struk', Receipt], ['promos', 'Promo', ShoppingBag], ['events', 'Event', Calendar], ['inquiries', 'Inquiry', Megaphone]
+    ['receipts', 'Struk', Receipt], ['promos', 'Promo', ShoppingBag], ['events', 'Event', Calendar], ['inquiries', 'Inquiry', Megaphone],
+    ...(IS_DEMO ? [['messages', 'Pesan', MessageCircle]] : [])
   ];
 
   const bookingFilters = [
@@ -914,6 +919,15 @@ export default function AdminDashboard({
           </details>
         )}
 
+        <div className="adm-view" role="group" aria-label="Pilih tampilan">
+          {[['daily', 'Harian'], ['group', 'Ringkasan Grup']].map(([id, label]) => (
+            <button key={id} type="button" className={`pill ${view === id ? 'active' : ''}`} aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>
+          ))}
+        </div>
+
+        {view === 'group' && <GroupSummary group={data?.group} sample={IS_DEMO} />}
+
+        {view === 'daily' && <>
         <section className="adm-hero" aria-label="Perlu tindakan">
           <div>
             <span>Perlu tindakan</span>
@@ -957,6 +971,8 @@ export default function AdminDashboard({
             </button>
           ))}
         </nav>
+
+        {tab === 'messages' && IS_DEMO && <RemindersPanel data={data} />}
 
         {tab === 'bookings' && (
           <section className="adm-panel">
@@ -1389,7 +1405,7 @@ export default function AdminDashboard({
             </section>
 
             <section className="adm-panel">
-              <Head title="Voucher mal" count={vouchers.length} />
+              <Head title="Voucher" count={vouchers.length} />
               <form
                 className="adm-inline"
                 onSubmit={async (e) => {
@@ -1413,8 +1429,9 @@ export default function AdminDashboard({
                   sub={v.tenant}
                   state={v.status === 'redeemed' ? 'Sudah dipakai' : v.status === 'expired' ? 'Kedaluwarsa' : 'Aktif'}
                 >
-                  <Fact label="Promo">{v.title}</Fact>
-                  <Fact label="Mal">{v.mallName}</Fact>
+                  <Fact label={v.kind === 'reward' ? 'Hadiah' : 'Promo'}>{v.title}</Fact>
+                  <Fact label="Tempat">{v.mallName}</Fact>
+                  {v.kind === 'reward' && <Fact label="Poin dipakai">{Number(v.pointsSpent).toLocaleString('id-ID')}</Fact>}
                   <Fact label="Berlaku">{v.period}</Fact>
                   <Fact label="Member">{v.ownerEmail || v.ownerId}</Fact>
                 </Row>
@@ -1901,6 +1918,7 @@ export default function AdminDashboard({
             ))}
           </section>
         )}
+        </>}
       </div>
     </main>
   );
