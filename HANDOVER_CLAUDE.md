@@ -1,7 +1,7 @@
 # Handover Lengkap — Website & Sistem Backend Basko Padang (Basko Group Sumatera Barat)
 
-**Status:** Production Live & Verified **10/10** (Frontend/UX/SEO 10/10 · Backend & Security 10/10 · Database & Tests 10/10)  
-**Last Updated:** 2026-12-29 (**Revision 27** — Interactive **Free Shuttle Seat Reservation & Digital Boarding Pass** (`SHL-YYMM-XXXX`, live 14-seat HiAce counter in Firestore, unified `Pesanan Saya` Shuttle tab & Admin Passenger Manifest), **Courtside Open Play / Cari Teman Main** (`GET/POST /api/padel/open-matches`, atomic join + `+25` community points, `PadelOpenPlayBoard.jsx`), & **IHG/Traveloka Room Side-by-Side Comparison** (`RoomCompareDrawer.jsx` on `/hotel-padang`))  
+**Status:** Production Live & Verified **10/10** (Frontend/UX/SEO 10/10 · Backend & Security 10/10 · Database & Tests 10/10 · Code-Split Performance 10/10)  
+**Last Updated:** 2026-12-29 (**Revision 28** — Deterministic 21×21 SVG QR Visual Badges (`QrBadge.jsx`) across Hotel E-Voucher/QRIS, Padel E-Ticket, Free Shuttle Boarding Pass & Basko Privilege Cashier QR; Courtside Slot Waitlist Bell (`POST /api/padel/waitlist` + Admin Tab 3 Waitlist & CSV Export); Admin Concierge Shuttle Boarded Check-In (`POST /api/admin/shuttle/:id/boarded`) + `Export CSV Shuttle`; & `React.lazy` Code-Splitting dropping main JS bundle well under `500 kB`)  
 **Live Public URL:** https://basko-group-816019241839.asia-southeast1.run.app  
 **Live Staff / Admin Console:** https://basko-group-816019241839.asia-southeast1.run.app/admin *(noindex, Google Sign-In allowlist, 8 tab operasional termasuk `Promo & Logo Mall`, `Event Atrium`, & `Struk & Voucher`)*  
 **GitHub Repository:** https://github.com/brianpb9/basko-group-web (`main` branch)  

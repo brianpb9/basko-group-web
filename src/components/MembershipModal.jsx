@@ -16,6 +16,7 @@ import {
 import { BASKO_PRIVILEGE, MEDIA } from '../data/seedData.js';
 import { signInWithGoogle, getStandaloneUrl, isEmbeddedPreview } from '../firebase.js';
 import { apiFetch } from '../lib/api.js';
+import QrBadge from './QrBadge.jsx';
 
 function makeMemberCode(uid, phone) {
   const seed = (uid || phone || 'BASKO2026').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
@@ -341,9 +342,7 @@ export default function MembershipModal({
 
                           {showQr && (
                             <div className="cashier-code-box">
-                              <div className="cashier-qr-mock" aria-hidden="true">
-                                <QrCode size={54} color="#0b111e" />
-                              </div>
+                              <QrBadge value={memberCode} size={74} label={`Kode Member ${memberCode}`} />
                               <div>
                                 <strong style={{ display: 'block', fontSize: 16, color: '#0b111e', letterSpacing: '0.08em' }}>
                                   {memberCode}

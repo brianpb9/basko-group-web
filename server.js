@@ -1398,6 +1398,63 @@ app.post('/api/shuttle/:id/cancel', requireAuth, async (req, res) => {
   }
 });
 
+// Courtside-Style Padel Slot Waitlist ("Kabari Jika Slot Kosong")
+app.post('/api/padel/waitlist', writeRateLimit, requireAuth, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const { date = '', courtId = 'court-1', hour, playerName = '', playerPhone = '' } = req.body || {};
+  const court = PADEL_COURTS.find((c) => c.id === courtId);
+  const hourNum = Math.trunc(Number(hour));
+  const cleanName = String(playerName || req.user.name || 'Pemain Basko').trim().slice(0, 100);
+  const cleanPhone = String(playerPhone || '').trim().slice(0, 32);
+
+  if (!parseIsoDateUTC(date)) return res.status(400).json({ error: 'Tanggal main tidak valid.' });
+  if (!court) return res.status(400).json({ error: 'Lapangan BPC Padel tidak valid.' });
+  if (!PADEL_HOURS.includes(hourNum)) return res.status(400).json({ error: 'Jam main harus 06:00–22:00 WIB.' });
+  if (cleanPhone.length < 6) return res.status(400).json({ error: 'Masukkan nomor WhatsApp aktif untuk notifikasi slot.' });
+
+  try {
+    const docId = `${date}_${court.id}_${String(hourNum).padStart(2, '0')}_${req.user.uid}`;
+    const ref = adminDb.collection('padel_waitlist').doc(docId);
+    const nowIso = new Date().toISOString();
+    const payload = {
+      ownerId: req.user.uid,
+      ownerEmail: req.user.email || '',
+      date,
+      courtId: court.id,
+      courtName: court.name,
+      hour: hourNum,
+      timeLabel: `${String(hourNum).padStart(2, '0')}:00–${String(hourNum + 1).padStart(2, '0')}:00`,
+      playerName: cleanName,
+      playerPhone: cleanPhone,
+      status: 'waiting',
+      createdAt: nowIso
+    };
+    await ref.set(payload, { merge: true });
+    return res.status(201).json({ waitlist: { id: docId, ...payload } });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal mendaftar waitlist slot.' });
+  }
+});
+
+// Admin Concierge: Mark Free Shuttle Passenger as Boarded
+app.post('/api/admin/shuttle/:id/boarded', requireAdmin, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const id = String(req.params.id || '').trim();
+  if (!id) return res.status(400).json({ error: 'ID reservasi shuttle tidak valid.' });
+  try {
+    const ref = adminDb.collection('shuttle_reservations').doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'Reservasi shuttle tidak ditemukan.' });
+    const data = snap.data();
+    const nextStatus = data.status === 'boarded' ? 'confirmed' : 'boarded';
+    const nowIso = new Date().toISOString();
+    await ref.set({ status: nextStatus, boardedAt: nextStatus === 'boarded' ? nowIso : null, updatedAt: nowIso }, { merge: true });
+    return res.json({ reservation: { id, ...data, status: nextStatus } });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal memperbarui status boarding shuttle.' });
+  }
+});
+
 // =========================================================================
 // MALL PROMOS & TENANT LOGOS (PUBLIC READ + ADMIN CMS CRUD IN FIRESTORE)
 // =========================================================================
@@ -1740,7 +1797,7 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
   if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
   try {
     await Promise.all([syncCatalogToFirestore(), ensureMallPromosSeeded(), ensureMallEventsSeeded()]);
-    const [bookingsSnap, paymentsSnap, pmsSnap, checkinsSnap, padelSnap, membersSnap, inquiriesSnap, roomsSnap, vouchersSnap, mallPromosSnap, mallEventsSnap, receiptsSnap, shuttleSnap] = await Promise.all([
+    const [bookingsSnap, paymentsSnap, pmsSnap, checkinsSnap, padelSnap, membersSnap, inquiriesSnap, roomsSnap, vouchersSnap, mallPromosSnap, mallEventsSnap, receiptsSnap, shuttleSnap, waitlistSnap] = await Promise.all([
       adminDb.collection('bookings').get(),
       adminDb.collection('payments').get(),
       adminDb.collection('pms_outbox').get(),
@@ -1753,7 +1810,8 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
       adminDb.collection('mall_promos').get(),
       adminDb.collection('mall_events').get(),
       adminDb.collection('mall_receipts').get(),
-      adminDb.collection('shuttle_reservations').get()
+      adminDb.collection('shuttle_reservations').get(),
+      adminDb.collection('padel_waitlist').get()
     ]);
 
     const payMap = new Map(paymentsSnap.docs.map((d) => [d.id, d.data()]));
@@ -1776,6 +1834,11 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
 
     const padelBookings = padelSnap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .filter((p) => !p.parentSlotId)
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+    const padelWaitlist = waitlistSnap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
 
@@ -1825,7 +1888,7 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
       else pendingRevenue += Number(b.totalPrice) || 0;
     }
 
-    const activePadel = padelBookings.filter((p) => p.status === 'confirmed' && !p.parentSlotId);
+    const activePadel = padelBookings.filter((p) => p.status === 'confirmed');
     const padelRevenue = activePadel.reduce((sum, p) => sum + (Number(p.totalPrice) || 0), 0);
     const activeReceipts = mallReceipts.filter((r) => r.status !== 'revoked');
     const mallReceiptsVolume = activeReceipts.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
@@ -1844,6 +1907,7 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
         grossHotelVolume: paidRevenue + pendingRevenue + payAtHotelRevenue,
         padelBookingsCount: activePadel.length,
         padelRevenue,
+        padelWaitlistCount: padelWaitlist.length,
         membersCount: members.length,
         totalPointsIssued: members.reduce((sum, m) => sum + (Number(m.points) || 0), 0),
         inquiriesCount: inquiries.length,
@@ -1857,6 +1921,7 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
       },
       bookings,
       padelBookings,
+      padelWaitlist,
       members,
       inquiries,
       rooms,
@@ -2184,9 +2249,9 @@ app.get('/api/admin/export/:dataset', requireAdmin, async (req, res) => {
   if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
   const dataset = String(req.params.dataset || '').trim().toLowerCase();
   const format = String(req.query.format || 'csv').trim().toLowerCase();
-  const allowed = new Set(['padel', 'members', 'receipts', 'inquiries']);
+  const allowed = new Set(['padel', 'members', 'receipts', 'inquiries', 'shuttle', 'waitlist']);
   if (!allowed.has(dataset)) {
-    return res.status(400).json({ error: 'Dataset export tidak valid (gunakan: padel, members, receipts, inquiries).' });
+    return res.status(400).json({ error: 'Dataset export tidak valid (gunakan: padel, members, receipts, inquiries, shuttle, waitlist).' });
   }
 
   try {
@@ -2196,6 +2261,7 @@ app.get('/api/admin/export/:dataset', requireAdmin, async (req, res) => {
       const snap = await adminDb.collection('padel_bookings').get();
       rows = snap.docs
         .map((d) => d.data())
+        .filter((p) => !p.parentSlotId)
         .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
         .map((p) => ({
           bookingCode: p.bookingCode,
@@ -2204,13 +2270,14 @@ app.get('/api/admin/export/:dataset', requireAdmin, async (req, res) => {
           courtName: p.courtName,
           date: p.date,
           timeLabel: p.timeLabel,
+          durationHours: p.durationHours || 1,
           playerName: p.playerName,
           playerPhone: p.playerPhone,
           playerEmail: p.playerEmail,
           paymentChannelLabel: p.paymentChannelLabel,
           totalPrice: p.totalPrice
         }));
-      headers = ['bookingCode', 'createdAt', 'status', 'courtName', 'date', 'timeLabel', 'playerName', 'playerPhone', 'playerEmail', 'paymentChannelLabel', 'totalPrice'];
+      headers = ['bookingCode', 'createdAt', 'status', 'courtName', 'date', 'timeLabel', 'durationHours', 'playerName', 'playerPhone', 'playerEmail', 'paymentChannelLabel', 'totalPrice'];
     } else if (dataset === 'members') {
       const snap = await adminDb.collection('members').get();
       rows = snap.docs
@@ -2265,6 +2332,40 @@ app.get('/api/admin/export/:dataset', requireAdmin, async (req, res) => {
           notes: i.notes
         }));
       headers = ['createdAt', 'status', 'inquiryType', 'propertyName', 'contactName', 'contactEmail', 'contactPhone', 'eventDate', 'estimatedGuests', 'notes'];
+    } else if (dataset === 'shuttle') {
+      const snap = await adminDb.collection('shuttle_reservations').get();
+      rows = snap.docs
+        .map((d) => d.data())
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+        .map((s) => ({
+          passCode: s.passCode,
+          date: s.date,
+          departureTime: s.departureTime,
+          routeLabel: s.routeLabel,
+          seats: s.seats,
+          status: s.status,
+          passengerName: s.passengerName,
+          passengerPhone: s.passengerPhone,
+          ownerEmail: s.ownerEmail,
+          createdAt: s.createdAt
+        }));
+      headers = ['passCode', 'date', 'departureTime', 'routeLabel', 'seats', 'status', 'passengerName', 'passengerPhone', 'ownerEmail', 'createdAt'];
+    } else if (dataset === 'waitlist') {
+      const snap = await adminDb.collection('padel_waitlist').get();
+      rows = snap.docs
+        .map((d) => d.data())
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+        .map((w) => ({
+          date: w.date,
+          courtName: w.courtName,
+          timeLabel: w.timeLabel,
+          playerName: w.playerName,
+          playerPhone: w.playerPhone,
+          ownerEmail: w.ownerEmail,
+          status: w.status,
+          createdAt: w.createdAt
+        }));
+      headers = ['date', 'courtName', 'timeLabel', 'playerName', 'playerPhone', 'ownerEmail', 'status', 'createdAt'];
     }
 
     if (format === 'json') {

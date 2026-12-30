@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { collection, getDocs, onSnapshot, query, where, orderBy } from 'firebase/firestore';
 import {
@@ -61,20 +61,21 @@ import {
 } from './data/seoRoutes.js';
 import { apiFetch } from './lib/api.js';
 import SmartImage from './components/SmartImage.jsx';
-import BookingModal from './components/BookingModal.jsx';
-import MyBookingsModal from './components/MyBookingsModal.jsx';
-import InquiryModal from './components/InquiryModal.jsx';
-import MembershipModal from './components/MembershipModal.jsx';
-import PadelBookingModal from './components/PadelBookingModal.jsx';
-import AdminDashboard from './components/AdminDashboard.jsx';
-import MallFloorMap from './components/MallFloorMap.jsx';
-import ReceiptClaimModal from './components/ReceiptClaimModal.jsx';
 import FloatingConcierge from './components/FloatingConcierge.jsx';
 import WeekendPlanner from './components/WeekendPlanner.jsx';
 import AtriumEventsStrip from './components/AtriumEventsStrip.jsx';
 import ShuttleScheduleBar from './components/ShuttleScheduleBar.jsx';
 import PadelOpenPlayBoard from './components/PadelOpenPlayBoard.jsx';
 import RoomCompareDrawer from './components/RoomCompareDrawer.jsx';
+
+const BookingModal = lazy(() => import('./components/BookingModal.jsx'));
+const MyBookingsModal = lazy(() => import('./components/MyBookingsModal.jsx'));
+const InquiryModal = lazy(() => import('./components/InquiryModal.jsx'));
+const MembershipModal = lazy(() => import('./components/MembershipModal.jsx'));
+const PadelBookingModal = lazy(() => import('./components/PadelBookingModal.jsx'));
+const AdminDashboard = lazy(() => import('./components/AdminDashboard.jsx'));
+const MallFloorMap = lazy(() => import('./components/MallFloorMap.jsx'));
+const ReceiptClaimModal = lazy(() => import('./components/ReceiptClaimModal.jsx'));
 
 function formatIDR(num) {
   return new Intl.NumberFormat('id-ID', {
@@ -2028,16 +2029,18 @@ export default function App() {
               </div>
 
               {/* INTERACTIVE ARCHITECTURAL MALL FLOOR MAP */}
-              <MallFloorMap
-                mallId={activeMall.id}
-                tenants={tenants}
-                onSelectFloorDirectory={(floorCode) => {
-                  setTenantFloor(floorCode);
-                  setShowAllTenants(true);
-                  directoryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }}
-                onNavigateView={switchView}
-              />
+              <Suspense fallback={<div style={{ padding: 20, textAlign: 'center', fontSize: 13, color: 'var(--muted)' }}>Memuat peta lantai mall...</div>}>
+                <MallFloorMap
+                  mallId={activeMall.id}
+                  tenants={tenants}
+                  onSelectFloorDirectory={(floorCode) => {
+                    setTenantFloor(floorCode);
+                    setShowAllTenants(true);
+                    directoryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                  onNavigateView={switchView}
+                />
+              </Suspense>
 
               {/* LIVE ATRIUM EVENTS CALENDAR (FIRESTORE + GOOGLE CALENDAR) */}
               <AtriumEventsStrip
@@ -2420,20 +2423,22 @@ export default function App() {
       {/* VIEW 6: DASHBOARD OPERASIONAL & BACKEND (`/admin`)                    */}
       {/* ===================================================================== */}
       {activeView === 'admin' && (
-        <AdminDashboard
-          user={user}
-          onBackHome={() => switchView('group')}
-          onMallPromosUpdated={refreshMallPromos}
-          onMallEventsUpdated={refreshMallEvents}
-          onCatalogUpdated={() => {
-            fetch('/api/catalog')
-              .then((r) => (r.ok ? r.json() : null))
-              .then((d) => {
-                if (Array.isArray(d?.rooms) && d.rooms.length) setRooms(d.rooms);
-              })
-              .catch(() => {});
-          }}
-        />
+        <Suspense fallback={<div style={{ padding: 60, textAlign: 'center', fontSize: 14, color: 'var(--muted)' }}>Memuat Dashboard Operasional Basko Padang...</div>}>
+          <AdminDashboard
+            user={user}
+            onBackHome={() => switchView('group')}
+            onMallPromosUpdated={refreshMallPromos}
+            onMallEventsUpdated={refreshMallEvents}
+            onCatalogUpdated={() => {
+              fetch('/api/catalog')
+                .then((r) => (r.ok ? r.json() : null))
+                .then((d) => {
+                  if (Array.isArray(d?.rooms) && d.rooms.length) setRooms(d.rooms);
+                })
+                .catch(() => {});
+            }}
+          />
+        </Suspense>
       )}
 
       {/* FOOTER */}
@@ -2502,84 +2507,86 @@ export default function App() {
         </div>
       </footer>
 
-      {/* MODALS */}
-      {bookingRoom && (
-        <BookingModal
-          room={bookingRoom.room}
-          initialRatePlan={bookingRoom.ratePlan}
-          searchParams={searchParams}
-          nights={nights}
-          user={user}
-          memberProfile={memberProfile}
-          onClose={() => setBookingRoom(null)}
-          onUpdateSearchParams={(patch) => setSearchParams((p) => ({ ...p, ...patch }))}
-          onBookingCreated={(_booking, updatedMember) => {
-            if (updatedMember) handleSaveMemberProfile(updatedMember);
-            refreshAvailability();
-          }}
-        />
-      )}
+      {/* MODALS (CODE-SPLIT LAZY CHUNKS) */}
+      <Suspense fallback={null}>
+        {bookingRoom && (
+          <BookingModal
+            room={bookingRoom.room}
+            initialRatePlan={bookingRoom.ratePlan}
+            searchParams={searchParams}
+            nights={nights}
+            user={user}
+            memberProfile={memberProfile}
+            onClose={() => setBookingRoom(null)}
+            onUpdateSearchParams={(patch) => setSearchParams((p) => ({ ...p, ...patch }))}
+            onBookingCreated={(_booking, updatedMember) => {
+              if (updatedMember) handleSaveMemberProfile(updatedMember);
+              refreshAvailability();
+            }}
+          />
+        )}
 
-      {showPadelBooking && (
-        <PadelBookingModal
-          user={user}
-          memberProfile={memberProfile}
-          onBooked={(_booking, updatedMember) => {
-            if (updatedMember) handleSaveMemberProfile(updatedMember);
-          }}
-          onClose={() => setShowPadelBooking(false)}
-        />
-      )}
+        {showPadelBooking && (
+          <PadelBookingModal
+            user={user}
+            memberProfile={memberProfile}
+            onBooked={(_booking, updatedMember) => {
+              if (updatedMember) handleSaveMemberProfile(updatedMember);
+            }}
+            onClose={() => setShowPadelBooking(false)}
+          />
+        )}
 
-      {showMyBookings && (
-        <MyBookingsModal
-          user={user}
-          bookings={bookings}
-          inquiries={inquiries}
-          onBookingCancelled={(_booking, updatedMember) => {
-            if (updatedMember) handleSaveMemberProfile(updatedMember);
-            refreshAvailability();
-          }}
-          onClose={() => setShowMyBookings(false)}
-        />
-      )}
+        {showMyBookings && (
+          <MyBookingsModal
+            user={user}
+            bookings={bookings}
+            inquiries={inquiries}
+            onBookingCancelled={(_booking, updatedMember) => {
+              if (updatedMember) handleSaveMemberProfile(updatedMember);
+              refreshAvailability();
+            }}
+            onClose={() => setShowMyBookings(false)}
+          />
+        )}
 
-      {inquiryModalState && (
-        <InquiryModal
-          defaultType={inquiryModalState.type}
-          defaultProperty={inquiryModalState.property}
-          user={user}
-          onClose={() => setInquiryModalState(null)}
-        />
-      )}
+        {inquiryModalState && (
+          <InquiryModal
+            defaultType={inquiryModalState.type}
+            defaultProperty={inquiryModalState.property}
+            user={user}
+            onClose={() => setInquiryModalState(null)}
+          />
+        )}
 
-      {membershipModalTab && (
-        <MembershipModal
-          user={user}
-          bookingsCount={activeBookingsCount}
-          initialTab={membershipModalTab}
-          memberProfile={memberProfile}
-          onSaveProfile={handleSaveMemberProfile}
-          onClose={() => {
-            setMembershipModalTab(null);
-            if (typeof window !== 'undefined' && window.location.pathname === '/basko-privilege') {
-              window.history.replaceState({}, '', '/');
-              syncDocumentSeo('/');
-            }
-          }}
-        />
-      )}
+        {membershipModalTab && (
+          <MembershipModal
+            user={user}
+            bookingsCount={activeBookingsCount}
+            initialTab={membershipModalTab}
+            memberProfile={memberProfile}
+            onSaveProfile={handleSaveMemberProfile}
+            onClose={() => {
+              setMembershipModalTab(null);
+              if (typeof window !== 'undefined' && window.location.pathname === '/basko-privilege') {
+                window.history.replaceState({}, '', '/');
+                syncDocumentSeo('/');
+              }
+            }}
+          />
+        )}
 
-      {showReceiptClaim && (
-        <ReceiptClaimModal
-          user={user}
-          defaultMallId={activeMallId}
-          onClaimed={(updatedMember) => {
-            if (updatedMember) handleSaveMemberProfile(updatedMember);
-          }}
-          onClose={() => setShowReceiptClaim(false)}
-        />
-      )}
+        {showReceiptClaim && (
+          <ReceiptClaimModal
+            user={user}
+            defaultMallId={activeMallId}
+            onClaimed={(updatedMember) => {
+              if (updatedMember) handleSaveMemberProfile(updatedMember);
+            }}
+            onClose={() => setShowReceiptClaim(false)}
+          />
+        )}
+      </Suspense>
 
       {activeView !== 'admin' && (
         <FloatingConcierge

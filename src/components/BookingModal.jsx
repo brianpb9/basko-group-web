@@ -33,6 +33,7 @@ import {
   buildWhatsAppVoucherUrl,
   downloadBookingCalendarIcs
 } from '../lib/voucherUtils.js';
+import QrBadge from './QrBadge.jsx';
 
 const RATE_PLANS = [
   { id: 'room_only', label: 'Room Only · Tarif Fleksibel', desc: 'Pembatalan gratis hingga H-1 check-in · Tanpa DP hari ini', badge: 'Batal Gratis H-1', key: 'basePrice' },
@@ -850,9 +851,11 @@ export default function BookingModal({
 
                   {paymentInfo.channelId === 'qris' && (
                     <div className="payment-qris-box">
-                      <div className="payment-qris-icon" aria-hidden="true">
-                        <QrCode size={62} color="#0b111e" />
-                      </div>
+                      <QrBadge
+                        value={paymentInfo.qrString || paymentInfo.reference || confirmedBooking.bookingCode}
+                        size={76}
+                        label={`QRIS ${paymentInfo.reference}`}
+                      />
                       <div>
                         <strong style={{ display: 'block', fontSize: 14, color: 'var(--ink)' }}>
                           QRIS · GRAND BASKO HOTEL PADANG
@@ -899,20 +902,23 @@ export default function BookingModal({
               {/* Official E-Voucher Card (Print-Ready) */}
               <div className="voucher-card printable-voucher">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
-                  <div>
-                    <div style={{ fontSize: 11.5, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold-bright)', fontWeight: 700 }}>
-                      E-Voucher Resmi Basko Padang
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                      <div className="voucher-code">{confirmedBooking.bookingCode}</div>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm no-print"
-                        style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', borderColor: 'rgba(255,255,255,0.24)' }}
-                        onClick={handleCopyCode}
-                      >
-                        <Copy size={13} /> {copiedCode ? 'Tersalin!' : 'Salin Kode'}
-                      </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+                    <QrBadge value={confirmedBooking.bookingCode} size={74} label={`QR E-Voucher ${confirmedBooking.bookingCode}`} />
+                    <div>
+                      <div style={{ fontSize: 11.5, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold-bright)', fontWeight: 700 }}>
+                        E-Voucher Resmi Basko Padang
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <div className="voucher-code">{confirmedBooking.bookingCode}</div>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm no-print"
+                          style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', borderColor: 'rgba(255,255,255,0.24)' }}
+                          onClick={handleCopyCode}
+                        >
+                          <Copy size={13} /> {copiedCode ? 'Tersalin!' : 'Salin Kode'}
+                        </button>
+                      </div>
                     </div>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>

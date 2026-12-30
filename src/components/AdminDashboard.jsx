@@ -197,6 +197,28 @@ export default function AdminDashboard({
     }
   }
 
+  async function handleToggleShuttleBoarded(sh) {
+    if (!sh?.id) return;
+    setBusyId(sh.id);
+    setErrorMsg('');
+    try {
+      const res = await apiFetch(`/api/admin/shuttle/${encodeURIComponent(sh.id)}/boarded`, {
+        method: 'POST',
+        requireAuth: true
+      });
+      showToast(
+        res?.reservation?.status === 'boarded'
+          ? `Penumpang ${sh.passengerName} ditandai SUDAH NAIK shuttle.`
+          : `Status boarding ${sh.passengerName} dikembalikan ke Aktif.`
+      );
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal memperbarui status boarding shuttle.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
   async function handleMarkPaid(bookingId) {
     setBusyId(bookingId);
     try {
@@ -819,41 +841,73 @@ export default function AdminDashboard({
           </div>
         )}
 
-        {/* TAB 3: BPC PADEL SLOT BOOKINGS */}
+        {/* TAB 3: BPC PADEL SLOT BOOKINGS & WAITLIST */}
         {tab === 'padel' && (
-          <div className="admin-panel">
-            <div className="admin-panel-toolbar">
-              <span style={{ fontSize: 13, color: 'var(--muted)' }}>
-                Total {(data?.padelBookings || []).length} reservasi BPC Padel Indoor Lt. 4
-              </span>
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportCsv('padel')}>
-                <Download size={13} /> Export CSV Padel
-              </button>
-            </div>
-            {(data?.padelBookings || []).length === 0 ? (
-              <div className="admin-empty">Belum ada booking slot BPC Padel Lt. 4 yang masuk.</div>
-            ) : (
-              <div className="admin-list">
-                {(data?.padelBookings || []).map((p) => (
-                  <div key={p.id} className="admin-row-card">
-                    <div className="admin-row-top">
-                      <div>
-                        <strong style={{ color: 'var(--brand)' }}>{p.bookingCode}</strong> · <strong>{p.playerName}</strong>
-                        <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
-                          {p.courtName} · {p.date} ({p.timeLabel} WIB) · {p.playerPhone}
+          <div style={{ display: 'grid', gap: 18 }}>
+            <div className="admin-panel">
+              <div className="admin-panel-toolbar">
+                <span style={{ fontSize: 13, color: 'var(--muted)' }}>
+                  Total {(data?.padelBookings || []).length} reservasi BPC Padel Indoor Lt. 4
+                </span>
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportCsv('padel')}>
+                  <Download size={13} /> Export CSV Padel
+                </button>
+              </div>
+              {(data?.padelBookings || []).length === 0 ? (
+                <div className="admin-empty">Belum ada booking slot BPC Padel Lt. 4 yang masuk.</div>
+              ) : (
+                <div className="admin-list">
+                  {(data?.padelBookings || []).map((p) => (
+                    <div key={p.id} className="admin-row-card">
+                      <div className="admin-row-top">
+                        <div>
+                          <strong style={{ color: 'var(--brand)' }}>{p.bookingCode}</strong> · <strong>{p.playerName}</strong>
+                          <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
+                            {p.courtName} · {p.date} ({p.timeLabel} WIB · {p.durationHours || 1} Jam) · {p.playerPhone}
+                          </div>
                         </div>
-                      </div>
-                      <div style={{ textAlign: 'right' }}>
-                        <strong className="tabular">{formatIDR(p.totalPrice)}</strong>
-                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                          {p.paymentChannelLabel} · {p.status === 'cancelled' ? 'Dibatalkan' : 'Terkonfirmasi'}
+                        <div style={{ textAlign: 'right' }}>
+                          <strong className="tabular">{formatIDR(p.totalPrice)}</strong>
+                          <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                            {p.paymentChannelLabel} · {p.status === 'cancelled' ? 'Dibatalkan' : 'Terkonfirmasi'}
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="admin-panel">
+              <div className="admin-panel-toolbar">
+                <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 800 }}>
+                  Antrean Waitlist Slot Kosong ({data?.padelWaitlist?.length || 0})
+                </h3>
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportCsv('waitlist')}>
+                  <Download size={13} /> Export CSV Waitlist
+                </button>
               </div>
-            )}
+              {(data?.padelWaitlist || []).length === 0 ? (
+                <div className="admin-empty">Belum ada pemain di daftar tunggu (Waitlist) slot penuh.</div>
+              ) : (
+                <div className="admin-list">
+                  {(data?.padelWaitlist || []).map((w) => (
+                    <div key={w.id} className="admin-row-card">
+                      <div className="admin-row-top">
+                        <div>
+                          <strong>{w.playerName}</strong> · <span style={{ color: 'var(--brand)', fontWeight: 700 }}>{w.playerPhone}</span>
+                          <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>
+                            {w.courtName} · {w.date} ({w.timeLabel} WIB)
+                          </div>
+                        </div>
+                        <span className="status-pill status-confirmed">Menunggu Slot</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -1000,10 +1054,16 @@ export default function AdminDashboard({
                 </div>
               )}
             </div>
+
             <div className="admin-panel">
-              <h3 style={{ margin: '0 0 12px', fontSize: 17, fontWeight: 800 }}>
-                Manifest Basko Free Shuttle · Hotel/BGM ⇄ BCM ({data?.shuttleReservations?.length || 0})
-              </h3>
+              <div className="admin-panel-toolbar">
+                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
+                  Manifest Basko Free Shuttle · Hotel/BGM ⇄ BCM ({data?.shuttleReservations?.length || 0})
+                </h3>
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportCsv('shuttle')}>
+                  <Download size={13} /> Export CSV Shuttle
+                </button>
+              </div>
               {(data?.shuttleReservations || []).length === 0 ? (
                 <div className="admin-empty">Belum ada reservasi kursi Free Shuttle yang masuk.</div>
               ) : (
@@ -1018,10 +1078,22 @@ export default function AdminDashboard({
                             {s.routeLabel} · {s.date} pukul <strong>{s.departureTime} WIB</strong> {s.passengerPhone ? `· ${s.passengerPhone}` : ''}
                           </div>
                         </div>
-                        <span className={`status-pill ${s.status === 'cancelled' ? 'status-cancelled' : 'status-confirmed'}`}>
-                          {s.status === 'cancelled' ? <Ban size={11} /> : <CheckCircle2 size={11} />}
-                          {s.status === 'cancelled' ? 'Dibatalkan' : 'Boarding Aktif'}
-                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span className={`status-pill ${s.status === 'cancelled' ? 'status-cancelled' : 'status-confirmed'}`}>
+                            {s.status === 'cancelled' ? <Ban size={11} /> : <CheckCircle2 size={11} />}
+                            {s.status === 'cancelled' ? 'Dibatalkan' : s.status === 'boarded' ? 'Sudah Naik ✓' : 'Boarding Aktif'}
+                          </span>
+                          {s.status !== 'cancelled' && (
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${s.status === 'boarded' ? 'btn-outline' : 'btn-gold'}`}
+                              disabled={busyId === s.id}
+                              onClick={() => handleToggleShuttleBoarded(s)}
+                            >
+                              {s.status === 'boarded' ? 'Batal Naik' : 'Tandai Naik'}
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   ))}

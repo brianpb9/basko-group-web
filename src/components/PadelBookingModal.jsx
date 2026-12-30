@@ -13,10 +13,12 @@ import {
   Wind,
   Bus,
   Plus,
-  Minus
+  Minus,
+  Bell
 } from 'lucide-react';
 import { auth, signInWithGoogle, getStandaloneUrl, isEmbeddedPreview } from '../firebase.js';
 import { apiFetch } from '../lib/api.js';
+import QrBadge from './QrBadge.jsx';
 
 const DEFAULT_PADEL_ADDONS = [
   { id: 'racket', label: 'Sewa Raket Padel Pro', unitLabel: 'raket', price: 45000, maxQty: 4 },
@@ -93,6 +95,10 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
   const [popupFallback, setPopupFallback] = useState(false);
   const [confirmed, setConfirmed] = useState(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [waitlistSlot, setWaitlistSlot] = useState(null);
+  const [waitlistPhone, setWaitlistPhone] = useState(memberProfile?.whatsapp || '');
+  const [waitlistMsg, setWaitlistMsg] = useState('');
+  const [waitlistBusy, setWaitlistBusy] = useState(false);
 
   const loadSlots = useCallback(async (targetDate) => {
     setLoadingSlots(true);
@@ -164,6 +170,41 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
     const estPoints = Math.floor(totalPrice / 10000);
     return { courtSubtotal, memberDiscount, addonsTotal, totalPrice, perPlayer4, estPoints };
   }, [activeCourt, selectedHours, isMember, addonsCatalog, addonQty]);
+
+  async function handleJoinWaitlist(e) {
+    e.preventDefault();
+    if (!waitlistSlot) return;
+    setErrorMsg('');
+    setWaitlistMsg('');
+    setWaitlistBusy(true);
+    try {
+      let currentUser = auth.currentUser;
+      if (!currentUser) {
+        currentUser = await signInWithGoogle();
+        if (!currentUser) {
+          setWaitlistBusy(false);
+          return;
+        }
+      }
+      await apiFetch('/api/padel/waitlist', {
+        method: 'POST',
+        requireAuth: true,
+        body: {
+          date,
+          courtId: activeCourt.id,
+          hour: waitlistSlot.hour,
+          playerName: playerName.trim() || currentUser.displayName || 'Pemain Basko',
+          playerPhone: waitlistPhone.trim() || playerPhone.trim()
+        }
+      });
+      setWaitlistMsg(`Notifikasi aktif! Staf BPC akan menghubungi WhatsApp Anda jika ${waitlistSlot.timeLabel} WIB kosong.`);
+      setWaitlistSlot(null);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal mendaftar antrean slot.');
+    } finally {
+      setWaitlistBusy(false);
+    }
+  }
 
   async function handleConfirm(e) {
     e.preventDefault();
@@ -276,6 +317,13 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
             </div>
           )}
 
+          {waitlistMsg && (
+            <div className="alert-box" style={{ background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46', marginBottom: 12 }}>
+              <Bell size={14} style={{ display: 'inline', marginRight: 6, verticalAlign: 'text-bottom' }} />
+              {waitlistMsg}
+            </div>
+          )}
+
           {/* STEP 1: COURTSIDE-STYLE DATE STRIP, MULTI-SLOT CART & EQUIPMENT ADD-ONS */}
           {step === 1 && (
             <div style={{ display: 'grid', gap: 16 }}>
@@ -328,6 +376,7 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
                       onClick={() => {
                         setActiveCourtId(c.id);
                         setSelectedHours([]);
+                        setWaitlistSlot(null);
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
@@ -381,23 +430,56 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
                         <button
                           key={slot.hour}
                           type="button"
-                          disabled={!slot.available}
                           className={`padel-slot-btn ${active ? 'selected' : ''} ${!slot.available ? 'booked' : ''}`}
-                          onClick={() => toggleHourSlot(slot.hour)}
+                          onClick={() => {
+                            if (slot.available) {
+                              setWaitlistSlot(null);
+                              toggleHourSlot(slot.hour);
+                            } else {
+                              setWaitlistSlot(slot);
+                            }
+                          }}
+                          title={slot.available ? 'Tap untuk pilih jam ini' : 'Terisi — tap untuk aktifkan notifikasi waitlist'}
                         >
                           <span className="padel-slot-time">
                             {slot.timeLabel}
                             {isPrime && slot.available && !active && <em className="padel-prime-dot" title="Prime Night">★</em>}
                           </span>
                           <span className="padel-slot-price">
-                            {slot.available
-                              ? formatIDR(isMember ? slot.memberPrice : slot.price)
-                              : 'Terisi'}
+                            {slot.available ? (
+                              formatIDR(isMember ? slot.memberPrice : slot.price)
+                            ) : (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                <Bell size={10} /> Waitlist
+                              </span>
+                            )}
                           </span>
                         </button>
                       );
                     })}
                   </div>
+                )}
+
+                {waitlistSlot && (
+                  <form className="padel-waitlist-bar" onSubmit={handleJoinWaitlist}>
+                    <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink)' }}>
+                      <Bell size={13} style={{ display: 'inline', marginRight: 5, color: 'var(--gold)' }} />
+                      Slot {waitlistSlot.timeLabel} WIB penuh — kabari saya via WhatsApp jika ada yang batal:
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                      <input
+                        type="tel"
+                        required
+                        placeholder="No. WhatsApp (0812-xxxx-xxxx)"
+                        value={waitlistPhone}
+                        onChange={(e) => setWaitlistPhone(e.target.value)}
+                        style={{ flex: '1 1 180px', border: '1px solid var(--border-strong)', borderRadius: 9, padding: '7px 10px', fontSize: 13 }}
+                      />
+                      <button type="submit" className="btn btn-primary btn-sm" disabled={waitlistBusy}>
+                        {waitlistBusy ? 'Menyimpan...' : 'Aktifkan Bel Waitlist'}
+                      </button>
+                    </div>
+                  </form>
                 )}
               </div>
 
@@ -581,29 +663,32 @@ export default function PadelBookingModal({ user, memberProfile, onClose, onBook
             </form>
           )}
 
-          {/* STEP 3: E-TICKET + INVITE FRIENDS VIA WHATSAPP */}
+          {/* STEP 3: E-TICKET + QR BADGE + INVITE FRIENDS VIA WHATSAPP */}
           {step === 3 && confirmed && (
             <div style={{ display: 'grid', gap: 16 }}>
               <div className="voucher-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10 }}>
-                  <div>
-                    <div style={{ fontSize: 11, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold-bright)', fontWeight: 700 }}>
-                      E-Ticket Resmi BPC Padel Padang
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                      <div className="voucher-code">{confirmed.booking.bookingCode}</div>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', borderColor: 'rgba(255,255,255,0.24)' }}
-                        onClick={() => {
-                          navigator.clipboard?.writeText(confirmed.booking.bookingCode).catch(() => {});
-                          setCopiedCode(true);
-                          setTimeout(() => setCopiedCode(false), 2000);
-                        }}
-                      >
-                        <Copy size={13} /> {copiedCode ? 'Tersalin!' : 'Salin'}
-                      </button>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+                    <QrBadge value={confirmed.booking.bookingCode} size={74} label={`QR E-Ticket ${confirmed.booking.bookingCode}`} />
+                    <div>
+                      <div style={{ fontSize: 11, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold-bright)', fontWeight: 700 }}>
+                        E-Ticket Resmi BPC Padel Padang
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <div className="voucher-code">{confirmed.booking.bookingCode}</div>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', borderColor: 'rgba(255,255,255,0.24)' }}
+                          onClick={() => {
+                            navigator.clipboard?.writeText(confirmed.booking.bookingCode).catch(() => {});
+                            setCopiedCode(true);
+                            setTimeout(() => setCopiedCode(false), 2000);
+                          }}
+                        >
+                          <Copy size={13} /> {copiedCode ? 'Tersalin!' : 'Salin'}
+                        </button>
+                      </div>
                     </div>
                   </div>
                   <span className="status-pill status-confirmed">

@@ -16,6 +16,7 @@ import {
 import { FREE_SHUTTLE_INFO, FREE_SHUTTLE_CAPACITY, getNextShuttleDeparture } from '../data/shuttleSchedule.js';
 import { auth, signInWithGoogle, getStandaloneUrl, isEmbeddedPreview } from '../firebase.js';
 import { apiFetch } from '../lib/api.js';
+import QrBadge from './QrBadge.jsx';
 
 function getTodayIso() {
   return new Date().toISOString().slice(0, 10);
@@ -307,16 +308,19 @@ export default function ShuttleScheduleBar({ compact = false, defaultExpanded = 
           {/* Instant Free Shuttle Boarding Pass */}
           {boardingPass && (
             <div className="shuttle-pass-box">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-                <div>
-                  <span style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.1em', color: '#86efac', fontWeight: 800 }}>
-                    <CheckCircle2 size={12} style={{ display: 'inline', marginRight: 4 }} /> Free Shuttle Boarding Pass Aktif
-                  </span>
-                  <div style={{ fontSize: 17, fontWeight: 800, color: '#fff', marginTop: 2 }}>
-                    {boardingPass.passCode} · {boardingPass.routeLabel}
-                  </div>
-                  <div style={{ fontSize: 12.5, color: 'rgba(226,232,240,0.9)', marginTop: 2 }}>
-                    {boardingPass.date} pukul <strong>{boardingPass.departureTime} WIB</strong> · {boardingPass.seats} Kursi · {boardingPass.passengerName} · <strong>GRATIS (Rp 0)</strong>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+                  <QrBadge value={boardingPass.passCode} size={74} label={`QR Boarding Pass ${boardingPass.passCode}`} />
+                  <div>
+                    <span style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.1em', color: '#86efac', fontWeight: 800 }}>
+                      <CheckCircle2 size={12} style={{ display: 'inline', marginRight: 4 }} /> Free Shuttle Boarding Pass Aktif
+                    </span>
+                    <div style={{ fontSize: 17, fontWeight: 800, color: '#fff', marginTop: 2 }}>
+                      {boardingPass.passCode} · {boardingPass.routeLabel}
+                    </div>
+                    <div style={{ fontSize: 12.5, color: 'rgba(226,232,240,0.9)', marginTop: 2 }}>
+                      {boardingPass.date} pukul <strong>{boardingPass.departureTime} WIB</strong> · {boardingPass.seats} Kursi · {boardingPass.passengerName} · <strong>GRATIS (Rp 0)</strong>
+                    </div>
                   </div>
                 </div>
                 <button
