@@ -1455,6 +1455,60 @@ app.post('/api/admin/shuttle/:id/boarded', requireAdmin, async (req, res) => {
   }
 });
 
+app.post('/api/admin/padel/:id/cancel', requireAdmin, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const id = String(req.params.id || '').trim();
+  if (!id) return res.status(400).json({ error: 'ID booking padel tidak valid.' });
+  try {
+    const ref = adminDb.collection('padel_bookings').doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'Booking BPC Padel tidak ditemukan.' });
+    const data = snap.data();
+    if (data.status === 'cancelled') return res.status(409).json({ error: 'Booking ini sudah dibatalkan.' });
+    const nowIso = new Date().toISOString();
+    const childSnap = await adminDb.collection('padel_bookings').where('parentSlotId', '==', id).get();
+    const batch = adminDb.batch();
+    batch.set(
+      ref,
+      { status: 'cancelled', cancelledBy: req.user?.email || 'admin', updatedAt: nowIso },
+      { merge: true }
+    );
+    childSnap.docs.forEach((d) => {
+      batch.set(
+        d.ref,
+        { status: 'cancelled', cancelledBy: req.user?.email || 'admin', updatedAt: nowIso },
+        { merge: true }
+      );
+    });
+    await batch.commit();
+    return res.json({ booking: { id, ...data, status: 'cancelled' }, releasedSlots: 1 + childSnap.size });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal membatalkan booking BPC Padel.' });
+  }
+});
+
+app.post('/api/admin/padel-waitlist/:id/contacted', requireAdmin, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const id = String(req.params.id || '').trim();
+  if (!id) return res.status(400).json({ error: 'ID waitlist tidak valid.' });
+  try {
+    const ref = adminDb.collection('padel_waitlist').doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'Data waitlist tidak ditemukan.' });
+    const data = snap.data();
+    const nextStatus = data.status === 'contacted' ? 'waiting' : 'contacted';
+    const updates = {
+      status: nextStatus,
+      contactedBy: nextStatus === 'contacted' ? req.user?.email || 'admin' : null,
+      updatedAt: new Date().toISOString()
+    };
+    await ref.set(updates, { merge: true });
+    return res.json({ waitlist: { id, ...data, ...updates } });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal memperbarui status waitlist.' });
+  }
+});
+
 // Admin Member Card Management: Issue New VIP Card or Update Tier & Points
 const ALLOWED_MEMBER_TIERS = new Set(['Classic', 'Silver', 'Gold', 'Platinum']);
 

@@ -7147,6 +7147,32 @@ textarea {
     width: 64px;
     height: 48px;
   }
+  .subportal-bar-inner {
+    padding: 8px 4px;
+  }
+}
+
+@media print {
+  .navbar,
+  .subportal-bar,
+  .footer,
+  .admin-sidebar,
+  .admin-preview-banner,
+  .concierge-fab,
+  .admin-row-actions,
+  .admin-member-edit-row,
+  .admin-cmd-banner button {
+    display: none !important;
+  }
+  .admin-workspace-shell {
+    display: block !important;
+  }
+  .admin-cmd-banner {
+    background: #0b111e !important;
+    color: #ffffff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }
 
 

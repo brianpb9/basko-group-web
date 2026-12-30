@@ -24,7 +24,9 @@ import {
   Eye,
   ArrowRight,
   Sparkles,
-  TrendingUp
+  TrendingUp,
+  Printer,
+  MessageCircle
 } from 'lucide-react';
 import {
   auth,
@@ -107,6 +109,8 @@ export default function AdminDashboard({
   const [data, setData] = useState(null);
   const [previewMode, setPreviewMode] = useState(false);
   const [bookingStatusFilter, setBookingStatusFilter] = useState('ALL');
+  const [memberSearch, setMemberSearch] = useState('');
+  const [memberTierFilter, setMemberTierFilter] = useState('ALL');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [forbidden, setForbidden] = useState(false);
@@ -284,6 +288,48 @@ export default function AdminDashboard({
       await loadOverview();
     } catch (err) {
       setErrorMsg(err?.message || 'Gagal memperbarui status boarding shuttle.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function handleAdminCancelPadel(p) {
+    if (guardPreviewWrite()) return;
+    if (!p?.id) return;
+    setBusyId(p.id);
+    setErrorMsg('');
+    try {
+      const res = await apiFetch(`/api/admin/padel/${encodeURIComponent(p.id)}/cancel`, {
+        method: 'POST',
+        requireAuth: true
+      });
+      showToast(`Booking ${p.bookingCode} dibatalkan & ${res?.releasedSlots || 1} slot lapangan dilepas kembali.`);
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal membatalkan booking BPC Padel.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function handleToggleWaitlistContacted(w) {
+    if (guardPreviewWrite()) return;
+    if (!w?.id) return;
+    setBusyId(w.id);
+    setErrorMsg('');
+    try {
+      const res = await apiFetch(`/api/admin/padel-waitlist/${encodeURIComponent(w.id)}/contacted`, {
+        method: 'POST',
+        requireAuth: true
+      });
+      showToast(
+        res?.waitlist?.status === 'contacted'
+          ? `${w.playerName} ditandai SUDAH DIHUBUNGI.`
+          : `Status waitlist ${w.playerName} dikembalikan ke Menunggu.`
+      );
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal memperbarui status waitlist.');
     } finally {
       setBusyId('');
     }
@@ -690,6 +736,23 @@ export default function AdminDashboard({
     });
   }, [data?.bookings, searchQuery, bookingStatusFilter]);
 
+  const filteredMembers = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase();
+    const list = data?.members || [];
+    return list.filter((m) => {
+      if (memberTierFilter !== 'ALL' && (m.tier || 'Classic') !== memberTierFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        (m.name || '').toLowerCase().includes(q) ||
+        (m.code || '').toLowerCase().includes(q) ||
+        (m.email || '').toLowerCase().includes(q) ||
+        (m.whatsapp || '').toLowerCase().includes(q)
+      );
+    });
+  }, [data?.members, memberSearch, memberTierFilter]);
+
   // Unauthenticated or Non-Admin Executive Split Gate (with 1-Click Read-Only Visual Preview Tour)
   if ((!user || forbidden) && !previewMode) {
     return (
@@ -897,6 +960,14 @@ export default function AdminDashboard({
               onClick={() => (guardPreviewWrite() ? null : handleExportCsv('bookings'))}
             >
               <Download size={14} /> Export CSV
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)' }}
+              onClick={() => window.print()}
+            >
+              <Printer size={14} /> Cetak Shift
             </button>
           </div>
         </div>
@@ -1292,9 +1363,14 @@ export default function AdminDashboard({
           <div style={{ display: 'grid', gap: 18 }}>
             <div className="admin-panel">
               <div className="admin-panel-toolbar">
-                <span style={{ fontSize: 13, color: 'var(--muted)' }}>
-                  Total {(data?.padelBookings || []).length} reservasi BPC Padel Indoor Lt. 4
-                </span>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
+                    Jadwal &amp; Booking Court BPC Padel ({(data?.padelBookings || []).length})
+                  </h3>
+                  <p style={{ margin: '3px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
+                    Kelola sesi lapangan Lt. 4 Full AC — pembatalan otomatis melepas slot agar bisa dipesan pemain lain.
+                  </p>
+                </div>
                 <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportCsv('padel')}>
                   <Download size={13} /> Export CSV Padel
                 </button>
@@ -1303,24 +1379,41 @@ export default function AdminDashboard({
                 <div className="admin-empty">Belum ada booking slot BPC Padel Lt. 4 yang masuk.</div>
               ) : (
                 <div className="admin-list">
-                  {(data?.padelBookings || []).map((p) => (
-                    <div key={p.id} className="admin-row-card">
-                      <div className="admin-row-top">
-                        <div>
-                          <strong style={{ color: 'var(--brand)' }}>{p.bookingCode}</strong> · <strong>{p.playerName}</strong>
-                          <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
-                            {p.courtName} · {p.date} ({p.timeLabel} WIB · {p.durationHours || 1} Jam) · {p.playerPhone}
+                  {(data?.padelBookings || []).map((p) => {
+                    const isCancelled = p.status === 'cancelled';
+                    return (
+                      <div key={p.id} className={`admin-row-card ${isCancelled ? 'accent-cancelled' : 'accent-paid'}`}>
+                        <div className="admin-row-top">
+                          <div>
+                            <strong style={{ color: 'var(--brand)' }}>{p.bookingCode}</strong> · <strong>{p.playerName}</strong>
+                            <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
+                              {p.courtName} · {p.date} ({p.timeLabel} WIB · {p.durationHours || 1} Jam) · {p.playerPhone}
+                            </div>
+                          </div>
+                          <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+                            <strong className="tabular">{formatIDR(p.totalPrice)}</strong>
+                            <span className={`status-pill ${isCancelled ? 'status-cancelled' : 'status-confirmed'}`}>
+                              {isCancelled ? <Ban size={11} /> : <CheckCircle2 size={11} />}
+                              {isCancelled ? 'Dibatalkan' : `${p.paymentChannelLabel || 'Terkonfirmasi'}`}
+                            </span>
                           </div>
                         </div>
-                        <div style={{ textAlign: 'right' }}>
-                          <strong className="tabular">{formatIDR(p.totalPrice)}</strong>
-                          <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                            {p.paymentChannelLabel} · {p.status === 'cancelled' ? 'Dibatalkan' : 'Terkonfirmasi'}
+                        {!isCancelled && (
+                          <div className="admin-row-actions">
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              style={{ color: '#b91c1c', borderColor: '#fecaca' }}
+                              disabled={busyId === p.id}
+                              onClick={() => handleAdminCancelPadel(p)}
+                            >
+                              <Ban size={12} /> {busyId === p.id ? 'Melepas Slot...' : 'Batalkan & Lepas Slot'}
+                            </button>
                           </div>
-                        </div>
+                        )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1338,19 +1431,48 @@ export default function AdminDashboard({
                 <div className="admin-empty">Belum ada pemain di daftar tunggu (Waitlist) slot penuh.</div>
               ) : (
                 <div className="admin-list">
-                  {(data?.padelWaitlist || []).map((w) => (
-                    <div key={w.id} className="admin-row-card">
-                      <div className="admin-row-top">
-                        <div>
-                          <strong>{w.playerName}</strong> · <span style={{ color: 'var(--brand)', fontWeight: 700 }}>{w.playerPhone}</span>
-                          <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>
-                            {w.courtName} · {w.date} ({w.timeLabel} WIB)
+                  {(data?.padelWaitlist || []).map((w) => {
+                    const isContacted = w.status === 'contacted';
+                    const cleanWa = String(w.playerPhone || '').replace(/[^0-9]/g, '').replace(/^0/, '62');
+                    const waText = encodeURIComponent(
+                      `Halo ${w.playerName}, kabar baik dari BPC Padel Padang! Slot ${w.courtName} tanggal ${w.date} pukul ${w.timeLabel} WIB saat ini tersedia. Apakah ingin kami amankan?`
+                    );
+                    return (
+                      <div key={w.id} className={`admin-row-card ${isContacted ? 'accent-paid' : 'accent-pending'}`}>
+                        <div className="admin-row-top">
+                          <div>
+                            <strong>{w.playerName}</strong> · <span style={{ color: 'var(--brand)', fontWeight: 700 }}>{w.playerPhone}</span>
+                            <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>
+                              {w.courtName} · {w.date} ({w.timeLabel} WIB)
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <span className="status-pill status-confirmed">
+                              {isContacted ? 'Sudah Dihubungi ✓' : 'Menunggu Slot'}
+                            </span>
+                            {cleanWa && (
+                              <a
+                                href={`https://wa.me/${cleanWa}?text=${waText}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="btn btn-outline btn-sm"
+                              >
+                                <MessageCircle size={12} /> WhatsApp
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${isContacted ? 'btn-outline' : 'btn-gold'}`}
+                              disabled={busyId === w.id}
+                              onClick={() => handleToggleWaitlistContacted(w)}
+                            >
+                              {isContacted ? 'Tandai Menunggu' : 'Tandai Dihubungi'}
+                            </button>
                           </div>
                         </div>
-                        <span className="status-pill status-confirmed">Menunggu Slot</span>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1367,7 +1489,7 @@ export default function AdminDashboard({
                     Manajemen Kartu Member Basko Privilege ({(data?.members || []).length})
                   </h3>
                   <p style={{ margin: '3px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
-                    Terbitkan kartu VIP baru, ubah level (Classic / Silver / Gold / Platinum), sesuaikan poin, dan pratinjau kartu metal + QR kasir.
+                    Terbitkan kartu VIP baru, cari member, ubah level (Classic / Silver / Gold / Platinum), sesuaikan poin, &amp; pratinjau kartu metal + QR kasir.
                   </p>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -1469,11 +1591,41 @@ export default function AdminDashboard({
                 </form>
               )}
 
-              {(data?.members || []).length === 0 ? (
-                <div className="admin-empty">Belum ada member Basko Privilege terdaftar. Klik “Terbitkan Kartu Member VIP” untuk membuat kartu pertama.</div>
+              {/* SEARCH & TIER FILTER BAR FOR SCALABLE MEMBER MANAGEMENT */}
+              <div className="admin-panel-toolbar" style={{ marginBottom: 14 }}>
+                <div className="search-box" style={{ maxWidth: 320 }}>
+                  <Search size={15} color="var(--muted)" />
+                  <input
+                    type="text"
+                    value={memberSearch}
+                    onChange={(e) => setMemberSearch(e.target.value)}
+                    placeholder="Cari nama, kode BSK, email, WA..."
+                  />
+                </div>
+                <div className="admin-status-filter-row">
+                  {['ALL', 'Platinum', 'Gold', 'Silver', 'Classic'].map((tierOpt) => (
+                    <button
+                      key={tierOpt}
+                      type="button"
+                      className={`pill ${memberTierFilter === tierOpt ? 'active' : ''}`}
+                      style={{ padding: '6px 12px', fontSize: 12 }}
+                      onClick={() => setMemberTierFilter(tierOpt)}
+                    >
+                      {tierOpt === 'ALL' ? 'Semua Level' : tierOpt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {filteredMembers.length === 0 ? (
+                <div className="admin-empty">
+                  {(data?.members || []).length === 0
+                    ? 'Belum ada member Basko Privilege terdaftar. Klik “Terbitkan Kartu Member VIP” untuk membuat kartu pertama.'
+                    : 'Tidak ada member yang sesuai pencarian atau filter level.'}
+                </div>
               ) : (
                 <div className="admin-list">
-                  {(data?.members || []).map((m) => {
+                  {filteredMembers.map((m) => {
                     const key = m.uid || m.id;
                     const ed = memberEdits[key] || { tier: m.tier || 'Classic', points: Number(m.points) || 0 };
                     const isPreviewOpen = previewMemberUid === key;
