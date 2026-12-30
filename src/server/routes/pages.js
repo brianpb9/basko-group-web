@@ -93,7 +93,7 @@ export function registerPages(app, { distDir, publicBaseUrl, isDemo }) {
       `<link rel="canonical" href="${escapeAttr(canonicalUrl)}" />`,
       `<meta property="og:type" content="website" />`,
       `<meta property="og:locale" content="id_ID" />`,
-      `<meta property="og:site_name" content="Basko Padang" />`,
+      `<meta property="og:site_name" content="Basko Lifestyle" />`,
       `<meta property="og:title" content="${escapeAttr(meta.title)}" />`,
       `<meta property="og:description" content="${escapeAttr(meta.description)}" />`,
       `<meta property="og:url" content="${escapeAttr(canonicalUrl)}" />`,

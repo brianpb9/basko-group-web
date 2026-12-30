@@ -71,7 +71,7 @@ export function createAuth({ adminDb, adminAuth, isDemo }) {
       const decoded = await adminAuth.verifyIdToken(idToken);
       const email = String(decoded.email || '').trim().toLowerCase();
       if (!email || decoded.email_verified !== true || !getAllowedAdminEmails().has(email)) {
-        return res.status(403).json({ error: 'Akses khusus staf & manajemen Basko Padang.' });
+        return res.status(403).json({ error: 'Akses khusus staf & manajemen Basko Lifestyle.' });
       }
       req.user = decoded;
       return next();
