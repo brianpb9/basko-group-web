@@ -283,10 +283,14 @@ test('Catalog, tenant promos, events, brand URLs & disk visual assets integrity'
     assert.ok(content.includes('<svg'), `Invalid SVG content in ${preset.logoUrl}`);
   }
 
-  // Physical Nano Banana metal VIP card must exist on disk
+  // Physical Nano Banana metal VIP card & Executive Free Shuttle photo must exist on disk
   const vipCardPath = path.join(ROOT_DIR, 'public', 'images', 'basko-privilege-card-v20.jpg');
   assert.ok(fs.existsSync(vipCardPath), 'Nano Banana physical metal VIP card missing');
   assert.ok(fs.statSync(vipCardPath).size > 20000, 'VIP card image unexpectedly tiny');
+
+  const shuttleImgPath = path.join(ROOT_DIR, 'public', 'images', 'basko-free-shuttle.jpg');
+  assert.ok(fs.existsSync(shuttleImgPath), 'Executive Free Shuttle photo missing');
+  assert.ok(fs.statSync(shuttleImgPath).size > 20000, 'Executive Free Shuttle photo unexpectedly tiny');
 
   // Official brand URLs resolve cleanly to https://
   assert.ok(TENANT_BRAND_REGISTRY.length >= 50);

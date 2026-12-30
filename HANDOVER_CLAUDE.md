@@ -1,9 +1,9 @@
 # Handover Lengkap — Website & Sistem Backend Basko Padang (Basko Group Sumatera Barat)
 
 **Status:** Production Live & Verified **10/10** (Frontend/UX/SEO 10/10 · Backend & Security 10/10 · Database & Tests 10/10 · Code-Split Performance 10/10)  
-**Last Updated:** 2026-12-29 (**Revision 28** — Deterministic 21×21 SVG QR Visual Badges (`QrBadge.jsx`) across Hotel E-Voucher/QRIS, Padel E-Ticket, Free Shuttle Boarding Pass & Basko Privilege Cashier QR; Courtside Slot Waitlist Bell (`POST /api/padel/waitlist` + Admin Tab 3 Waitlist & CSV Export); Admin Concierge Shuttle Boarded Check-In (`POST /api/admin/shuttle/:id/boarded`) + `Export CSV Shuttle`; & `React.lazy` Code-Splitting dropping main JS bundle well under `500 kB`)  
+**Last Updated:** 2026-12-30 (**Revision 29** — Visual-First Beranda Redesign: 5-Photo Editorial Lifestyle Bento Gallery, Dark Obsidian-Navy Synergy Band, Full-Bleed Photo Promo & Corridor Cards, Bespoke Executive Free Shuttle HiAce Photo (`basko-free-shuttle.jpg`); 1-Tap Visible `Admin` Button in Desktop Navbar, Mobile Menu & Footer Gold Pill; Full Admin Member Card Management (`POST /api/admin/members` & `PATCH /api/admin/members/:uid`, issue VIP cards, edit Tier/Points, +250 quick bonus, live Nano Banana Metal Card + QR preview) & 8-Module Backend Checklist on `/admin` Gate)  
 **Live Public URL:** https://basko-group-816019241839.asia-southeast1.run.app  
-**Live Staff / Admin Console:** https://basko-group-816019241839.asia-southeast1.run.app/admin *(noindex, Google Sign-In allowlist, 8 tab operasional termasuk `Promo & Logo Mall`, `Event Atrium`, & `Struk & Voucher`)*  
+**Live Staff / Admin Console:** https://basko-group-816019241839.asia-southeast1.run.app/admin *(1-tap tombol `Admin` di Navbar, Menu Mobile & Footer; `noindex`, Google Sign-In allowlist, 8 tab operasional penuh termasuk Hotel, Kuota Kamar, BPC Padel, Kelola Kartu Member VIP, Struk/Shuttle, CMS Promo & Logo Mall, Event Atrium & Inquiry)*  
 **GitHub Repository:** https://github.com/brianpb9/basko-group-web (`main` branch)  
 **GCP Project:** `upbeat-renderer-t4flp` (`asia-southeast1`, Google Cloud Starter Tier)  
 **Firestore Enterprise Database:** `basko-group-db` (4/5 audited & live `firestore.rules`)  

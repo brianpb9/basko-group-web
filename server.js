@@ -1455,6 +1455,90 @@ app.post('/api/admin/shuttle/:id/boarded', requireAdmin, async (req, res) => {
   }
 });
 
+// Admin Member Card Management: Issue New VIP Card or Update Tier & Points
+const ALLOWED_MEMBER_TIERS = new Set(['Classic', 'Silver', 'Gold', 'Platinum']);
+
+app.post('/api/admin/members', requireAdmin, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const { name = '', email = '', whatsapp = '', tier = 'Classic', points = 250, rsvpResort = false } = req.body || {};
+  const cleanName = String(name || '').trim().slice(0, 120);
+  const cleanEmail = String(email || '').trim().toLowerCase().slice(0, 160);
+  const cleanWa = String(whatsapp || '').trim().slice(0, 32);
+  const cleanTier = ALLOWED_MEMBER_TIERS.has(tier) ? tier : 'Classic';
+  const initPoints = Math.max(0, Math.min(1000000, Math.trunc(Number(points) || 0)));
+  if (cleanName.length < 2) return res.status(400).json({ error: 'Nama pemegang kartu minimal 2 karakter.' });
+
+  try {
+    const nowIso = new Date().toISOString();
+    const docRef = adminDb.collection('members').doc();
+    const code = makeMemberCode(docRef.id, cleanWa || cleanName);
+    const memberDoc = {
+      uid: docRef.id,
+      active: true,
+      name: cleanName,
+      email: cleanEmail,
+      whatsapp: cleanWa,
+      code,
+      referralCode: `BASKO-${code.slice(-4)}`,
+      tier: cleanTier,
+      points: initPoints,
+      totalNights: 0,
+      totalSpend: 0,
+      bookingsCount: 0,
+      rsvpResort: Boolean(rsvpResort),
+      issuedBy: req.user?.email || 'admin',
+      joinedAt: nowIso,
+      updatedAt: nowIso
+    };
+    await docRef.set(memberDoc);
+    return res.status(201).json({ member: { id: docRef.id, ...memberDoc } });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal menerbitkan kartu member.' });
+  }
+});
+
+app.patch('/api/admin/members/:uid', requireAdmin, async (req, res) => {
+  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+  const uid = String(req.params.uid || '').trim();
+  if (!uid) return res.status(400).json({ error: 'ID member tidak valid.' });
+
+  try {
+    const ref = adminDb.collection('members').doc(uid);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'Data member tidak ditemukan.' });
+    const existing = snap.data();
+    const updates = { updatedAt: new Date().toISOString(), updatedBy: req.user?.email || 'admin' };
+
+    if (req.body?.tier !== undefined) {
+      if (!ALLOWED_MEMBER_TIERS.has(req.body.tier)) {
+        return res.status(400).json({ error: 'Level kartu harus Classic, Silver, Gold, atau Platinum.' });
+      }
+      updates.tier = req.body.tier;
+    }
+    if (req.body?.points !== undefined) {
+      const pts = Math.trunc(Number(req.body.points));
+      if (!Number.isFinite(pts) || pts < 0 || pts > 5000000) {
+        return res.status(400).json({ error: 'Saldo poin tidak valid (0–5.000.000).' });
+      }
+      updates.points = pts;
+    } else if (req.body?.pointsDelta !== undefined) {
+      const delta = Math.trunc(Number(req.body.pointsDelta));
+      if (Number.isFinite(delta)) {
+        updates.points = Math.max(0, (Number(existing.points) || 0) + delta);
+      }
+    }
+    if (typeof req.body?.rsvpResort === 'boolean') updates.rsvpResort = req.body.rsvpResort;
+    if (typeof req.body?.active === 'boolean') updates.active = req.body.active;
+    if (req.body?.name) updates.name = String(req.body.name).trim().slice(0, 120);
+    if (req.body?.whatsapp !== undefined) updates.whatsapp = String(req.body.whatsapp).trim().slice(0, 32);
+
+    await ref.set(updates, { merge: true });
+    return res.json({ member: { id: uid, ...existing, ...updates } });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Gagal memperbarui kartu member.' });
+  }
+});
+
 // =========================================================================
 // MALL PROMOS & TENANT LOGOS (PUBLIC READ + ADMIN CMS CRUD IN FIRESTORE)
 // =========================================================================

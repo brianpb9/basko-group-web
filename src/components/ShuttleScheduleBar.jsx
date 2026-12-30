@@ -137,8 +137,12 @@ export default function ShuttleScheduleBar({ compact = false, defaultExpanded = 
     <div className={`shuttle-shell ${compact ? 'shuttle-compact' : ''}`}>
       <div className="shuttle-header">
         <div className="shuttle-title-wrap">
-          <div className="shuttle-icon-badge" aria-hidden="true">
-            <Bus size={18} />
+          <div className="shuttle-thumb-wrap">
+            <img
+              src="/images/basko-free-shuttle.jpg"
+              alt="Armada Basko Free Shuttle Executive AC"
+              loading="lazy"
+            />
           </div>
           <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -150,10 +154,10 @@ export default function ShuttleScheduleBar({ compact = false, defaultExpanded = 
               </span>
             </div>
             <h3 className="shuttle-heading">
-              Free Shuttle Transport · Grand Basko Hotel / BGM <ArrowLeftRight size={15} style={{ display: 'inline', verticalAlign: 'middle', margin: '0 3px', color: 'var(--gold)' }} /> Basko City Mall
+              Free Shuttle · Grand Basko Hotel / BGM <ArrowLeftRight size={15} style={{ display: 'inline', verticalAlign: 'middle', margin: '0 3px', color: 'var(--gold)' }} /> Basko City Mall
             </h3>
             <p className="shuttle-sub">
-              Armada AC gratis setiap jam tertentu untuk tamu hotel, pengunjung mall, pemain BPC Padel, &amp; Member Basko Privilege.
+              Armada Executive AC gratis · 14 kursi · Tamu Hotel, Mall, Padel &amp; Member.
             </p>
           </div>
         </div>

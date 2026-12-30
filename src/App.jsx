@@ -677,6 +677,16 @@ export default function App() {
 
             <button
               type="button"
+              id="header-admin-btn"
+              className={`btn btn-sm ${activeView === 'admin' ? 'btn-gold' : 'btn-outline'}`}
+              onClick={() => switchView('admin', { route: '/admin' })}
+              title="Dashboard Admin & Backend Basko Padang (Hotel, Padel, Member Card, Mall CMS)"
+            >
+              <ShieldCheck size={14} /> Admin
+            </button>
+
+            <button
+              type="button"
               className="mobile-menu-btn"
               onClick={() => setMobileMenuOpen((v) => !v)}
               aria-label="Menu"
@@ -693,6 +703,16 @@ export default function App() {
             <button type="button" className="btn btn-outline" onClick={() => switchView('malls', { mallId: 'basko-city-mall' })}>Basko City Mall &amp; Grand Mall</button>
             <button type="button" className="btn btn-outline" onClick={() => switchView('padel')}>BPC Padel Padang (Lt. 4 Full AC)</button>
             <button type="button" className="btn btn-outline" onClick={() => switchView('tourism')}>Pariwisata Sumatera Barat</button>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                switchView('admin', { route: '/admin' });
+              }}
+            >
+              <ShieldCheck size={15} /> Dashboard Admin &amp; Backend (8 Tab)
+            </button>
             <button
               type="button"
               className="btn btn-crimson"
@@ -1108,72 +1128,135 @@ export default function App() {
             </div>
           </section>
 
-          {/* INTERACTIVE CROSS-GROUP SYNERGY SHOWCASE */}
-          <section id="sinergi" className="section-tight">
+          {/* VISUAL LIFESTYLE BENTO GALLERY (SHOW, DON'T TELL — ZERO PARAGRAPHS) */}
+          <section className="section-tight" aria-label="Galeri Visual Basko Padang">
             <div className="container">
-              <div className="section-header">
+              <div className="section-header" style={{ marginBottom: 18 }}>
                 <div>
-                  <span className="section-kicker">Ekosistem Terpadu</span>
+                  <span className="section-kicker">Galeri Ekosistem</span>
                   <h2 className="section-title">
-                    Sinergi Antar <span className="serif">Unit Basko Group</span>
+                    Satu Kawasan, <span className="serif">Semua Gaya Hidup</span>
                   </h2>
                 </div>
               </div>
 
-              <div className="synergy-shell">
-                <div className="synergy-tabs" role="tablist">
+              <div className="bento-photo-grid">
+                <article
+                  className="bento-tile bento-tile-lead"
+                  onClick={() => switchView('hospitality', { propertyId: 'grand-basko-hotel' })}
+                >
+                  <SmartImage src={MEDIA.hotelPool.primary} fallback={MEDIA.hotelPool.fallback} alt="Kolam Renang Grand Basko Hotel Padang" />
+                  <div className="bento-caption">
+                    <span className="bento-tag">Grand Basko Hotel</span>
+                    <h3>Kolam &amp; Resort Bintang 5</h3>
+                  </div>
+                </article>
+
+                <article
+                  className="bento-tile"
+                  onClick={() => switchView('malls', { mallId: 'basko-city-mall' })}
+                >
+                  <SmartImage src={MEDIA.cityMall.fallback} fallback={MEDIA.cityMall.primary} alt="Atrium Maroko Basko City Mall" />
+                  <div className="bento-caption">
+                    <span className="bento-tag">Basko City Mall</span>
+                    <h3>Atrium Maroko &amp; 83 Tenant</h3>
+                  </div>
+                </article>
+
+                <article
+                  className="bento-tile"
+                  onClick={() => switchView('hospitality', { propertyId: 'grand-basko-hotel' })}
+                >
+                  <SmartImage src={MEDIA.dining.primary} fallback={MEDIA.dining.fallback} alt="Bajamba Restaurant Padang" />
+                  <div className="bento-caption">
+                    <span className="bento-tag">Kuliner Minang</span>
+                    <h3>Bajamba Dining</h3>
+                  </div>
+                </article>
+
+                <article
+                  className="bento-tile"
+                  onClick={() => setInquiryModalState({ type: 'ballroom_wedding', property: 'Grand Basko Hotel — Grand Ballroom' })}
+                >
+                  <SmartImage src={MEDIA.ballroom.primary} fallback={MEDIA.ballroom.fallback} alt="Grand Ballroom 1.200 Tamu Padang" />
+                  <div className="bento-caption">
+                    <span className="bento-tag">MICE &amp; Wedding</span>
+                    <h3>Grand Ballroom 1.200 Tamu</h3>
+                  </div>
+                </article>
+
+                <article
+                  className="bento-tile"
+                  onClick={() => switchView('tourism')}
+                >
+                  <SmartImage src={MEDIA.sumbarMandeh.primary} fallback={MEDIA.sumbarMandeh.fallback} alt="Kawasan Bahari Mandeh Sumatera Barat" />
+                  <div className="bento-caption">
+                    <span className="bento-tag">Pariwisata Sumbar</span>
+                    <h3>Kawasan Bahari Mandeh</h3>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </section>
+
+          {/* DARK EDITORIAL CROSS-GROUP SYNERGY BAND (BREAKS WHITE MONOTONY) */}
+          <section id="sinergi" className="synergy-dark-band">
+            <div className="container">
+              <div className="section-header" style={{ marginBottom: 20 }}>
+                <div>
+                  <span className="section-kicker" style={{ color: 'var(--gold-bright)' }}>Ekosistem Terpadu</span>
+                  <h2 className="section-title" style={{ color: '#fff' }}>
+                    Sinergi Antar <span className="serif" style={{ color: 'var(--gold-bright)' }}>Unit Basko</span>
+                  </h2>
+                </div>
+                <div className="synergy-pill-tabs" role="tablist">
                   {SYNERGY_PROGRAMS.map((prog) => (
                     <button
                       key={prog.id}
                       type="button"
-                      className={`synergy-tab ${activeSynergyId === prog.id ? 'active' : ''}`}
+                      className={`synergy-dark-pill ${activeSynergyId === prog.id ? 'active' : ''}`}
                       onClick={() => setActiveSynergyId(prog.id)}
                     >
-                      <span className="synergy-tab-num">{prog.num}</span>
-                      <span className="synergy-tab-title">{prog.tabTitle}</span>
-                      <span className="synergy-tab-sub">{prog.tabSub}</span>
+                      <span>{prog.num}</span> {prog.tabTitle}
                     </button>
                   ))}
                 </div>
+              </div>
 
-                <div className="synergy-body">
-                  <div>
-                    <span className="section-kicker">{activeSynergy.kicker}</span>
-                    <h3 style={{ margin: '0 0 10px', fontSize: 25, fontWeight: 800, lineHeight: 1.22, letterSpacing: '-0.025em' }}>
-                      {activeSynergy.headline}
-                    </h3>
-                    <p style={{ margin: 0, fontSize: 14.5, color: 'var(--ink-2)', lineHeight: 1.65 }}>
-                      {activeSynergy.desc}
-                    </p>
-                    <ul className="synergy-flow-list">
-                      {activeSynergy.points.map((pt) => (
-                        <li key={pt}>
-                          <Check size={16} color="var(--emerald-ink)" style={{ flexShrink: 0, marginTop: 4 }} />
-                          <span>{pt}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => switchView(activeSynergy.targetView)}
-                    >
-                      {activeSynergy.ctaLabel} <ArrowRight size={15} />
-                    </button>
+              <div className="synergy-dark-card">
+                <div className="synergy-dark-visual">
+                  <SmartImage src={activeSynergy.image} fallback={activeSynergy.image} alt={activeSynergy.headline} />
+                </div>
+                <div className="synergy-dark-copy">
+                  <span className="section-kicker" style={{ color: 'var(--gold-bright)', marginBottom: 4 }}>
+                    {activeSynergy.kicker}
+                  </span>
+                  <h3>{activeSynergy.headline}</h3>
+                  <div className="synergy-chip-points">
+                    {activeSynergy.points.slice(0, 3).map((pt) => (
+                      <div key={pt} className="synergy-chip-point">
+                        <Check size={14} color="var(--gold-bright)" style={{ flexShrink: 0, marginTop: 2 }} />
+                        <span>{pt}</span>
+                      </div>
+                    ))}
                   </div>
-
-                  <div className="synergy-visual">
-                    <SmartImage src={activeSynergy.image} fallback={activeSynergy.image} alt={activeSynergy.headline} />
-                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-gold"
+                    style={{ alignSelf: 'flex-start', marginTop: 6 }}
+                    onClick={() => switchView(activeSynergy.targetView)}
+                  >
+                    {activeSynergy.ctaLabel} <ArrowRight size={15} />
+                  </button>
                 </div>
               </div>
             </div>
           </section>
 
-          {/* CLEAN 3-COLUMN CROSS-UNIT PROMO HIGHLIGHTS */}
+          {/* VISUAL PHOTO-BACKED 3-COLUMN PROMO HIGHLIGHTS */}
           <section className="section-tight">
             <div className="container">
-              <div className="section-header">
+              <div className="section-header" style={{ marginBottom: 18 }}>
                 <div>
                   <span className="section-kicker">Penawaran Aktif</span>
                   <h2 className="section-title">
@@ -1182,44 +1265,50 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="promo-grid-3">
-                <div className="promo-card" style={{ cursor: 'pointer' }} onClick={() => switchView('malls', { mallId: 'basko-city-mall' })}>
-                  <span className="promo-tag">Basko Malls</span>
-                  <h4>Sale Uniqlo, Matahari &amp; Cinema XXI The Premiere</h4>
-                  <p>Diskon s.d. 50%, cicilan 0% Digimap &amp; ekstra diskon 15% member di tenant kuliner.</p>
-                  <div className="promo-foot">
-                    <span>Tenant &amp; Promo Mall</span>
-                    <ArrowRight size={15} />
+              <div className="visual-promo-grid">
+                <article
+                  className="visual-promo-card"
+                  onClick={() => switchView('malls', { mallId: 'basko-city-mall' })}
+                >
+                  <SmartImage src={MEDIA.cityMall.fallback} fallback={MEDIA.cityMall.primary} alt="Promo Basko Malls" />
+                  <div className="visual-promo-overlay">
+                    <span className="visual-promo-tag">Basko Malls</span>
+                    <h4>Sale s.d. 50% · Uniqlo &amp; Cinema XXI</h4>
+                    <span className="visual-promo-cta">Lihat Promo Mall <ArrowRight size={14} /></span>
                   </div>
-                </div>
+                </article>
 
-                <div className="promo-card" style={{ cursor: 'pointer' }} onClick={() => switchView('padel')}>
-                  <span className="promo-tag">BPC Padel · Lt. 4 Full AC</span>
-                  <h4>Promo Court Mulai Rp 280.000 + Free Gym</h4>
-                  <p>Voucher AYO BPC Seru, termasuk 2 dus air mineral &amp; diskon 10% untuk Member Basko.</p>
-                  <div className="promo-foot">
-                    <span>Jadwal &amp; Promo BPC</span>
-                    <ArrowRight size={15} />
+                <article
+                  className="visual-promo-card"
+                  onClick={() => switchView('padel')}
+                >
+                  <SmartImage src={MEDIA.padel.primary} fallback={MEDIA.padel.fallback} alt="Promo BPC Padel Padang" />
+                  <div className="visual-promo-overlay">
+                    <span className="visual-promo-tag">BPC Padel · Full AC</span>
+                    <h4>Mulai Rp 280 rb + Free Gym &amp; 2 Dus Air</h4>
+                    <span className="visual-promo-cta">Booking Court <ArrowRight size={14} /></span>
                   </div>
-                </div>
+                </article>
 
-                <div className="promo-card" style={{ cursor: 'pointer' }} onClick={() => switchView('hospitality')}>
-                  <span className="promo-tag">Hotel &amp; Resort</span>
-                  <h4>Tarif Mulai Rp 540 rb + Member Hemat s.d. 12%</h4>
-                  <p>Termasuk paket Stay &amp; Shop Mall, sarapan Bajamba &amp; prioritas Basko City Resort.</p>
-                  <div className="promo-foot">
-                    <span>Booking Kamar Online</span>
-                    <ArrowRight size={15} />
+                <article
+                  className="visual-promo-card"
+                  onClick={() => switchView('hospitality')}
+                >
+                  <SmartImage src={MEDIA.suite.primary} fallback={MEDIA.suite.fallback} alt="Promo Hotel & Resort Basko" />
+                  <div className="visual-promo-overlay">
+                    <span className="visual-promo-tag">Hotel &amp; Resort</span>
+                    <h4>Mulai Rp 540 rb · Member Hemat 12%</h4>
+                    <span className="visual-promo-cta">Pesan Kamar <ArrowRight size={14} /></span>
                   </div>
-                </div>
+                </article>
               </div>
             </div>
           </section>
 
-          {/* 2 KORIDOR UTAMA EKOSISTEM BASKO DI KOTA PADANG */}
+          {/* 2 KORIDOR UTAMA EKOSISTEM BASKO (PHOTO-BACKED + FREE SHUTTLE) */}
           <section className="section-tight" id="kawasan-padang">
             <div className="container">
-              <div className="section-header">
+              <div className="section-header" style={{ marginBottom: 18 }}>
                 <div>
                   <span className="section-kicker">Peta Kawasan Kota Padang</span>
                   <h2 className="section-title">
@@ -1229,24 +1318,17 @@ export default function App() {
               </div>
 
               <div className="corridor-grid">
-                {PADANG_CORRIDORS.map((cor) => (
-                  <article key={cor.id} className="corridor-card">
-                    <span className="corridor-badge">{cor.badge}</span>
-                    <h3>{cor.title}</h3>
-                    <p className="corridor-sub">{cor.subtitle}</p>
-                    <ul className="corridor-units">
-                      {cor.units.map((u) => (
-                        <li key={u}>
-                          <Check size={15} color="var(--emerald-ink)" style={{ flexShrink: 0, marginTop: 3 }} />
-                          <span>{u}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    <a
-                      href={cor.targetRoute}
-                      className="corridor-link"
-                      onClick={(e) => {
-                        e.preventDefault();
+                {PADANG_CORRIDORS.map((cor, idx) => {
+                  const photo = idx === 0 ? MEDIA.hotelCard : MEDIA.cityMall;
+                  const shortTags =
+                    idx === 0
+                      ? ['Grand Basko Hotel ★5', 'Basko Grand Mall · 39 Tenant', 'BPC Padel Lt. 4 Full AC']
+                      : ['Basko City Mall · 83 Tenant', 'Uniqlo & Cinema XXI', 'Basko City Resort (2027)'];
+                  return (
+                    <article
+                      key={cor.id}
+                      className="corridor-visual-card"
+                      onClick={() => {
                         if (cor.targetRoute === '/basko-city-mall') {
                           switchView('malls', { mallId: 'basko-city-mall', route: '/basko-city-mall' });
                         } else {
@@ -1254,10 +1336,25 @@ export default function App() {
                         }
                       }}
                     >
-                      {cor.ctaLabel} <ArrowRight size={14} />
-                    </a>
-                  </article>
-                ))}
+                      <div className="corridor-visual-media">
+                        <SmartImage src={photo.primary} fallback={photo.fallback} alt={cor.title} />
+                        <span className="corridor-photo-badge">{cor.badge}</span>
+                      </div>
+                      <div className="corridor-visual-body">
+                        <h3>{cor.title}</h3>
+                        <p className="corridor-sub">{cor.subtitle}</p>
+                        <div className="corridor-tag-row">
+                          {shortTags.map((t) => (
+                            <span key={t} className="corridor-mini-pill">{t}</span>
+                          ))}
+                        </div>
+                        <span className="corridor-link">
+                          {cor.ctaLabel} <ArrowRight size={14} />
+                        </span>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
 
               <div style={{ marginTop: 18 }}>
@@ -2498,9 +2595,21 @@ export default function App() {
                   e.preventDefault();
                   switchView('admin', { route: '/admin' });
                 }}
-                style={{ color: 'rgba(255,255,255,0.52)', fontSize: 12 }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  color: 'var(--gold-bright)',
+                  border: '1px solid rgba(212, 169, 78, 0.45)',
+                  background: 'rgba(212, 169, 78, 0.08)',
+                  padding: '5px 12px',
+                  borderRadius: 999,
+                  fontSize: 12,
+                  fontWeight: 700,
+                  textDecoration: 'none'
+                }}
               >
-                Portal Staf / Admin
+                <ShieldCheck size={13} /> Portal Staf &amp; Admin Backend
               </a>
             </span>
           </div>

@@ -28,10 +28,33 @@ import {
   getStandaloneUrl,
   isEmbeddedPreview
 } from '../firebase.js';
-import { SEED_TENANTS, TENANT_LOGO_PRESETS } from '../data/seedData.js';
+import { SEED_TENANTS, TENANT_LOGO_PRESETS, MEDIA } from '../data/seedData.js';
 import { getTenantBrandInfo } from '../data/tenantBrands.js';
 import { apiFetch } from '../lib/api.js';
 import { formatPaymentBadge } from '../lib/voucherUtils.js';
+import QrBadge from './QrBadge.jsx';
+
+const MEMBER_TIERS = ['Classic', 'Silver', 'Gold', 'Platinum'];
+
+const EMPTY_MEMBER_FORM = {
+  name: '',
+  email: '',
+  whatsapp: '',
+  tier: 'Gold',
+  points: 500,
+  rsvpResort: false
+};
+
+const BACKEND_MODULES_PREVIEW = [
+  'Reservasi Hotel & Xendit/Duitku',
+  'Kuota & Tarif Kamar Real-Time',
+  'Slot BPC Padel & Waitlist',
+  'Terbit & Edit Kartu Member VIP',
+  'Audit Struk Mall & Voucher O2O',
+  'Manifest Basko Free Shuttle',
+  'CMS Promo & Logo Tenant Mall',
+  'Event Atrium, Inquiry & PMS Sync'
+];
 
 function formatIDR(num) {
   return new Intl.NumberFormat('id-ID', {
@@ -85,6 +108,10 @@ export default function AdminDashboard({
   const [busyId, setBusyId] = useState('');
   const [toast, setToast] = useState('');
   const [roomEdits, setRoomEdits] = useState({});
+  const [memberEdits, setMemberEdits] = useState({});
+  const [showNewMemberForm, setShowNewMemberForm] = useState(false);
+  const [newMemberForm, setNewMemberForm] = useState(EMPTY_MEMBER_FORM);
+  const [previewMemberUid, setPreviewMemberUid] = useState('');
   const [promoForm, setPromoForm] = useState(EMPTY_PROMO_FORM);
   const [editingPromoId, setEditingPromoId] = useState('');
   const [promoMallFilter, setPromoMallFilter] = useState('ALL');
@@ -109,6 +136,17 @@ export default function AdminDashboard({
         initialEdits[r.id] = { availableUnits: r.availableUnits, basePrice: r.basePrice };
       }
       setRoomEdits(initialEdits);
+      const initialMemberEdits = {};
+      for (const m of res.members || []) {
+        const key = m.uid || m.id;
+        if (key) {
+          initialMemberEdits[key] = {
+            tier: m.tier || 'Classic',
+            points: Number(m.points) || 0
+          };
+        }
+      }
+      setMemberEdits(initialMemberEdits);
     } catch (err) {
       if (err?.status === 403) {
         setForbidden(true);
@@ -269,6 +307,80 @@ export default function AdminDashboard({
       await loadOverview();
     } catch (err) {
       setErrorMsg(err?.message || 'Gagal memperbarui kamar.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function handleCreateMember(e) {
+    e.preventDefault();
+    setErrorMsg('');
+    setBusyId('new-member');
+    try {
+      const res = await apiFetch('/api/admin/members', {
+        method: 'POST',
+        requireAuth: true,
+        body: {
+          name: newMemberForm.name,
+          email: newMemberForm.email,
+          whatsapp: newMemberForm.whatsapp,
+          tier: newMemberForm.tier,
+          points: Number(newMemberForm.points) || 0,
+          rsvpResort: Boolean(newMemberForm.rsvpResort)
+        }
+      });
+      showToast(`Kartu VIP ${res?.member?.code || ''} (${res?.member?.tier || newMemberForm.tier}) berhasil diterbitkan.`);
+      setNewMemberForm(EMPTY_MEMBER_FORM);
+      setShowNewMemberForm(false);
+      await loadOverview();
+      if (res?.member?.uid || res?.member?.id) {
+        setPreviewMemberUid(res.member.uid || res.member.id);
+      }
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal menerbitkan kartu member VIP.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function handleSaveMember(uid) {
+    const ed = memberEdits[uid];
+    if (!ed || !uid) return;
+    setBusyId(`member-${uid}`);
+    setErrorMsg('');
+    try {
+      await apiFetch(`/api/admin/members/${encodeURIComponent(uid)}`, {
+        method: 'PATCH',
+        requireAuth: true,
+        body: {
+          tier: ed.tier,
+          points: Number(ed.points) || 0
+        }
+      });
+      showToast(`Kartu member diperbarui (${ed.tier} · ${Number(ed.points || 0).toLocaleString('id-ID')} poin).`);
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal menyimpan perubahan member.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function handleQuickBonusPoints(m, delta) {
+    const uid = m.uid || m.id;
+    if (!uid) return;
+    setBusyId(`bonus-${uid}`);
+    setErrorMsg('');
+    try {
+      await apiFetch(`/api/admin/members/${encodeURIComponent(uid)}`, {
+        method: 'PATCH',
+        requireAuth: true,
+        body: { pointsDelta: delta }
+      });
+      showToast(`+${delta} poin bonus berhasil ditambahkan ke ${m.name || m.code}.`);
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal menambah poin bonus.');
     } finally {
       setBusyId('');
     }
@@ -528,20 +640,28 @@ export default function AdminDashboard({
   if (!user || forbidden) {
     return (
       <main className="section">
-        <div className="container" style={{ maxWidth: 560 }}>
+        <div className="container" style={{ maxWidth: 660 }}>
           <div className="admin-gate-card">
             <div className="admin-gate-icon">
               <ShieldCheck size={28} />
             </div>
-            <span className="section-kicker">Basko Padang Operations Console</span>
+            <span className="section-kicker">Basko Padang Operations Console · 8 Modul Aktif</span>
             <h1 style={{ margin: '6px 0 10px', fontSize: 26, fontWeight: 800 }}>
               Dashboard Backend &amp; Reservasi
             </h1>
-            <p style={{ margin: '0 0 20px', fontSize: 14, color: 'var(--muted)', lineHeight: 1.65 }}>
+            <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.6 }}>
               {forbidden
                 ? `Akun ${user?.email} tidak terdaftar dalam daftar staf/manajemen Basko Padang. Hubungi administrator untuk menambahkan email Anda ke ADMIN_EMAILS.`
-                : 'Masuk dengan akun Google manajemen/staf resmi Basko Padang untuk mengelola reservasi kamar, pelunasan Xendit/Duitku, slot BPC Padel, member, dan kuota kamar.'}
+                : 'Backend & database Firestore Enterprise telah aktif penuh. Masuk dengan akun Google manajemen/staf Basko Padang untuk mengelola seluruh operasional:'}
             </p>
+            <div className="admin-modules-preview-grid">
+              {BACKEND_MODULES_PREVIEW.map((mod) => (
+                <div key={mod} className="admin-module-chip">
+                  <CheckCircle2 size={14} color="#059669" style={{ flexShrink: 0 }} />
+                  <span>{mod}</span>
+                </div>
+              ))}
+            </div>
             {errorMsg && (
               <div className="alert-box alert-error" role="alert" style={{ textAlign: 'left', marginBottom: 16 }}>
                 <div>{errorMsg}</div>
@@ -911,44 +1031,244 @@ export default function AdminDashboard({
           </div>
         )}
 
-        {/* TAB 4: BASKO PRIVILEGE MEMBERS */}
+        {/* TAB 4: BASKO PRIVILEGE MEMBERS & VIP CARD MANAGEMENT */}
         {tab === 'members' && (
-          <div className="admin-panel">
-            <div className="admin-panel-toolbar">
-              <span style={{ fontSize: 13, color: 'var(--muted)' }}>
-                {(data?.members || []).length} anggota Basko Privilege terdaftar di Firestore
-              </span>
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportCsv('members')}>
-                <Download size={13} /> Export CSV Member
-              </button>
-            </div>
-            {(data?.members || []).length === 0 ? (
-              <div className="admin-empty">Belum ada member Basko Privilege terdaftar.</div>
-            ) : (
-              <div className="admin-list">
-                {(data?.members || []).map((m) => (
-                  <div key={m.uid || m.id} className="admin-row-card">
-                    <div className="admin-row-top">
-                      <div>
-                        <strong style={{ fontSize: 15 }}>{m.name || 'Member Basko'}</strong>
-                        <span className="gateway-pill" style={{ marginLeft: 8 }}>{(m.tier || 'Classic').toUpperCase()}</span>
-                        <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>
-                          ID: {m.code} · {m.email} {m.whatsapp ? `· ${m.whatsapp}` : ''}
-                        </div>
-                      </div>
-                      <div style={{ textAlign: 'right' }} className="tabular">
-                        <strong style={{ color: 'var(--brand)', fontSize: 15 }}>
-                          {(Number(m.points) || 0).toLocaleString('id-ID')} poin
-                        </strong>
-                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                          {m.totalNights || 0} malam · {m.rsvpResort ? 'RSVP Resort Mei 2027 ✓' : 'Belum RSVP Resort'}
-                        </div>
-                      </div>
+          <div style={{ display: 'grid', gap: 16 }}>
+            <div className="admin-panel">
+              <div className="admin-panel-toolbar">
+                <div>
+                  <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
+                    Manajemen Kartu Member Basko Privilege ({(data?.members || []).length})
+                  </h3>
+                  <p style={{ margin: '3px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
+                    Terbitkan kartu VIP baru, ubah level (Classic / Silver / Gold / Platinum), sesuaikan poin, dan pratinjau kartu metal + QR kasir.
+                  </p>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-gold btn-sm"
+                    onClick={() => setShowNewMemberForm((v) => !v)}
+                  >
+                    <Plus size={13} /> {showNewMemberForm ? 'Tutup Form' : 'Terbitkan Kartu Member VIP'}
+                  </button>
+                  <button type="button" className="btn btn-outline btn-sm" onClick={() => handleExportCsv('members')}>
+                    <Download size={13} /> Export CSV Member
+                  </button>
+                </div>
+              </div>
+
+              {showNewMemberForm && (
+                <form
+                  onSubmit={handleCreateMember}
+                  style={{
+                    marginBottom: 18,
+                    padding: 16,
+                    borderRadius: 16,
+                    background: '#f8fafc',
+                    border: '1.5px solid var(--gold)',
+                    display: 'grid',
+                    gap: 12
+                  }}
+                >
+                  <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--ink)' }}>
+                    Terbitkan Kartu Member VIP Baru (Otomatis ID BSK &amp; QR Kasir)
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 10 }}>
+                    <div className="form-field">
+                      <label>Nama Pemegang Kartu *</label>
+                      <input
+                        type="text"
+                        required
+                        minLength={2}
+                        placeholder="Nama lengkap tamu / VIP"
+                        value={newMemberForm.name}
+                        onChange={(e) => setNewMemberForm((f) => ({ ...f, name: e.target.value }))}
+                      />
+                    </div>
+                    <div className="form-field">
+                      <label>Email</label>
+                      <input
+                        type="email"
+                        placeholder="nama@email.com"
+                        value={newMemberForm.email}
+                        onChange={(e) => setNewMemberForm((f) => ({ ...f, email: e.target.value }))}
+                      />
+                    </div>
+                    <div className="form-field">
+                      <label>WhatsApp</label>
+                      <input
+                        type="tel"
+                        placeholder="0812xxxxxxxx"
+                        value={newMemberForm.whatsapp}
+                        onChange={(e) => setNewMemberForm((f) => ({ ...f, whatsapp: e.target.value }))}
+                      />
+                    </div>
+                    <div className="form-field">
+                      <label>Level Kartu</label>
+                      <select
+                        value={newMemberForm.tier}
+                        onChange={(e) => setNewMemberForm((f) => ({ ...f, tier: e.target.value }))}
+                      >
+                        {MEMBER_TIERS.map((t) => (
+                          <option key={t} value={t}>{t}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="form-field">
+                      <label>Saldo Poin Awal</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={1000000}
+                        step={50}
+                        value={newMemberForm.points}
+                        onChange={(e) => setNewMemberForm((f) => ({ ...f, points: e.target.value }))}
+                      />
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
+                      <input
+                        type="checkbox"
+                        checked={newMemberForm.rsvpResort}
+                        onChange={(e) => setNewMemberForm((f) => ({ ...f, rsvpResort: e.target.checked }))}
+                      />
+                      Undangan VIP Pre-Opening Basko City Resort (Mei 2027)
+                    </label>
+                    <button type="submit" className="btn btn-primary btn-sm" disabled={busyId === 'new-member'}>
+                      <Award size={13} /> {busyId === 'new-member' ? 'Menerbitkan...' : 'Terbitkan Kartu Sekarang'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {(data?.members || []).length === 0 ? (
+                <div className="admin-empty">Belum ada member Basko Privilege terdaftar. Klik “Terbitkan Kartu Member VIP” untuk membuat kartu pertama.</div>
+              ) : (
+                <div className="admin-list">
+                  {(data?.members || []).map((m) => {
+                    const key = m.uid || m.id;
+                    const ed = memberEdits[key] || { tier: m.tier || 'Classic', points: Number(m.points) || 0 };
+                    const isPreviewOpen = previewMemberUid === key;
+                    return (
+                      <div key={key} className="admin-row-card">
+                        <div className="admin-row-top">
+                          <div>
+                            <strong style={{ fontSize: 15 }}>{m.name || 'Member Basko'}</strong>
+                            <span className="gateway-pill" style={{ marginLeft: 8 }}>{(m.tier || 'Classic').toUpperCase()}</span>
+                            <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>
+                              ID: <strong>{m.code}</strong> {m.email ? `· ${m.email}` : ''} {m.whatsapp ? `· ${m.whatsapp}` : ''}
+                            </div>
+                          </div>
+                          <div style={{ textAlign: 'right' }} className="tabular">
+                            <strong style={{ color: 'var(--brand)', fontSize: 15 }}>
+                              {(Number(m.points) || 0).toLocaleString('id-ID')} poin
+                            </strong>
+                            <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                              {m.totalNights || 0} malam · {m.rsvpResort ? 'RSVP Resort Mei 2027 ✓' : 'Reguler'}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="admin-member-edit-row">
+                          <div className="admin-member-field">
+                            <label>Level Kartu</label>
+                            <select
+                              value={ed.tier}
+                              onChange={(e) =>
+                                setMemberEdits((prev) => ({
+                                  ...prev,
+                                  [key]: { ...ed, tier: e.target.value }
+                                }))
+                              }
+                            >
+                              {MEMBER_TIERS.map((t) => (
+                                <option key={t} value={t}>{t}</option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="admin-member-field">
+                            <label>Saldo Poin</label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={5000000}
+                              step={50}
+                              value={ed.points}
+                              onChange={(e) =>
+                                setMemberEdits((prev) => ({
+                                  ...prev,
+                                  [key]: { ...ed, points: e.target.value }
+                                }))
+                              }
+                            />
+                          </div>
+
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            style={{ height: 36 }}
+                            disabled={busyId === `member-${key}`}
+                            onClick={() => handleSaveMember(key)}
+                          >
+                            {busyId === `member-${key}` ? 'Menyimpan...' : 'Simpan Level & Poin'}
+                          </button>
+
+                          <button
+                            type="button"
+                            className="btn btn-gold btn-sm"
+                            style={{ height: 36 }}
+                            disabled={busyId === `bonus-${key}`}
+                            onClick={() => handleQuickBonusPoints(m, 250)}
+                          >
+                            +250 Poin
+                          </button>
+
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            style={{ height: 36 }}
+                            onClick={() => setPreviewMemberUid(isPreviewOpen ? '' : key)}
+                          >
+                            <CreditCard size={13} /> {isPreviewOpen ? 'Tutup Kartu' : 'Kartu Metal & QR'}
+                          </button>
+                        </div>
+
+                        {isPreviewOpen && (
+                          <div className="admin-member-card-preview">
+                            <div className="admin-member-card-visual">
+                              <img src={MEDIA.privilegeCard.primary} alt={`Kartu Basko Privilege ${m.name}`} />
+                              <div className="admin-member-card-overlay">
+                                <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.14em', color: 'var(--gold-bright)', textTransform: 'uppercase' }}>
+                                  {(m.tier || 'Classic')} MEMBER
+                                </span>
+                                <strong style={{ fontSize: 14, letterSpacing: '0.08em', color: '#fff', marginTop: 2 }}>
+                                  {m.code}
+                                </strong>
+                                <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.86)' }}>
+                                  {m.name || 'Member Basko'} · {(Number(m.points) || 0).toLocaleString('id-ID')} pts
+                                </span>
+                              </div>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                              <QrBadge value={`BASKO-MEMBER|${m.code}|${m.tier || 'Classic'}|${m.name || ''}`} size={84} label={`QR Member ${m.code}`} />
+                              <div style={{ fontSize: 12, lineHeight: 1.5, color: 'rgba(255,255,255,0.82)', maxWidth: 220 }}>
+                                <strong style={{ color: 'var(--gold-bright)', display: 'block', marginBottom: 3 }}>
+                                  QR Kasir Hotel, Mall &amp; Padel
+                                </strong>
+                                Tunjukkan ke resepsionis atau kasir tenant Basko Padang untuk verifikasi diskon member otomatis.
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
