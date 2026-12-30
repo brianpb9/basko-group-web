@@ -4,7 +4,8 @@ import { MEMBER_TIERS, PADEL_MEMBER_DISCOUNT_PCT } from './membership.js';
 
 export const MEDIA = {
   grandBaskoHero: {
-    primary: '/images/hero-hotel.jpg',
+    primary: '/images/hero-hotel-1600.webp',
+    srcSet: '/images/hero-hotel-1600.webp 1600w, /images/hero-hotel-2600.webp 2600w',
     fallback: '/images/hero-hotel.jpg'
   },
   grandBaskoCard: {

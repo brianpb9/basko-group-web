@@ -298,3 +298,7 @@ html[data-theme='dark'] .lf-cal-day.on { background: #3a2d12; }
 .floor-zone-mini-logo span { color: #14120d; }
 .floor-map-grid > * { min-width: 0; }
 html[data-admin-theme='light'] .navbar .mobile-menu-btn { color: var(--brand); }
+
+/* Foto hotel: nama hotel di atap terlihat utuh dan tidak bertabrakan dengan judul. */
+@media (min-width: 769px) { .hero-media img.hotel-facade { object-position: 50% 6%; } }
+@media (min-width: 1500px) { .hero-media img.hotel-facade { width: 126%; max-width: none; object-position: 0 6%; } }

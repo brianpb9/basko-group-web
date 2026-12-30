@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 
-export default function SmartImage({ src, fallback, alt, className, style, loading = 'lazy', fetchPriority }) {
+export default function SmartImage({ src, srcSet, fallback, alt, className, style, loading = 'lazy', fetchPriority }) {
   const [currentSrc, setCurrentSrc] = useState(src || fallback);
 
   useEffect(() => {
@@ -9,6 +9,8 @@ export default function SmartImage({ src, fallback, alt, className, style, loadi
 
   return (
     <img
+      srcSet={currentSrc === src ? srcSet : undefined}
+      sizes={srcSet ? '100vw' : undefined}
       src={currentSrc}
       alt={alt}
       className={className}
