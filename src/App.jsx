@@ -72,6 +72,7 @@ import ReceiptClaimModal from './components/ReceiptClaimModal.jsx';
 import FloatingConcierge from './components/FloatingConcierge.jsx';
 import WeekendPlanner from './components/WeekendPlanner.jsx';
 import AtriumEventsStrip from './components/AtriumEventsStrip.jsx';
+import ShuttleScheduleBar from './components/ShuttleScheduleBar.jsx';
 
 function formatIDR(num) {
   return new Intl.NumberFormat('id-ID', {
@@ -1246,6 +1247,10 @@ export default function App() {
                   </article>
                 ))}
               </div>
+
+              <div style={{ marginTop: 18 }}>
+                <ShuttleScheduleBar compact highlightOrigin="hotel" />
+              </div>
             </div>
           </section>
 
@@ -1448,9 +1453,13 @@ export default function App() {
                     Pilih Kamar &amp; <span className="serif">Paket Tarif</span>
                   </h2>
                   <p className="section-desc">
-                    Jaminan tarif terbaik langsung dari Grand Basko Hotel &amp; Basko City Resort — dengan pilihan paket Room Only, Member -12%, Sarapan Bajamba, dan Stay &amp; Shop Mall.
+                    Jaminan tarif terbaik langsung dari Grand Basko Hotel &amp; Basko City Resort — dengan pilihan paket Room Only, Member -12%, Sarapan Bajamba, Stay &amp; Shop Mall, dan <strong>Free Shuttle</strong> ke Basko City Mall.
                   </p>
                 </div>
+              </div>
+
+              <div style={{ marginBottom: 18 }}>
+                <ShuttleScheduleBar compact highlightOrigin="hotel" />
               </div>
 
               {/* 1-Tap Smart Date Quick-Pills (Traveloka / Accor Express UX) */}
@@ -1851,6 +1860,14 @@ export default function App() {
                 </div>
               </div>
 
+              {/* FREE SHUTTLE TRANSPORT: GRAND BASKO HOTEL / BGM <-> BASKO CITY MALL */}
+              <div style={{ padding: '0 24px 20px' }}>
+                <ShuttleScheduleBar
+                  compact={false}
+                  highlightOrigin={activeMallId === 'basko-city-mall' ? 'bcm' : 'hotel'}
+                />
+              </div>
+
               {/* PROMO & EVENT AKTIF (LIVE FIRESTORE + VERIFIED TENANT LOGOS) */}
               <div className="promo-section-bar">
                 <span className="section-kicker">Promo &amp; Event Berlangsung</span>
@@ -2226,7 +2243,11 @@ export default function App() {
               </div>
             </div>
 
-            <div style={{ marginTop: 32 }}>
+            <div style={{ marginTop: 20 }}>
+              <ShuttleScheduleBar compact highlightOrigin="hotel" />
+            </div>
+
+            <div style={{ marginTop: 28 }}>
               <span className="section-kicker">Promo &amp; Program Klub</span>
               <h3 style={{ margin: '0 0 18px', fontSize: 22, fontWeight: 800 }}>Penawaran Aktif BPC Padang</h3>
               <div className="promo-grid-3">
@@ -2436,6 +2457,7 @@ export default function App() {
           user={user}
           memberProfile={memberProfile}
           onClose={() => setBookingRoom(null)}
+          onUpdateSearchParams={(patch) => setSearchParams((p) => ({ ...p, ...patch }))}
           onBookingCreated={(_booking, updatedMember) => {
             if (updatedMember) handleSaveMemberProfile(updatedMember);
             refreshAvailability();

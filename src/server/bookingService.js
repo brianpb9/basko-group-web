@@ -269,6 +269,69 @@ export function getPadelHourPrice(hour) {
   return { tier: 'Prime Night', price: 350000 };
 }
 
+export const PADEL_ADDONS = [
+  { id: 'racket', label: 'Sewa Raket Padel Pro', unitLabel: 'raket', price: 45000, maxQty: 4 },
+  { id: 'balls', label: 'Tabung Bola Padel Baru (3 Bola)', unitLabel: 'tabung', price: 85000, maxQty: 3 },
+  { id: 'coach', label: 'Coach / Sparring Partner (1 Jam)', unitLabel: 'sesi', price: 180000, maxQty: 1 }
+];
+
+export function computePadelQuote({ hours = [], isMember = false, addons = {} }) {
+  const cleanHours = [...new Set((Array.isArray(hours) ? hours : [hours]).map((h) => Math.trunc(Number(h))))]
+    .filter((h) => PADEL_HOURS.includes(h))
+    .sort((a, b) => a - b);
+
+  if (cleanHours.length < 1 || cleanHours.length > 4) {
+    return { error: 'Pilih 1 hingga 4 jam bermain (antara 06:00–22:00 WIB).' };
+  }
+
+  let courtSubtotal = 0;
+  const tiers = new Set();
+  for (const h of cleanHours) {
+    const info = getPadelHourPrice(h);
+    courtSubtotal += info.price;
+    tiers.add(info.tier);
+  }
+
+  const memberDiscount = isMember ? Math.round(courtSubtotal * 0.1) : 0;
+
+  let addonsTotal = 0;
+  const normalizedAddons = [];
+  if (addons && typeof addons === 'object') {
+    for (const item of PADEL_ADDONS) {
+      const rawQty = Math.trunc(Number(addons[item.id] || 0));
+      const qty = Math.max(0, Math.min(item.maxQty, Number.isFinite(rawQty) ? rawQty : 0));
+      if (qty > 0) {
+        const sub = qty * item.price;
+        addonsTotal += sub;
+        normalizedAddons.push({ id: item.id, label: item.label, qty, unitPrice: item.price, subtotal: sub });
+      }
+    }
+  }
+
+  const totalPrice = Math.max(0, courtSubtotal - memberDiscount + addonsTotal);
+  const perPlayer4 = Math.ceil(totalPrice / 4);
+  const pointsEarned = Math.floor(totalPrice / 10000);
+
+  const isContiguous = cleanHours.every((h, idx) => idx === 0 || h === cleanHours[idx - 1] + 1);
+  const timeLabel = isContiguous
+    ? `${String(cleanHours[0]).padStart(2, '0')}:00–${String(cleanHours[cleanHours.length - 1] + 1).padStart(2, '0')}:00`
+    : cleanHours.map((h) => `${String(h).padStart(2, '0')}:00`).join(', ');
+
+  return {
+    hours: cleanHours,
+    durationHours: cleanHours.length,
+    timeLabel,
+    sessionTier: [...tiers].join(' + '),
+    courtSubtotal,
+    memberDiscount,
+    addons: normalizedAddons,
+    addonsTotal,
+    totalPrice,
+    perPlayer4,
+    pointsEarned
+  };
+}
+
 export function generatePadelCode() {
   const d = new Date();
   const yy = String(d.getUTCFullYear()).slice(-2);

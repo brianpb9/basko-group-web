@@ -21,7 +21,9 @@ import {
   validateInquiryPayload,
   PADEL_COURTS,
   PADEL_HOURS,
+  PADEL_ADDONS,
   getPadelHourPrice,
+  computePadelQuote,
   generatePadelCode,
   findRoomById
 } from './src/server/bookingService.js';
@@ -868,57 +870,91 @@ app.get('/api/padel/slots', async (req, res) => {
       };
     })
   }));
-  return res.json({ date, courts, source: adminDb ? 'firestore' : 'fallback' });
+  return res.json({ date, courts, addons: PADEL_ADDONS, source: adminDb ? 'firestore' : 'fallback' });
 });
 
 app.post('/api/padel/bookings', requireAuth, async (req, res) => {
   if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
-  const { date, courtId, hour, playerName, playerPhone, paymentChannel = 'qris', notes = '' } = req.body || {};
+  const {
+    date,
+    courtId,
+    hour,
+    hours,
+    addons = {},
+    playerName,
+    playerPhone,
+    paymentChannel = 'qris',
+    notes = ''
+  } = req.body || {};
   const court = PADEL_COURTS.find((c) => c.id === courtId);
-  const hourNum = Math.trunc(Number(hour));
+  const rawHours = Array.isArray(hours) && hours.length > 0 ? hours : [hour];
+  const requestedHours = [...new Set(rawHours.map((h) => Math.trunc(Number(h))))]
+    .filter((h) => PADEL_HOURS.includes(h))
+    .sort((a, b) => a - b);
+
   if (!parseIsoDateUTC(date)) return res.status(400).json({ error: 'Tanggal main tidak valid (YYYY-MM-DD).' });
   if (!court) return res.status(400).json({ error: 'Lapangan BPC Padel tidak valid.' });
-  if (!PADEL_HOURS.includes(hourNum)) return res.status(400).json({ error: 'Jam main harus antara 06:00 hingga 22:00 WIB.' });
+  if (requestedHours.length < 1 || requestedHours.length > 4) {
+    return res.status(400).json({ error: 'Pilih 1 hingga 4 jam bermain antara 06:00 hingga 22:00 WIB.' });
+  }
   const cleanName = String(playerName || req.user.name || '').trim().slice(0, 120);
   const cleanPhone = String(playerPhone || '').trim().slice(0, 32);
   if (cleanName.length < 2) return res.status(400).json({ error: 'Nama pemain wajib diisi.' });
   if (cleanPhone.length < 6) return res.status(400).json({ error: 'Nomor WhatsApp aktif wajib diisi.' });
 
   try {
-    const slotKey = `${date}_${court.id}_${String(hourNum).padStart(2, '0')}`;
-    const slotRef = adminDb.collection('padel_bookings').doc(slotKey);
+    const slotRefs = requestedHours.map((h) => {
+      const slotKey = `${date}_${court.id}_${String(h).padStart(2, '0')}`;
+      return { hour: h, slotKey, ref: adminDb.collection('padel_bookings').doc(slotKey) };
+    });
     const memberRef = adminDb.collection('members').doc(req.user.uid);
     const channel = resolvePaymentChannel(paymentChannel, 'pay_at_hotel');
 
     const result = await adminDb.runTransaction(async (tx) => {
-      const [slotSnap, memberSnap] = await Promise.all([tx.get(slotRef), tx.get(memberRef)]);
-      if (slotSnap.exists && slotSnap.data()?.status === 'confirmed') {
-        const e = new Error(`Slot ${court.name} pukul ${String(hourNum).padStart(2, '0')}:00 sudah terpesan. Pilih jam atau court lain.`);
-        e.httpStatus = 409;
-        throw e;
+      const [slotSnaps, memberSnap] = await Promise.all([
+        Promise.all(slotRefs.map((s) => tx.get(s.ref))),
+        tx.get(memberRef)
+      ]);
+
+      for (let i = 0; i < slotSnaps.length; i += 1) {
+        if (slotSnaps[i].exists && slotSnaps[i].data()?.status === 'confirmed') {
+          const hh = String(slotRefs[i].hour).padStart(2, '0');
+          const e = new Error(`Slot ${court.name} pukul ${hh}:00 sudah terpesan. Pilih jam atau court lain.`);
+          e.httpStatus = 409;
+          throw e;
+        }
       }
+
       const existingMember = memberSnap.exists ? memberSnap.data() : null;
       const isMember = Boolean(existingMember?.active);
-      const { tier, price } = getPadelHourPrice(hourNum);
-      const memberDiscount = isMember ? Math.round(price * 0.1) : 0;
-      const totalPrice = price - memberDiscount;
-      const pointsEarned = Math.floor(totalPrice / 10000);
+      const quote = computePadelQuote({ hours: requestedHours, isMember, addons });
+      if (quote.error) {
+        const e = new Error(quote.error);
+        e.httpStatus = 400;
+        throw e;
+      }
+
       const nowIso = new Date().toISOString();
       const bookingCode = generatePadelCode();
-      const timeLabel = `${String(hourNum).padStart(2, '0')}:00–${String(hourNum + 1).padStart(2, '0')}:00`;
+      const primaryKey = slotRefs[0].slotKey;
 
-      const docData = {
+      const primaryDoc = {
         bookingCode,
         ownerId: req.user.uid,
         date,
         courtId: court.id,
         courtName: court.name,
-        hour: hourNum,
-        timeLabel,
-        sessionTier: tier,
-        basePrice: price,
-        memberDiscount,
-        totalPrice,
+        hour: quote.hours[0],
+        hours: quote.hours,
+        durationHours: quote.durationHours,
+        timeLabel: quote.timeLabel,
+        sessionTier: quote.sessionTier,
+        basePrice: quote.courtSubtotal,
+        memberDiscount: quote.memberDiscount,
+        addons: quote.addons,
+        addonsTotal: quote.addonsTotal,
+        totalPrice: quote.totalPrice,
+        perPlayer4: quote.perPlayer4,
         playerName: cleanName,
         playerEmail: req.user.email || '',
         playerPhone: cleanPhone,
@@ -930,6 +966,42 @@ app.post('/api/padel/bookings', requireAuth, async (req, res) => {
         createdAt: nowIso
       };
 
+      // Write primary slot doc + lock any secondary consecutive slot docs with linked parentId
+      slotRefs.forEach((s, idx) => {
+        if (idx === 0) {
+          tx.set(s.ref, primaryDoc);
+        } else {
+          const singlePrice = getPadelHourPrice(s.hour);
+          tx.set(s.ref, {
+            bookingCode,
+            parentSlotId: primaryKey,
+            ownerId: req.user.uid,
+            date,
+            courtId: court.id,
+            courtName: court.name,
+            hour: s.hour,
+            hours: quote.hours,
+            durationHours: quote.durationHours,
+            timeLabel: `${String(s.hour).padStart(2, '0')}:00–${String(s.hour + 1).padStart(2, '0')}:00`,
+            sessionTier: singlePrice.tier,
+            basePrice: 0,
+            memberDiscount: 0,
+            addons: [],
+            addonsTotal: 0,
+            totalPrice: 0,
+            playerName: cleanName,
+            playerEmail: req.user.email || '',
+            playerPhone: cleanPhone,
+            paymentChannel: channel.id,
+            paymentChannelLabel: channel.label,
+            paymentStatus: channel.id === 'pay_at_hotel' ? 'pay_at_venue' : 'pending',
+            notes: `Lanjutan slot ${bookingCode}`,
+            status: 'confirmed',
+            createdAt: nowIso
+          });
+        }
+      });
+
       const prevPoints = existingMember ? Number(existingMember.points) || 250 : 250;
       const memberCode = existingMember?.code || makeMemberCode(req.user.uid, cleanPhone);
       const updatedMember = {
@@ -940,19 +1012,18 @@ app.post('/api/padel/bookings', requireAuth, async (req, res) => {
         whatsapp: existingMember?.whatsapp || cleanPhone,
         code: memberCode,
         referralCode: existingMember?.referralCode || `BASKO-${memberCode.slice(-4)}`,
-        tier: computeMemberTier(Number(existingMember?.totalNights) || 0, (Number(existingMember?.totalSpend) || 0) + totalPrice),
-        points: prevPoints + pointsEarned,
+        tier: computeMemberTier(Number(existingMember?.totalNights) || 0, (Number(existingMember?.totalSpend) || 0) + quote.totalPrice),
+        points: prevPoints + quote.pointsEarned,
         totalNights: Number(existingMember?.totalNights) || 0,
-        totalSpend: (Number(existingMember?.totalSpend) || 0) + totalPrice,
+        totalSpend: (Number(existingMember?.totalSpend) || 0) + quote.totalPrice,
         bookingsCount: Number(existingMember?.bookingsCount) || 0,
         rsvpResort: Boolean(existingMember?.rsvpResort),
         joinedAt: existingMember?.joinedAt || nowIso,
         updatedAt: nowIso
       };
 
-      tx.set(slotRef, docData);
       tx.set(memberRef, updatedMember, { merge: true });
-      return { booking: { id: slotKey, ...docData }, pointsEarned, member: updatedMember };
+      return { booking: { id: primaryKey, ...primaryDoc }, pointsEarned: quote.pointsEarned, member: updatedMember };
     });
 
     return res.status(201).json(result);
@@ -971,8 +1042,15 @@ app.post('/api/padel/bookings/:id/cancel', requireAuth, async (req, res) => {
     const data = snap.data();
     if (data.ownerId !== req.user.uid) return res.status(403).json({ error: 'Akses ditolak.' });
     if (data.status === 'cancelled') return res.status(409).json({ error: 'Booking ini sudah dibatalkan.' });
-    await ref.set({ status: 'cancelled', updatedAt: new Date().toISOString() }, { merge: true });
-    return res.json({ booking: { id, ...data, status: 'cancelled' } });
+    const nowIso = new Date().toISOString();
+    const childSnap = await adminDb.collection('padel_bookings').where('parentSlotId', '==', id).get();
+    const batch = adminDb.batch();
+    batch.set(ref, { status: 'cancelled', updatedAt: nowIso }, { merge: true });
+    childSnap.docs.forEach((d) => {
+      batch.set(d.ref, { status: 'cancelled', updatedAt: nowIso }, { merge: true });
+    });
+    await batch.commit();
+    return res.json({ booking: { id, ...data, status: 'cancelled' }, releasedSlots: 1 + childSnap.size });
   } catch (err) {
     return res.status(500).json({ error: err?.message || 'Gagal membatalkan booking BPC Padel.' });
   }

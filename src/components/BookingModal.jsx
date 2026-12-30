@@ -16,7 +16,8 @@ import {
   Printer,
   MapPin,
   Clock,
-  CheckCircle2
+  CheckCircle2,
+  Bus
 } from 'lucide-react';
 import {
   auth,
@@ -34,10 +35,19 @@ import {
 } from '../lib/voucherUtils.js';
 
 const RATE_PLANS = [
-  { id: 'room_only', label: 'Room Only · Tarif Fleksibel', desc: 'Pembatalan gratis hingga H-1 check-in', key: 'basePrice' },
-  { id: 'member_rate', label: 'Basko Privilege Member (-12%)', desc: 'Tarif khusus member + prioritas late check-out', key: 'memberPrice' },
-  { id: 'breakfast', label: 'Termasuk Sarapan Bajamba', desc: 'Sarapan prasmanan untuk 2 tamu di restoran hotel', key: 'breakfastPrice' },
-  { id: 'stay_shop', label: 'Paket Stay & Shop Basko Mall', desc: 'Sarapan 2 tamu + voucher belanja & kuliner Basko Mall', key: 'stayShopPrice' }
+  { id: 'room_only', label: 'Room Only · Tarif Fleksibel', desc: 'Pembatalan gratis hingga H-1 check-in · Tanpa DP hari ini', badge: 'Batal Gratis H-1', key: 'basePrice' },
+  { id: 'member_rate', label: 'Basko Privilege Member (-12%)', desc: 'Tarif khusus member + prioritas late check-out s.d. 14:00 WIB', badge: 'Hemat 12%', key: 'memberPrice' },
+  { id: 'breakfast', label: 'Termasuk Sarapan Bajamba', desc: 'Sarapan prasmanan 2 tamu + akses kolam & gym + Free Shuttle BCM', badge: 'Terpopuler', key: 'breakfastPrice' },
+  { id: 'stay_shop', label: 'Paket Stay & Shop Basko Mall', desc: 'Sarapan 2 tamu + voucher belanja & kuliner Basko Mall + Free Shuttle BCM', badge: 'Best Value', key: 'stayShopPrice' }
+];
+
+const QUICK_SPECIAL_REQUESTS = [
+  'Bebas Asap Rokok',
+  'Lantai Tinggi',
+  'Ranjang King',
+  'Ranjang Twin',
+  'Check-in Awal',
+  'Pesan Kursi Free Shuttle ke Basko City Mall'
 ];
 
 const PAYMENT_OPTIONS = [
@@ -131,7 +141,8 @@ export default function BookingModal({
   user,
   memberProfile,
   onClose,
-  onBookingCreated
+  onBookingCreated,
+  onUpdateSearchParams
 }) {
   const [step, setStep] = useState(1);
   const [ratePlan, setRatePlan] = useState(initialRatePlan || 'breakfast');
@@ -184,6 +195,19 @@ export default function BookingModal({
     const estPoints = Math.floor(totalPrice / 10000);
     return { roomSubtotal, addonsTotal, promoDiscount, subtotal, discount, taxAndService, totalPrice, estPoints };
   }, [nightlyRate, nights, searchParams.roomsCount, selectedAddons, ratePlan, room.basePrice, appliedPromo]);
+
+  function toggleQuickRequest(label) {
+    setSpecialRequest((prev) => {
+      const parts = prev
+        .split(' · ')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (parts.includes(label)) {
+        return parts.filter((s) => s !== label).join(' · ');
+      }
+      return [...parts, label].join(' · ');
+    });
+  }
 
   async function handleApplyPromo(codeArg) {
     const codeToTry = String(codeArg ?? promoInput).trim().toUpperCase();
@@ -368,6 +392,63 @@ export default function BookingModal({
 
           {step === 1 && (
             <div>
+              {/* Inline Stay Summary & Quick-Edit Bar (IHG / Accor / Traveloka Flow) */}
+              {onUpdateSearchParams && (
+                <div className="booking-inline-stay-bar">
+                  <div className="booking-inline-field">
+                    <label htmlFor="modal-checkin">Check-In</label>
+                    <input
+                      id="modal-checkin"
+                      type="date"
+                      value={searchParams.checkIn}
+                      min={new Date().toISOString().slice(0, 10)}
+                      onChange={(e) => {
+                        const nextIn = e.target.value;
+                        if (!nextIn) return;
+                        const nextOut =
+                          nextIn >= searchParams.checkOut
+                            ? new Date(new Date(`${nextIn}T00:00:00Z`).getTime() + 86400000).toISOString().slice(0, 10)
+                            : searchParams.checkOut;
+                        onUpdateSearchParams({ checkIn: nextIn, checkOut: nextOut });
+                      }}
+                    />
+                  </div>
+                  <div className="booking-inline-field">
+                    <label htmlFor="modal-checkout">Check-Out</label>
+                    <input
+                      id="modal-checkout"
+                      type="date"
+                      value={searchParams.checkOut}
+                      min={searchParams.checkIn}
+                      onChange={(e) => {
+                        if (e.target.value && e.target.value > searchParams.checkIn) {
+                          onUpdateSearchParams({ checkOut: e.target.value });
+                        }
+                      }}
+                    />
+                  </div>
+                  <div className="booking-inline-field">
+                    <label htmlFor="modal-rooms">Kamar</label>
+                    <select
+                      id="modal-rooms"
+                      value={searchParams.roomsCount}
+                      onChange={(e) => onUpdateSearchParams({ roomsCount: Number(e.target.value) })}
+                    >
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <option key={n} value={n}>{n} Kamar</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {/* Policy & Complimentary Shuttle Assurance Bar */}
+              <div className="booking-policy-strip">
+                <span><Check size={12} color="var(--emerald-ink)" /> Check-In 14:00 · Check-Out 12:00 WIB</span>
+                <span><ShieldCheck size={12} color="var(--emerald-ink)" /> Batal Gratis H-1</span>
+                <span><Bus size={12} color="var(--brand)" /> <strong>Gratis Free Shuttle</strong> Hotel/BGM ⇄ Basko City Mall</span>
+              </div>
+
               {memberProfile?.active && ratePlan !== 'member_rate' && (
                 <div className="member-quick-nudge">
                   <span>
@@ -395,7 +476,10 @@ export default function BookingModal({
                       onClick={() => setRatePlan(plan.id)}
                     >
                       <div>
-                        <span className="rate-option-name">{plan.label}</span>
+                        <span className="rate-option-name" style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                          {plan.label}
+                          {plan.badge && <em className="rate-policy-pill">{plan.badge}</em>}
+                        </span>
                         <span className="rate-option-sub">{plan.desc}</span>
                       </div>
                       <span className="rate-option-price tabular">{formatIDR(p)} / malam</span>
@@ -636,7 +720,22 @@ export default function BookingModal({
                   />
                 </div>
                 <div className="form-field full">
-                  <label htmlFor="special-req">Permintaan Khusus (Opsional)</label>
+                  <label htmlFor="special-req">Permintaan Khusus &amp; Preferensi Check-In (Opsional — Tap Cepat)</label>
+                  <div className="quick-req-chips" style={{ marginBottom: 8 }}>
+                    {QUICK_SPECIAL_REQUESTS.map((chip) => {
+                      const active = specialRequest.includes(chip);
+                      return (
+                        <button
+                          key={chip}
+                          type="button"
+                          className={`quick-req-chip ${active ? 'active' : ''}`}
+                          onClick={() => toggleQuickRequest(chip)}
+                        >
+                          {active && <Check size={11} />} {chip}
+                        </button>
+                      );
+                    })}
+                  </div>
                   <input
                     id="special-req"
                     type="text"
@@ -874,6 +973,13 @@ export default function BookingModal({
                       {formatIDR(confirmedBooking.totalPrice)}
                     </strong>
                   </div>
+                </div>
+
+                <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.14)', fontSize: 12, color: 'rgba(255,255,255,0.88)', display: 'flex', alignItems: 'center', gap: 7 }}>
+                  <Bus size={14} color="var(--gold-bright)" style={{ flexShrink: 0 }} />
+                  <span>
+                    <strong>Termasuk Basko Free Shuttle:</strong> Transportasi AC gratis terjadwal setiap 90 menit (10:00–20:30 WIB) dari Lobby Hotel / BGM ⇄ Basko City Mall.
+                  </span>
                 </div>
               </div>
 

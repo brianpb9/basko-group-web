@@ -1,7 +1,7 @@
 # Handover Lengkap — Website & Sistem Backend Basko Padang (Basko Group Sumatera Barat)
 
 **Status:** Production Live & Verified **10/10** (Frontend/UX/SEO 10/10 · Backend & Security 10/10 · Database & Tests 10/10)  
-**Last Updated:** 2026-12-29 (**Revision 25** — Enterprise HTTP Security Headers (`HSTS`, `nosniff`, `SAMEORIGIN`, `Permissions-Policy`), Sliding-Window Write/Promo Rate Limiter, Strict `/api/*` 404 JSON Guard, Admin Tab 8 `Struk & Voucher` + Atomic Receipt Fraud Revocation (`POST /api/admin/receipts/:id/revoke`), Multi-Dataset Formula-Safe CSV Exports (`/api/admin/export/:dataset`), Automated `node:test` Backend & Asset Integrity Suite (`npm test`), & Mobile Footer Concierge Clearance)  
+**Last Updated:** 2026-12-29 (**Revision 26** — Courtside-Grade BPC Padel Multi-Slot Cart Booking (`1–4 Jam` atomic Firestore transaction, 7-day date strip, equipment/coach rental add-ons, split-bill 4 pemain, WhatsApp friend invite), IHG/Accor/Traveloka Hotel Booking Flow (inline date/rooms quick-adjuster, rate policy badges, quick-tap arrival & shuttle preference chips), & **Basko Free Shuttle** Live WIB Timetable linking Grand Basko Hotel / BGM ⇄ Basko City Mall across Beranda, Hotel, Mall, Padel & FAQ Schema.org)  
 **Live Public URL:** https://basko-group-816019241839.asia-southeast1.run.app  
 **Live Staff / Admin Console:** https://basko-group-816019241839.asia-southeast1.run.app/admin *(noindex, Google Sign-In allowlist, 8 tab operasional termasuk `Promo & Logo Mall`, `Event Atrium`, & `Struk & Voucher`)*  
 **GitHub Repository:** https://github.com/brianpb9/basko-group-web (`main` branch)  

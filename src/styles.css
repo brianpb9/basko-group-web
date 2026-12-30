@@ -5406,5 +5406,463 @@ textarea {
   }
 }
 
+/* ========================================================================= */
+/* REV 26: BASKO FREE SHUTTLE BAR + COURTSIDE PADEL UX + HOTEL BOOKING FLOW  */
+/* ========================================================================= */
+
+.shuttle-shell {
+  background: linear-gradient(135deg, #0c1424 0%, #152238 100%);
+  color: #f8fafc;
+  border-radius: 18px;
+  border: 1px solid rgba(212, 169, 78, 0.32);
+  padding: 18px 20px;
+  box-shadow: 0 12px 30px rgba(11, 17, 30, 0.14);
+}
+
+.shuttle-shell.shuttle-compact {
+  padding: 16px 18px;
+}
+
+.shuttle-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.shuttle-title-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.shuttle-icon-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgba(212, 169, 78, 0.18);
+  border: 1px solid rgba(212, 169, 78, 0.45);
+  color: var(--gold-bright);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.shuttle-free-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--gold);
+  color: #0b111e;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.shuttle-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(248, 250, 252, 0.8);
+}
+
+.shuttle-heading {
+  margin: 5px 0 3px;
+  font-size: 16px;
+  font-weight: 800;
+  color: #fff;
+  line-height: 1.3;
+}
+
+.shuttle-sub {
+  margin: 0;
+  font-size: 12.5px;
+  color: rgba(226, 232, 240, 0.82);
+  line-height: 1.5;
+}
+
+.shuttle-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.shuttle-header-right .btn-outline {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.shuttle-header-right .btn-outline:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.shuttle-next-pill {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(212, 169, 78, 0.36);
+  border-radius: 12px;
+  padding: 7px 12px;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.shuttle-next-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--gold-bright);
+  font-weight: 700;
+}
+
+.shuttle-next-pill strong {
+  font-size: 15px;
+  color: #fff;
+}
+
+.shuttle-body {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  display: grid;
+  gap: 14px;
+}
+
+.shuttle-routes-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.shuttle-route-card {
+  background: #fff;
+  color: var(--ink);
+  border-radius: 14px;
+  padding: 14px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.shuttle-route-card.active {
+  border-color: var(--gold);
+}
+
+.shuttle-route-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.shuttle-route-top strong {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.shuttle-next-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: #065f46;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.shuttle-pickup {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+  margin-bottom: 10px;
+}
+
+.shuttle-times-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.shuttle-time-chip {
+  text-align: center;
+  padding: 6px 4px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.shuttle-time-chip.next {
+  background: linear-gradient(135deg, #c9973b, #e3b963);
+  border-color: #b48228;
+  color: #0b111e;
+  box-shadow: 0 3px 10px rgba(201, 151, 59, 0.35);
+}
+
+.shuttle-footer-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  padding: 10px 14px;
+}
+
+.shuttle-footer-bar div {
+  color: rgba(226, 232, 240, 0.88) !important;
+}
+
+/* Courtside-Grade Padel Booking UI */
+.courtside-date-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.courtside-date-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 8px 4px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background: #fff;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.courtside-date-pill:hover {
+  border-color: var(--gold);
+}
+
+.courtside-date-pill.active {
+  background: #0b111e;
+  border-color: var(--gold);
+  color: #fff;
+}
+
+.courtside-date-top {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.courtside-date-pill.active .courtside-date-top,
+.courtside-date-pill.active .courtside-date-mon {
+  color: var(--gold-bright);
+}
+
+.courtside-date-num {
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.courtside-date-mon {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.courtside-court-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.courtside-court-card {
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border);
+  background: #fff;
+  cursor: pointer;
+  display: grid;
+  gap: 4px;
+  transition: all 0.18s ease;
+}
+
+.courtside-court-card.active {
+  background: #0b111e;
+  border-color: var(--gold);
+  color: #fff;
+}
+
+.courtside-avail-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.courtside-court-card.active .courtside-avail-badge {
+  background: rgba(212, 169, 78, 0.22);
+  color: var(--gold-bright);
+}
+
+.padel-prime-dot {
+  font-style: normal;
+  color: var(--gold);
+  margin-left: 3px;
+  font-size: 10px;
+}
+
+.courtside-addons-box {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+
+.courtside-addon-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  background: #fff;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
+.courtside-split-bar {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-strong);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Hotel BookingModal IHG / Accor / Traveloka Inline Flow */
+.booking-inline-stay-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.booking-inline-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.booking-inline-field label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.booking-inline-field input,
+.booking-inline-field select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  padding: 7px 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  background: #fff;
+  color: var(--ink);
+}
+
+.booking-policy-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  font-size: 12px;
+  color: #14532d;
+  margin-bottom: 14px;
+}
+
+.booking-policy-strip span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.rate-policy-pill {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(212, 169, 78, 0.16);
+  color: #854d0e;
+  border: 1px solid rgba(212, 169, 78, 0.36);
+}
+
+.quick-req-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.quick-req-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: #fff;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.quick-req-chip.active {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+
+@media (max-width: 720px) {
+  .shuttle-routes-grid,
+  .courtside-court-grid,
+  .booking-inline-stay-bar {
+    grid-template-columns: 1fr;
+  }
+  .courtside-date-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 
 

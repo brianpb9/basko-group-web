@@ -39,6 +39,10 @@ export const PADANG_FAQS = [
     a: 'Pendaftaran level Classic gratis langsung melalui tombol Daftar Gratis atau Masuk Member dengan akun Google. Satu kartu berlaku di seluruh ekosistem Basko Padang: diskon kamar 5–12%, Bajamba Restaurant 15%, Nata Spa 20%, tenant F&B mall 15%, fashion 10%, Funworld 15%, BPC Padel 10%, serta 1 poin (Rp 200) setiap belanja Rp 10.000.'
   },
   {
+    q: 'Apakah tersedia transportasi gratis (Free Shuttle) dari Grand Basko Hotel / BGM ke Basko City Mall?',
+    a: 'Ya. Basko Padang menyediakan layanan Basko Free Shuttle ber-AC GRATIS (Rp 0) yang berangkat rutin setiap 90 menit: dari Lobby Grand Basko Hotel / Pintu Utama Basko Grand Mall menuju Basko City Mall (Jl. Bypass KM 9) pukul 10.00, 11.30, 13.00, 14.30, 16.00, 17.30, 19.00, dan 20.30 WIB, serta jadwal pulang dari Basko City Mall pukul 10.45 hingga 21.30 WIB (±15–20 menit). Cukup tunjukkan kunci kamar hotel, E-Voucher Booking, atau Kartu Digital Basko Privilege.'
+  },
+  {
     q: 'Apakah Grand Basko Hotel menyediakan panduan & concierge wisata Sumatera Barat?',
     a: 'Ya. Tamu dapat memanfaatkan Grand Basko Hotel sebagai basecamp strategis menuju Kawasan Bahari Mandeh (±1,5 jam), Istano Basa Pagaruyung (±2 jam), Lembah Harau & Bukittinggi (±2,5 jam), Pantai Padang (9 menit), hingga dermaga Mentawai Fast (15 menit).'
   }

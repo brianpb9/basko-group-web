@@ -304,3 +304,45 @@ test('Catalog, tenant promos, events, brand URLs & disk visual assets integrity'
   const dump = JSON.stringify({ SEED_ROOMS, SEED_MALL_PROMOS, SEED_MALL_EVENTS }).toLowerCase();
   assert.equal(dump.includes('haluan'), false, 'Catalog must not contain Haluan/Media');
 });
+
+test('Courtside multi-slot padel quote, equipment add-ons, member -10% & split-bill-4 math', async () => {
+  const { computePadelQuote, PADEL_ADDONS } = await import('../src/server/bookingService.js');
+  assert.equal(PADEL_ADDONS.length, 3);
+
+  // 2 contiguous Prime Night hours (19:00-21:00) + 2 rackets + 1 tube of balls as Member
+  const q = computePadelQuote({
+    hours: [20, 19],
+    isMember: true,
+    addons: { racket: 2, balls: 1, coach: 0 }
+  });
+  assert.equal(q.error, undefined);
+  assert.equal(q.durationHours, 2);
+  assert.equal(q.timeLabel, '19:00–21:00');
+  assert.equal(q.courtSubtotal, 700000);
+  assert.equal(q.memberDiscount, 70000);
+  assert.equal(q.addonsTotal, 2 * 45000 + 85000);
+  assert.equal(q.totalPrice, 700000 - 70000 + 175000);
+  assert.equal(q.perPlayer4, Math.ceil(q.totalPrice / 4));
+  assert.equal(q.pointsEarned, Math.floor(q.totalPrice / 10000));
+
+  // Rejects >4 hours
+  assert.ok(computePadelQuote({ hours: [16, 17, 18, 19, 20] }).error);
+});
+
+test('Basko Free Shuttle schedule & live WIB next-departure calculation', async () => {
+  const { FREE_SHUTTLE_INFO, getNextShuttleDeparture } = await import('../src/data/shuttleSchedule.js');
+  assert.equal(FREE_SHUTTLE_INFO.routes.length, 2);
+  assert.equal(FREE_SHUTTLE_INFO.fareLabel.includes('GRATIS'), true);
+
+  // At 05:15 UTC = 12:15 WIB -> next departure from Hotel/BGM (10:00, 11:30, 13:00...) must be 13:00
+  const middayUtc = new Date('2027-01-15T05:15:00Z');
+  const next1 = getNextShuttleDeparture(FREE_SHUTTLE_INFO.routes[0].departures, middayUtc);
+  assert.equal(next1.time, '13:00');
+  assert.equal(next1.isTomorrow, false);
+
+  // At 15:00 UTC = 22:00 WIB -> past last bus, wraps to tomorrow's 10:00
+  const lateUtc = new Date('2027-01-15T15:00:00Z');
+  const next2 = getNextShuttleDeparture(FREE_SHUTTLE_INFO.routes[0].departures, lateUtc);
+  assert.equal(next2.time, '10:00');
+  assert.equal(next2.isTomorrow, true);
+});
