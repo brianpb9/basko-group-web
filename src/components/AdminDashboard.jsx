@@ -20,7 +20,11 @@ import {
   Trash2,
   Upload,
   Calendar,
-  Receipt
+  Receipt,
+  Eye,
+  ArrowRight,
+  Sparkles,
+  TrendingUp
 } from 'lucide-react';
 import {
   auth,
@@ -29,6 +33,7 @@ import {
   isEmbeddedPreview
 } from '../firebase.js';
 import { SEED_TENANTS, TENANT_LOGO_PRESETS, MEDIA } from '../data/seedData.js';
+import { ADMIN_OPERATIONAL_FLOW, buildAdminPreviewOverview } from '../data/adminPreviewData.js';
 import { getTenantBrandInfo } from '../data/tenantBrands.js';
 import { apiFetch } from '../lib/api.js';
 import { formatPaymentBadge } from '../lib/voucherUtils.js';
@@ -100,6 +105,8 @@ export default function AdminDashboard({
 }) {
   const [tab, setTab] = useState('bookings');
   const [data, setData] = useState(null);
+  const [previewMode, setPreviewMode] = useState(false);
+  const [bookingStatusFilter, setBookingStatusFilter] = useState('ALL');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [forbidden, setForbidden] = useState(false);
@@ -118,9 +125,45 @@ export default function AdminDashboard({
   const [eventForm, setEventForm] = useState(EMPTY_EVENT_FORM);
   const [editingEventId, setEditingEventId] = useState('');
 
+  const isPreview = Boolean(previewMode && (!user || forbidden));
+
   const showToast = (msg) => {
     setToast(msg);
-    setTimeout(() => setToast(''), 3500);
+    setTimeout(() => setToast(''), 3800);
+  };
+
+  const hydrateEditsFromOverview = useCallback((res) => {
+    const initialEdits = {};
+    for (const r of res?.rooms || []) {
+      initialEdits[r.id] = { availableUnits: r.availableUnits, basePrice: r.basePrice };
+    }
+    setRoomEdits(initialEdits);
+    const initialMemberEdits = {};
+    for (const m of res?.members || []) {
+      const key = m.uid || m.id;
+      if (key) {
+        initialMemberEdits[key] = {
+          tier: m.tier || 'Classic',
+          points: Number(m.points) || 0
+        };
+      }
+    }
+    setMemberEdits(initialMemberEdits);
+  }, []);
+
+  const enterPreviewMode = useCallback(() => {
+    const demo = buildAdminPreviewOverview();
+    setPreviewMode(true);
+    setErrorMsg('');
+    setData(demo);
+    hydrateEditsFromOverview(demo);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [hydrateEditsFromOverview]);
+
+  const guardPreviewWrite = () => {
+    if (!isPreview) return false;
+    showToast('Mode Preview Visual (Simulasi) — Klik "Masuk Google Admin" untuk menyimpan perubahan ke Firestore.');
+    return true;
   };
 
   const loadOverview = useCallback(async () => {
@@ -130,23 +173,9 @@ export default function AdminDashboard({
     setForbidden(false);
     try {
       const res = await apiFetch('/api/admin/overview', { requireAuth: true });
+      setPreviewMode(false);
       setData(res);
-      const initialEdits = {};
-      for (const r of res.rooms || []) {
-        initialEdits[r.id] = { availableUnits: r.availableUnits, basePrice: r.basePrice };
-      }
-      setRoomEdits(initialEdits);
-      const initialMemberEdits = {};
-      for (const m of res.members || []) {
-        const key = m.uid || m.id;
-        if (key) {
-          initialMemberEdits[key] = {
-            tier: m.tier || 'Classic',
-            points: Number(m.points) || 0
-          };
-        }
-      }
-      setMemberEdits(initialMemberEdits);
+      hydrateEditsFromOverview(res);
     } catch (err) {
       if (err?.status === 403) {
         setForbidden(true);
@@ -155,16 +184,16 @@ export default function AdminDashboard({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [hydrateEditsFromOverview]);
 
   useEffect(() => {
     if (user) {
       loadOverview();
-    } else {
+    } else if (!previewMode) {
       setData(null);
       setForbidden(false);
     }
-  }, [user, loadOverview]);
+  }, [user, previewMode, loadOverview]);
 
   async function handleAdminSignIn() {
     setErrorMsg('');
@@ -188,6 +217,7 @@ export default function AdminDashboard({
   }
 
   async function handleExportCsv(dataset = 'bookings') {
+    if (guardPreviewWrite()) return;
     if (!auth.currentUser) return;
     const key = typeof dataset === 'string' && dataset ? dataset : 'bookings';
     const endpoint =
@@ -217,6 +247,7 @@ export default function AdminDashboard({
   }
 
   async function handleRevokeReceipt(receipt) {
+    if (guardPreviewWrite()) return;
     if (!receipt?.id) return;
     setBusyId(receipt.id);
     setErrorMsg('');
@@ -236,6 +267,7 @@ export default function AdminDashboard({
   }
 
   async function handleToggleShuttleBoarded(sh) {
+    if (guardPreviewWrite()) return;
     if (!sh?.id) return;
     setBusyId(sh.id);
     setErrorMsg('');
@@ -258,6 +290,7 @@ export default function AdminDashboard({
   }
 
   async function handleMarkPaid(bookingId) {
+    if (guardPreviewWrite()) return;
     setBusyId(bookingId);
     try {
       await apiFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/mark-paid`, {
@@ -274,6 +307,7 @@ export default function AdminDashboard({
   }
 
   async function handleAdminCancel(bookingId) {
+    if (guardPreviewWrite()) return;
     setBusyId(bookingId);
     try {
       await apiFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/cancel`, {
@@ -290,6 +324,7 @@ export default function AdminDashboard({
   }
 
   async function handleSaveRoom(roomId) {
+    if (guardPreviewWrite()) return;
     const ed = roomEdits[roomId];
     if (!ed) return;
     setBusyId(roomId);
@@ -314,6 +349,7 @@ export default function AdminDashboard({
 
   async function handleCreateMember(e) {
     e.preventDefault();
+    if (guardPreviewWrite()) return;
     setErrorMsg('');
     setBusyId('new-member');
     try {
@@ -344,6 +380,7 @@ export default function AdminDashboard({
   }
 
   async function handleSaveMember(uid) {
+    if (guardPreviewWrite()) return;
     const ed = memberEdits[uid];
     if (!ed || !uid) return;
     setBusyId(`member-${uid}`);
@@ -367,6 +404,7 @@ export default function AdminDashboard({
   }
 
   async function handleQuickBonusPoints(m, delta) {
+    if (guardPreviewWrite()) return;
     const uid = m.uid || m.id;
     if (!uid) return;
     setBusyId(`bonus-${uid}`);
@@ -387,6 +425,7 @@ export default function AdminDashboard({
   }
 
   async function handleInquiryStatus(inqId, nextStatus) {
+    if (guardPreviewWrite()) return;
     setBusyId(inqId);
     try {
       await apiFetch(`/api/admin/inquiries/${encodeURIComponent(inqId)}`, {
@@ -481,6 +520,7 @@ export default function AdminDashboard({
 
   async function handleSubmitMallPromo(e) {
     e.preventDefault();
+    if (guardPreviewWrite()) return;
     setBusyId('promo-form');
     setErrorMsg('');
     try {
@@ -526,6 +566,7 @@ export default function AdminDashboard({
   }
 
   async function handleToggleMallPromoActive(pr) {
+    if (guardPreviewWrite()) return;
     setBusyId(pr.id);
     try {
       await apiFetch(`/api/admin/mall-promos/${encodeURIComponent(pr.id)}`, {
@@ -544,6 +585,7 @@ export default function AdminDashboard({
   }
 
   async function handleDeleteMallPromo(pr) {
+    if (guardPreviewWrite()) return;
     setBusyId(pr.id);
     try {
       await apiFetch(`/api/admin/mall-promos/${encodeURIComponent(pr.id)}`, {
@@ -566,6 +608,7 @@ export default function AdminDashboard({
 
   async function handleSubmitMallEvent(e) {
     e.preventDefault();
+    if (guardPreviewWrite()) return;
     setBusyId('event-form');
     setErrorMsg('');
     try {
@@ -603,6 +646,7 @@ export default function AdminDashboard({
   }
 
   async function handleDeleteMallEvent(ev) {
+    if (guardPreviewWrite()) return;
     setBusyId(ev.id);
     try {
       await apiFetch(`/api/admin/mall-events/${encodeURIComponent(ev.id)}`, {
@@ -626,61 +670,142 @@ export default function AdminDashboard({
   const filteredBookings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = data?.bookings || [];
-    if (!q) return list;
-    return list.filter(
-      (b) =>
+    return list.filter((b) => {
+      if (bookingStatusFilter === 'PAID') {
+        if (b.status === 'cancelled' || b.payment?.status !== 'paid') return false;
+      } else if (bookingStatusFilter === 'PENDING') {
+        if (b.status === 'cancelled' || b.payment?.status === 'paid') return false;
+      } else if (bookingStatusFilter === 'PRECHECKIN') {
+        if (!b.preCheckIn) return false;
+      } else if (bookingStatusFilter === 'CANCELLED') {
+        if (b.status !== 'cancelled') return false;
+      }
+      if (!q) return true;
+      return (
         (b.bookingCode || '').toLowerCase().includes(q) ||
         (b.guestName || '').toLowerCase().includes(q) ||
         (b.guestEmail || '').toLowerCase().includes(q) ||
         (b.roomName || '').toLowerCase().includes(q)
-    );
-  }, [data?.bookings, searchQuery]);
+      );
+    });
+  }, [data?.bookings, searchQuery, bookingStatusFilter]);
 
-  // Unauthenticated or Non-Admin Gate
-  if (!user || forbidden) {
+  // Unauthenticated or Non-Admin Executive Split Gate (with 1-Click Read-Only Visual Preview Tour)
+  if ((!user || forbidden) && !previewMode) {
     return (
-      <main className="section">
-        <div className="container" style={{ maxWidth: 660 }}>
-          <div className="admin-gate-card">
-            <div className="admin-gate-icon">
-              <ShieldCheck size={28} />
-            </div>
-            <span className="section-kicker">Basko Padang Operations Console · 8 Modul Aktif</span>
-            <h1 style={{ margin: '6px 0 10px', fontSize: 26, fontWeight: 800 }}>
-              Dashboard Backend &amp; Reservasi
-            </h1>
-            <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.6 }}>
-              {forbidden
-                ? `Akun ${user?.email} tidak terdaftar dalam daftar staf/manajemen Basko Padang. Hubungi administrator untuk menambahkan email Anda ke ADMIN_EMAILS.`
-                : 'Backend & database Firestore Enterprise telah aktif penuh. Masuk dengan akun Google manajemen/staf Basko Padang untuk mengelola seluruh operasional:'}
-            </p>
-            <div className="admin-modules-preview-grid">
-              {BACKEND_MODULES_PREVIEW.map((mod) => (
-                <div key={mod} className="admin-module-chip">
-                  <CheckCircle2 size={14} color="#059669" style={{ flexShrink: 0 }} />
-                  <span>{mod}</span>
-                </div>
-              ))}
-            </div>
-            {errorMsg && (
-              <div className="alert-box alert-error" role="alert" style={{ textAlign: 'left', marginBottom: 16 }}>
-                <div>{errorMsg}</div>
-                {popupFallback && (
-                  <a href={getStandaloneUrl()} target="_blank" rel="noopener noreferrer" className="btn btn-outline btn-sm" style={{ marginTop: 10 }}>
-                    <ExternalLink size={14} /> Buka di Tab Baru
-                  </a>
-                )}
+      <main className="admin-gate-section">
+        <div className="container" style={{ maxWidth: 1120 }}>
+          <div className="admin-gate-split">
+            {/* LEFT: DARK OBSIDIAN-NAVY OPERATIONAL FLOW SHOWCASE */}
+            <div className="admin-gate-showcase">
+              <img
+                src={MEDIA.grandBaskoHero.primary}
+                alt=""
+                aria-hidden="true"
+                className="admin-gate-showcase-bg"
+              />
+              <div>
+                <span className="admin-cmd-pill gold" style={{ marginBottom: 12 }}>
+                  <Sparkles size={12} /> BASKO PADANG · COMMAND CENTER
+                </span>
+                <h1 style={{ margin: '0 0 8px', fontSize: 'clamp(24px, 2.8vw, 32px)', fontWeight: 800, lineHeight: 1.18, letterSpacing: '-0.02em', color: '#fff' }}>
+                  Alur Operasional Terpadu <span className="serif" style={{ color: 'var(--gold-bright)' }}>Hotel, Mall, Padel &amp; Member.</span>
+                </h1>
+                <p style={{ margin: 0, fontSize: 13.5, color: 'rgba(255,255,255,0.75)', lineHeight: 1.6 }}>
+                  Satu konsol real-time di Cloud Firestore Enterprise untuk mengontrol reservasi, pelunasan Xendit/Duitku, kartu member metal VIP, dan konten promo mall.
+                </p>
               </div>
-            )}
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
-              {!user && (
-                <button type="button" className="btn btn-primary btn-lg" onClick={handleAdminSignIn}>
-                  Masuk Google (Admin / Staf)
-                </button>
+
+              <div className="admin-gate-flow-list">
+                {ADMIN_OPERATIONAL_FLOW.map((item) => (
+                  <div key={item.step} className="admin-gate-flow-item">
+                    <span className="admin-gate-flow-num">{item.step}</span>
+                    <div>
+                      <strong>{item.title}</strong>
+                      <span>{item.desc}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="admin-gate-vip-strip">
+                <img
+                  src={MEDIA.privilegeCard.primary}
+                  alt="Kartu Metal Basko Privilege"
+                  className="admin-gate-vip-thumb"
+                />
+                <div style={{ fontSize: 12.5, lineHeight: 1.45 }}>
+                  <strong style={{ color: 'var(--gold-bright)', display: 'block' }}>
+                    Penerbitan Kartu VIP &amp; QR Kasir Aktif
+                  </strong>
+                  <span style={{ color: 'rgba(255,255,255,0.78)' }}>
+                    Kelola level Classic → Platinum, saldo poin &amp; export laporan CSV PMS 1-klik.
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* RIGHT: CRISP EXECUTIVE LOGIN & 8-MODULE READINESS CONSOLE */}
+            <div className="admin-gate-auth">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+                <div className="admin-gate-icon" style={{ marginBottom: 0 }}>
+                  <ShieldCheck size={26} />
+                </div>
+                <div>
+                  <span className="section-kicker" style={{ display: 'block', marginBottom: 2 }}>
+                    Operations Console · 8 Modul Aktif
+                  </span>
+                  <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: 'var(--ink)' }}>
+                    Masuk Dashboard Staf &amp; Admin
+                  </h2>
+                </div>
+              </div>
+
+              <p style={{ margin: '0 0 16px', fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.6 }}>
+                {forbidden
+                  ? `Akun ${user?.email} belum terdaftar di ADMIN_EMAILS Basko Padang. Anda tetap dapat melihat simulasi alur dashboard di bawah, atau hubungi admin untuk aktivasi akses staf.`
+                  : 'Masuk dengan akun Google manajemen/staf Basko Padang untuk mengelola data transaksi real-time, atau lihat preview visual 8 tab dashboard sekarang:'}
+              </p>
+
+              <div className="admin-modules-preview-grid">
+                {BACKEND_MODULES_PREVIEW.map((mod) => (
+                  <div key={mod} className="admin-module-chip">
+                    <CheckCircle2 size={14} color="#059669" style={{ flexShrink: 0 }} />
+                    <span>{mod}</span>
+                  </div>
+                ))}
+              </div>
+
+              {errorMsg && (
+                <div className="alert-box alert-error" role="alert" style={{ textAlign: 'left', marginBottom: 16 }}>
+                  <div>{errorMsg}</div>
+                  {popupFallback && (
+                    <a href={getStandaloneUrl()} target="_blank" rel="noopener noreferrer" className="btn btn-outline btn-sm" style={{ marginTop: 10 }}>
+                      <ExternalLink size={14} /> Buka di Tab Baru
+                    </a>
+                  )}
+                </div>
               )}
-              <button type="button" className="btn btn-outline" onClick={onBackHome}>
-                <ArrowLeft size={14} /> Kembali ke Beranda
-              </button>
+
+              <div style={{ display: 'grid', gap: 10 }}>
+                {!user && (
+                  <button type="button" className="btn btn-primary btn-lg" style={{ justifyContent: 'center' }} onClick={handleAdminSignIn}>
+                    <ShieldCheck size={16} /> Masuk Google (Admin / Staf)
+                  </button>
+                )}
+                <button
+                  id="admin-preview-tour-btn"
+                  type="button"
+                  className="btn btn-gold"
+                  style={{ justifyContent: 'center' }}
+                  onClick={enterPreviewMode}
+                >
+                  <Eye size={15} /> Lihat Preview Visual Dashboard (8 Tab)
+                </button>
+                <button type="button" className="btn btn-outline" style={{ justifyContent: 'center' }} onClick={onBackHome}>
+                  <ArrowLeft size={14} /> Kembali ke Beranda Basko Padang
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -690,33 +815,88 @@ export default function AdminDashboard({
 
   const stats = data?.stats || {};
   const gw = data?.gateway || {};
+  const collectionPct =
+    Number(stats.grossHotelVolume) > 0
+      ? Math.min(100, Math.round((Number(stats.paidRevenue || 0) / Number(stats.grossHotelVolume)) * 100))
+      : 0;
+  const totalIncomingFlow =
+    (stats.confirmedBookings || 0) +
+    (data?.padelBookings?.length || 0) +
+    (data?.shuttleReservations?.length || 0);
 
   return (
-    <main className="section-tight">
+    <main className="section-tight" style={{ background: '#f8fafc', minHeight: 'calc(100vh - 76px)' }}>
       <div className="container">
-        <div className="admin-header">
+        {isPreview && (
+          <div className="admin-preview-banner" role="status">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Eye size={16} />
+              <span>
+                <strong>Mode Preview Visual (Simulasi UI):</strong> Jelajahi seluruh alur 8 tab Admin. Masuk Google Admin untuk mengelola data real Firestore.
+              </span>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {!user && (
+                <button type="button" className="btn btn-primary btn-sm" onClick={handleAdminSignIn}>
+                  Masuk Google Admin
+                </button>
+              )}
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setPreviewMode(false)}>
+                Kembali ke Login
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* DARK OBSIDIAN-NAVY EXECUTIVE COMMAND BANNER */}
+        <div className="admin-cmd-banner">
           <div>
-            <span className="section-kicker">Basko Padang · Operations Backend</span>
-            <h1 style={{ margin: '4px 0 6px', fontSize: 'clamp(24px, 3vw, 34px)', fontWeight: 800, letterSpacing: '-0.02em' }}>
-              Dashboard Reservasi &amp; Pembayaran
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+              <span className="admin-cmd-pill gold">
+                <ShieldCheck size={12} /> BASKO PADANG · COMMAND CENTER
+              </span>
+              <span className="admin-cmd-pill">
+                Gateway: {gw.activeProvider === 'xendit' ? 'Xendit Live' : gw.activeProvider === 'duitku' ? 'Duitku Live' : 'Xendit / Duitku Ready'}
+              </span>
+              <span className="admin-cmd-pill">
+                PMS: {gw.pmsWebhookConfigured ? 'Webhook Aktif' : 'Firestore Outbox'}
+              </span>
+            </div>
+            <h1 style={{ margin: '0 0 4px', fontSize: 'clamp(22px, 2.8vw, 31px)', fontWeight: 800, letterSpacing: '-0.02em', color: '#fff' }}>
+              Dashboard Operasional &amp; Backend
             </h1>
-            <div style={{ fontSize: 13, color: 'var(--muted)', display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-              <span>Admin: <strong>{data?.adminEmail || user.email}</strong></span>
-              <span className="gateway-pill">
-                Gateway: {gw.activeProvider === 'xendit' ? 'Xendit Live' : gw.activeProvider === 'duitku' ? 'Duitku Live' : 'Sandbox (Xendit/Duitku Ready)'}
-              </span>
-              <span className="gateway-pill">
-                PMS Sync: {gw.pmsWebhookConfigured ? 'Webhook Aktif' : 'Firestore Outbox Ready'}
-              </span>
+            <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.72)' }}>
+              Akses aktif: <strong style={{ color: '#fff' }}>{data?.adminEmail || user?.email}</strong>
             </div>
           </div>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-outline btn-sm" onClick={loadOverview} disabled={loading}>
+            <button
+              type="button"
+              className="btn btn-gold btn-sm"
+              onClick={() => {
+                setTab('members');
+                setShowNewMemberForm(true);
+              }}
+            >
+              <Plus size={14} /> Kartu Member VIP
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)' }}
+              onClick={() => (isPreview ? enterPreviewMode() : loadOverview())}
+              disabled={loading}
+            >
               <RefreshCw size={14} /> {loading ? 'Memuat...' : 'Segarkan'}
             </button>
-            <button type="button" className="btn btn-gold btn-sm" onClick={() => handleExportCsv('bookings')}>
-              <Download size={14} /> Export CSV Hotel
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)' }}
+              onClick={() => (guardPreviewWrite() ? null : handleExportCsv('bookings'))}
+            >
+              <Download size={14} /> Export CSV
             </button>
           </div>
         </div>
@@ -734,69 +914,179 @@ export default function AdminDashboard({
           </div>
         )}
 
-        {/* Executive KPI Cards */}
+        {/* INTERACTIVE 4-STAGE VISUAL OPERATIONAL FLOW PIPELINE */}
+        <div className="admin-flow-pipeline" aria-label="Alur Kerja Operasional Admin">
+          <button
+            type="button"
+            className={`admin-flow-step-card ${tab === 'bookings' || tab === 'padel' ? 'active' : ''}`}
+            onClick={() => setTab('bookings')}
+          >
+            <div className="admin-flow-step-head">
+              <span className="admin-flow-step-badge">01 · MASUK</span>
+              <ArrowRight size={14} color="var(--gold)" />
+            </div>
+            <div className="admin-flow-step-title">Reservasi &amp; Slot Aktif</div>
+            <div className="admin-flow-step-metric tabular">
+              {totalIncomingFlow} transaksi (Hotel · Padel · Shuttle)
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className={`admin-flow-step-card ${tab === 'receipts' ? 'active' : ''}`}
+            onClick={() => setTab('receipts')}
+          >
+            <div className="admin-flow-step-head">
+              <span className="admin-flow-step-badge">02 · VERIFIKASI</span>
+              <ArrowRight size={14} color="var(--gold)" />
+            </div>
+            <div className="admin-flow-step-title">Bayar, Struk &amp; Boarding</div>
+            <div className="admin-flow-step-metric tabular">
+              {stats.mallReceiptsCount ?? 0} struk · {data?.shuttleReservations?.length || 0} shuttle
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className={`admin-flow-step-card ${tab === 'members' ? 'active' : ''}`}
+            onClick={() => setTab('members')}
+          >
+            <div className="admin-flow-step-head">
+              <span className="admin-flow-step-badge">03 · LOYALITAS</span>
+              <ArrowRight size={14} color="var(--gold)" />
+            </div>
+            <div className="admin-flow-step-title">Kartu Member VIP</div>
+            <div className="admin-flow-step-metric tabular">
+              {stats.membersCount ?? 0} member · {(stats.totalPointsIssued ?? 0).toLocaleString('id-ID')} poin
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className={`admin-flow-step-card ${tab === 'promos' || tab === 'events' || tab === 'inquiries' ? 'active' : ''}`}
+            onClick={() => setTab('promos')}
+          >
+            <div className="admin-flow-step-head">
+              <span className="admin-flow-step-badge">04 · KONTEN &amp; PMS</span>
+              <CheckCircle2 size={14} color="#059669" />
+            </div>
+            <div className="admin-flow-step-title">Promo Mall &amp; Inquiry</div>
+            <div className="admin-flow-step-metric tabular">
+              {data?.mallPromos?.length || 0} promo · {data?.inquiries?.length || 0} inquiry CRM
+            </div>
+          </button>
+        </div>
+
+        {/* EXECUTIVE KPI CARDS WITH ICON BADGES & COLLECTION METER */}
         <div className="admin-kpi-grid tabular">
           <div className="admin-kpi-card">
-            <span className="admin-kpi-label">Omzet Hotel Terkonfirmasi</span>
+            <div className="admin-kpi-head">
+              <span className="admin-kpi-label">Omzet Hotel Terkonfirmasi</span>
+              <span className="admin-kpi-icon gold"><TrendingUp size={16} /></span>
+            </div>
             <strong className="admin-kpi-val">{formatIDR(stats.grossHotelVolume)}</strong>
             <span className="admin-kpi-sub">
-              Lunas: {formatIDR(stats.paidRevenue)} · Menunggu: {formatIDR(stats.pendingRevenue)}
+              Lunas {collectionPct}% ({formatIDR(stats.paidRevenue)}) · Menunggu {formatIDR(stats.pendingRevenue)}
             </span>
+            <div className="admin-meter-track" title={`Pelunasan ${collectionPct}%`}>
+              <div className="admin-meter-fill" style={{ width: `${collectionPct}%` }} />
+            </div>
           </div>
+
           <div className="admin-kpi-card">
-            <span className="admin-kpi-label">Reservasi Kamar</span>
+            <div className="admin-kpi-head">
+              <span className="admin-kpi-label">Reservasi Kamar</span>
+              <span className="admin-kpi-icon navy"><Building2 size={16} /></span>
+            </div>
             <strong className="admin-kpi-val">{stats.confirmedBookings ?? 0} Aktif</strong>
             <span className="admin-kpi-sub">
-              Total {stats.totalBookings ?? 0} · Dibatalkan {stats.cancelledBookings ?? 0}
+              Total {stats.totalBookings ?? 0} · {stats.preCheckInsCount ?? 0} Express Pre-Check-In
             </span>
           </div>
+
           <div className="admin-kpi-card">
-            <span className="admin-kpi-label">BPC Padel Indoor Lt. 4</span>
+            <div className="admin-kpi-head">
+              <span className="admin-kpi-label">BPC Padel Indoor Lt. 4</span>
+              <span className="admin-kpi-icon emerald"><Trophy size={16} /></span>
+            </div>
             <strong className="admin-kpi-val">{stats.padelBookingsCount ?? 0} Sesi</strong>
-            <span className="admin-kpi-sub">Omzet Padel: {formatIDR(stats.padelRevenue)}</span>
+            <span className="admin-kpi-sub">
+              Omzet {formatIDR(stats.padelRevenue)} · {data?.padelWaitlist?.length || 0} waitlist
+            </span>
           </div>
+
           <div className="admin-kpi-card">
-            <span className="admin-kpi-label">Basko Privilege &amp; Mall</span>
+            <div className="admin-kpi-head">
+              <span className="admin-kpi-label">Basko Privilege &amp; Mall</span>
+              <span className="admin-kpi-icon amber"><Award size={16} /></span>
+            </div>
             <strong className="admin-kpi-val">{stats.membersCount ?? 0} Member</strong>
             <span className="admin-kpi-sub">
-              {(stats.totalPointsIssued ?? 0).toLocaleString('id-ID')} poin · {stats.mallReceiptsCount ?? 0} struk ({formatIDR(stats.mallReceiptsVolume)}) · {stats.vouchersClaimedCount ?? 0} voucher
+              {(stats.totalPointsIssued ?? 0).toLocaleString('id-ID')} poin · {stats.mallReceiptsCount ?? 0} struk ({formatIDR(stats.mallReceiptsVolume)})
             </span>
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="admin-tabs">
-          <button type="button" className={`pill ${tab === 'bookings' ? 'active' : ''}`} onClick={() => setTab('bookings')}>
-            <Building2 size={13} /> Reservasi Hotel ({data?.bookings?.length || 0})
-          </button>
-          <button type="button" className={`pill ${tab === 'rooms' ? 'active' : ''}`} onClick={() => setTab('rooms')}>
-            <Sliders size={13} /> Kuota &amp; Tarif Kamar ({data?.rooms?.length || 0})
-          </button>
-          <button type="button" className={`pill ${tab === 'padel' ? 'active' : ''}`} onClick={() => setTab('padel')}>
-            <Trophy size={13} /> Slot BPC Padel ({data?.padelBookings?.length || 0})
-          </button>
-          <button type="button" className={`pill ${tab === 'members' ? 'active' : ''}`} onClick={() => setTab('members')}>
-            <Award size={13} /> Member Privilege ({data?.members?.length || 0})
-          </button>
-          <button type="button" className={`pill ${tab === 'receipts' ? 'active' : ''}`} onClick={() => setTab('receipts')}>
-            <Receipt size={13} /> Struk &amp; Voucher ({(data?.mallReceipts?.length || 0) + (data?.vouchers?.length || 0)})
-          </button>
-          <button type="button" className={`pill ${tab === 'promos' ? 'active' : ''}`} onClick={() => setTab('promos')}>
-            <ShoppingBag size={13} /> Promo &amp; Logo Mall ({data?.mallPromos?.length || 0})
-          </button>
-          <button type="button" className={`pill ${tab === 'events' ? 'active' : ''}`} onClick={() => setTab('events')}>
-            <Calendar size={13} /> Event Atrium ({data?.mallEvents?.length || 0})
-          </button>
-          <button type="button" className={`pill ${tab === 'inquiries' ? 'active' : ''}`} onClick={() => setTab('inquiries')}>
-            <Megaphone size={13} /> Inquiry &amp; Integrasi ({data?.inquiries?.length || 0})
-          </button>
-        </div>
+        {/* 2-COLUMN COMMAND WORKSPACE: GROUPED SIDEBAR + MAIN PANE */}
+        <div className="admin-workspace-shell">
+          <aside className="admin-sidebar" aria-label="Navigasi Modul Admin">
+            <div>
+              <div className="admin-nav-group-title">Operasional Harian</div>
+              <div className="admin-nav-group-list">
+                <button type="button" className={`admin-nav-item ${tab === 'bookings' ? 'active' : ''}`} onClick={() => setTab('bookings')}>
+                  <span className="admin-nav-item-left"><Building2 size={14} /> Reservasi Hotel</span>
+                  <span className="admin-nav-count">{data?.bookings?.length || 0}</span>
+                </button>
+                <button type="button" className={`admin-nav-item ${tab === 'rooms' ? 'active' : ''}`} onClick={() => setTab('rooms')}>
+                  <span className="admin-nav-item-left"><Sliders size={14} /> Kuota &amp; Tarif</span>
+                  <span className="admin-nav-count">{data?.rooms?.length || 0}</span>
+                </button>
+                <button type="button" className={`admin-nav-item ${tab === 'padel' ? 'active' : ''}`} onClick={() => setTab('padel')}>
+                  <span className="admin-nav-item-left"><Trophy size={14} /> BPC Padel</span>
+                  <span className="admin-nav-count">{data?.padelBookings?.length || 0}</span>
+                </button>
+              </div>
+            </div>
 
+            <div>
+              <div className="admin-nav-group-title">Loyalitas &amp; Shuttle</div>
+              <div className="admin-nav-group-list">
+                <button type="button" className={`admin-nav-item ${tab === 'members' ? 'active' : ''}`} onClick={() => setTab('members')}>
+                  <span className="admin-nav-item-left"><Award size={14} /> Kartu Member VIP</span>
+                  <span className="admin-nav-count">{data?.members?.length || 0}</span>
+                </button>
+                <button type="button" className={`admin-nav-item ${tab === 'receipts' ? 'active' : ''}`} onClick={() => setTab('receipts')}>
+                  <span className="admin-nav-item-left"><Receipt size={14} /> Struk &amp; Shuttle</span>
+                  <span className="admin-nav-count">{(data?.mallReceipts?.length || 0) + (data?.shuttleReservations?.length || 0)}</span>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div className="admin-nav-group-title">Konten &amp; Integrasi</div>
+              <div className="admin-nav-group-list">
+                <button type="button" className={`admin-nav-item ${tab === 'promos' ? 'active' : ''}`} onClick={() => setTab('promos')}>
+                  <span className="admin-nav-item-left"><ShoppingBag size={14} /> Promo &amp; Logo Mall</span>
+                  <span className="admin-nav-count">{data?.mallPromos?.length || 0}</span>
+                </button>
+                <button type="button" className={`admin-nav-item ${tab === 'events' ? 'active' : ''}`} onClick={() => setTab('events')}>
+                  <span className="admin-nav-item-left"><Calendar size={14} /> Event Atrium</span>
+                  <span className="admin-nav-count">{data?.mallEvents?.length || 0}</span>
+                </button>
+                <button type="button" className={`admin-nav-item ${tab === 'inquiries' ? 'active' : ''}`} onClick={() => setTab('inquiries')}>
+                  <span className="admin-nav-item-left"><Megaphone size={14} /> Inquiry &amp; PMS</span>
+                  <span className="admin-nav-count">{data?.inquiries?.length || 0}</span>
+                </button>
+              </div>
+            </div>
+          </aside>
+
+          <div className="admin-workspace-main">
         {/* TAB 1: HOTEL RESERVATIONS & PAYMENTS */}
         {tab === 'bookings' && (
           <div className="admin-panel">
             <div className="admin-panel-toolbar">
-              <div className="search-box" style={{ maxWidth: 380 }}>
+              <div className="search-box" style={{ maxWidth: 340 }}>
                 <Search size={15} color="var(--muted)" />
                 <input
                   type="text"
@@ -805,25 +1095,47 @@ export default function AdminDashboard({
                   placeholder="Cari kode BSK, nama tamu, email, kamar..."
                 />
               </div>
-              <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-                Menampilkan {filteredBookings.length} reservasi · {stats.preCheckInsCount ?? 0} Express Pre-Check-In
-              </span>
+              <div className="admin-status-filter-row">
+                {[
+                  { id: 'ALL', label: 'Semua' },
+                  { id: 'PENDING', label: 'Menunggu Bayar' },
+                  { id: 'PAID', label: 'Lunas' },
+                  { id: 'PRECHECKIN', label: 'Pre-Check-In' },
+                  { id: 'CANCELLED', label: 'Dibatalkan' }
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    className={`pill ${bookingStatusFilter === f.id ? 'active' : ''}`}
+                    style={{ padding: '6px 12px', fontSize: 12 }}
+                    onClick={() => setBookingStatusFilter(f.id)}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {filteredBookings.length === 0 ? (
-              <div className="admin-empty">Belum ada reservasi kamar masuk di Firestore.</div>
+              <div className="admin-empty">Tidak ada reservasi kamar yang sesuai filter saat ini.</div>
             ) : (
               <div className="admin-list">
                 {filteredBookings.map((b) => {
                   const payBadge = formatPaymentBadge(b.payment, b.paymentMethod);
+                  const accentClass =
+                    b.status === 'cancelled'
+                      ? 'accent-cancelled'
+                      : payBadge.status === 'paid'
+                      ? 'accent-paid'
+                      : 'accent-pending';
                   return (
-                    <div key={b.id} className="admin-row-card">
+                    <div key={b.id} className={`admin-row-card ${accentClass}`}>
                       <div className="admin-row-top">
                         <div>
                           <strong style={{ fontSize: 15.5, color: 'var(--brand)', letterSpacing: '0.03em' }}>
                             {b.bookingCode}
                           </strong>
-                          <span style={{ marginLeft: 8, fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>
+                          <span style={{ marginLeft: 8, fontSize: 13.5, fontWeight: 800, color: 'var(--ink)' }}>
                             {b.guestName}
                           </span>
                           <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>
@@ -867,7 +1179,7 @@ export default function AdminDashboard({
                               type="button"
                               className="btn btn-gold btn-sm"
                               disabled={busyId === b.id}
-                              onClick={() => handleMarkPaid(b.id)}
+                              onClick={() => (guardPreviewWrite() ? null : handleMarkPaid(b.id))}
                             >
                               <CheckCircle2 size={13} /> {busyId === b.id ? 'Menyimpan...' : 'Tandai Lunas'}
                             </button>
@@ -876,7 +1188,7 @@ export default function AdminDashboard({
                             type="button"
                             className="btn btn-outline btn-sm"
                             disabled={busyId === b.id}
-                            onClick={() => handleAdminCancel(b.id)}
+                            onClick={() => (guardPreviewWrite() ? null : handleAdminCancel(b.id))}
                           >
                             Batalkan Reservasi
                           </button>
@@ -890,26 +1202,40 @@ export default function AdminDashboard({
           </div>
         )}
 
-        {/* TAB 2: ROOM QUOTA & RATE MANAGER */}
+        {/* TAB 2: ROOM QUOTA & RATE MANAGER (WITH ROOM PHOTO THUMBNAILS) */}
         {tab === 'rooms' && (
           <div className="admin-panel">
-            <p style={{ margin: '0 0 16px', fontSize: 13.5, color: 'var(--muted)' }}>
-              Atur kuota kamar harian (misalnya untuk musim liburan/Lebaran) dan tarif dasar — perubahan langsung aktif di halaman booking publik &amp; Firestore.
-            </p>
+            <div className="admin-panel-toolbar" style={{ marginBottom: 14 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>Kuota Kamar &amp; Tarif Harian</h3>
+                <p style={{ margin: '3px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
+                  Ubah kuota kamar dan tarif dasar — langsung tersinkron ke halaman booking publik &amp; Firestore.
+                </p>
+              </div>
+            </div>
             <div className="admin-list">
               {(data?.rooms || []).map((room) => {
                 const ed = roomEdits[room.id] || { availableUnits: room.availableUnits, basePrice: room.basePrice };
+                const quotaPct = Math.min(100, Math.round((Number(ed.availableUnits || 0) / 30) * 100));
                 return (
                   <div key={room.id} className="admin-row-card">
                     <div className="admin-room-edit-grid">
-                      <div>
-                        <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--brand)', textTransform: 'uppercase' }}>
-                          {room.propertyName}
-                        </span>
-                        <h4 style={{ margin: '2px 0', fontSize: 16, fontWeight: 800 }}>{room.name}</h4>
-                        <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                          Member -12%: {formatIDR(Math.round(Number(ed.basePrice || 0) * 0.88))} · Sarapan: {formatIDR(Number(ed.basePrice || 0) + 135000)}
-                        </span>
+                      <div className="admin-room-thumb-cell">
+                        {room.image && (
+                          <img src={room.image} alt={room.name} className="admin-room-thumb" />
+                        )}
+                        <div style={{ minWidth: 0 }}>
+                          <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--brand)', textTransform: 'uppercase' }}>
+                            {room.propertyName}
+                          </span>
+                          <h4 style={{ margin: '2px 0', fontSize: 15.5, fontWeight: 800 }}>{room.name}</h4>
+                          <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                            Member -12%: {formatIDR(Math.round(Number(ed.basePrice || 0) * 0.88))}
+                          </span>
+                          <div className="admin-meter-track" style={{ maxWidth: 180 }}>
+                            <div className="admin-meter-fill" style={{ width: `${quotaPct}%` }} />
+                          </div>
+                        </div>
                       </div>
 
                       <div className="form-field">
@@ -949,7 +1275,7 @@ export default function AdminDashboard({
                         className="btn btn-primary btn-sm"
                         style={{ alignSelf: 'end', height: 42 }}
                         disabled={busyId === room.id}
-                        onClick={() => handleSaveRoom(room.id)}
+                        onClick={() => (guardPreviewWrite() ? null : handleSaveRoom(room.id))}
                       >
                         {busyId === room.id ? 'Menyimpan...' : 'Simpan'}
                       </button>
@@ -1962,6 +2288,8 @@ export default function AdminDashboard({
             </div>
           </div>
         )}
+          </div>
+        </div>
       </div>
     </main>
   );

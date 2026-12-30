@@ -6670,5 +6670,484 @@ textarea {
   }
 }
 
+/* ========================================================================= */
+/* REV 32: EXECUTIVE ADMIN COMMAND CENTER & VISUAL OPERATIONAL FLOW          */
+/* ========================================================================= */
+.admin-gate-section {
+  padding: 40px 0 64px;
+  background: linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%);
+  min-height: calc(100vh - 76px);
+}
+
+.admin-gate-split {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 22px;
+  align-items: stretch;
+}
+
+.admin-gate-showcase {
+  position: relative;
+  border-radius: 26px;
+  overflow: hidden;
+  padding: 34px 32px;
+  background: #0b111e;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 22px;
+  box-shadow: 0 22px 48px rgba(11, 17, 30, 0.2);
+  border: 1px solid rgba(212, 169, 78, 0.28);
+}
+
+.admin-gate-showcase-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.16;
+  pointer-events: none;
+}
+
+.admin-gate-showcase > *:not(.admin-gate-showcase-bg) {
+  position: relative;
+  z-index: 1;
+}
+
+.admin-gate-flow-list {
+  display: grid;
+  gap: 10px;
+}
+
+.admin-gate-flow-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(8px);
+}
+
+.admin-gate-flow-num {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #d4a94e, #b68d40);
+  color: #0b111e;
+  font-size: 12px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.admin-gate-flow-item strong {
+  display: block;
+  font-size: 13.5px;
+  color: #ffffff;
+}
+
+.admin-gate-flow-item span {
+  display: block;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.72);
+  margin-top: 2px;
+}
+
+.admin-gate-vip-strip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(212, 169, 78, 0.1);
+  border: 1px solid rgba(212, 169, 78, 0.32);
+}
+
+.admin-gate-vip-thumb {
+  width: 82px;
+  height: 52px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid rgba(212, 169, 78, 0.55);
+  flex-shrink: 0;
+}
+
+.admin-gate-auth {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 26px;
+  padding: 34px 30px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  box-shadow: 0 18px 40px rgba(11, 17, 30, 0.08);
+}
+
+/* Preview Mode Banner */
+.admin-preview-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 16px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border: 1px solid #f59e0b;
+  color: #78350f;
+  margin-bottom: 16px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Dark Obsidian-Navy Command Header */
+.admin-cmd-banner {
+  background: radial-gradient(circle at 90% 10%, rgba(212, 169, 78, 0.18), transparent 44%),
+    linear-gradient(135deg, #0b111e 0%, #132038 60%, #0b111e 100%);
+  border: 1px solid rgba(212, 169, 78, 0.3);
+  border-radius: 24px;
+  padding: 24px 26px;
+  color: #ffffff;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+  box-shadow: 0 16px 36px rgba(11, 17, 30, 0.16);
+}
+
+.admin-cmd-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.admin-cmd-pill.gold {
+  background: rgba(212, 169, 78, 0.16);
+  border-color: rgba(212, 169, 78, 0.48);
+  color: var(--gold-bright);
+}
+
+/* 4-Stage Visual Operational Flow Pipeline */
+.admin-flow-pipeline {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.admin-flow-step-card {
+  position: relative;
+  text-align: left;
+  background: #ffffff;
+  border: 1.5px solid var(--border);
+  border-radius: 18px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.admin-flow-step-card:hover {
+  border-color: rgba(182, 141, 64, 0.65);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px rgba(11, 17, 30, 0.07);
+}
+
+.admin-flow-step-card.active {
+  border-color: var(--gold);
+  background: linear-gradient(180deg, #fffdf7 0%, #ffffff 100%);
+  box-shadow: 0 10px 24px rgba(182, 141, 64, 0.15);
+}
+
+.admin-flow-step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.admin-flow-step-badge {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--brand);
+  background: var(--brand-soft);
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.admin-flow-step-card.active .admin-flow-step-badge {
+  background: #0b111e;
+  color: var(--gold-bright);
+}
+
+.admin-flow-step-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.admin-flow-step-metric {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+/* Enhanced Executive KPI Cards with Icon Badges & Progress Bar */
+.admin-kpi-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.admin-kpi-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.admin-kpi-icon.gold {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.admin-kpi-icon.navy {
+  background: #e0e7ff;
+  color: #1e3a8a;
+}
+
+.admin-kpi-icon.emerald {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.admin-kpi-icon.amber {
+  background: #ffedd5;
+  color: #9a3412;
+}
+
+.admin-meter-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+  margin-top: 6px;
+}
+
+.admin-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #059669, #10b981);
+  transition: width 0.35s ease;
+}
+
+/* 2-Column Command Workspace Shell + Grouped Sidebar */
+.admin-workspace-shell {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.admin-sidebar {
+  position: sticky;
+  top: 90px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 14px;
+  display: grid;
+  gap: 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.admin-nav-group-title {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 0 8px 6px;
+}
+
+.admin-nav-group-list {
+  display: grid;
+  gap: 4px;
+}
+
+.admin-nav-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.16s ease;
+}
+
+.admin-nav-item:hover {
+  background: #f8fafc;
+  color: var(--ink);
+}
+
+.admin-nav-item.active {
+  background: #0b111e;
+  color: #ffffff;
+  border-color: rgba(212, 169, 78, 0.45);
+  box-shadow: 0 6px 16px rgba(11, 17, 30, 0.16);
+}
+
+.admin-nav-item-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.admin-nav-count {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: var(--ink-2);
+  flex-shrink: 0;
+}
+
+.admin-nav-item.active .admin-nav-count {
+  background: rgba(212, 169, 78, 0.22);
+  color: var(--gold-bright);
+}
+
+.admin-workspace-main {
+  min-width: 0;
+}
+
+/* Booking Row Status Accent Borders & Filter Bar */
+.admin-status-filter-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.admin-row-card.accent-paid {
+  border-left: 4px solid #10b981;
+}
+
+.admin-row-card.accent-pending {
+  border-left: 4px solid #f59e0b;
+}
+
+.admin-row-card.accent-cancelled {
+  border-left: 4px solid #ef4444;
+  opacity: 0.85;
+}
+
+/* Room Quota Thumbnail Card */
+.admin-room-thumb-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.admin-room-thumb {
+  width: 78px;
+  height: 58px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  background: #0b111e;
+}
+
+@media (max-width: 1040px) {
+  .admin-gate-split {
+    grid-template-columns: 1fr;
+  }
+  .admin-flow-pipeline {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .admin-workspace-shell {
+    grid-template-columns: 1fr;
+  }
+  .admin-sidebar {
+    position: static;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .admin-nav-group-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .admin-nav-item {
+    width: auto;
+    padding: 8px 11px;
+    font-size: 12.5px;
+    border: 1px solid var(--border);
+  }
+}
+
+@media (max-width: 640px) {
+  .admin-gate-showcase,
+  .admin-gate-auth {
+    padding: 22px 18px;
+    border-radius: 20px;
+  }
+  .admin-cmd-banner {
+    padding: 18px;
+    border-radius: 18px;
+  }
+  .admin-flow-pipeline {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .admin-flow-step-card {
+    padding: 11px 12px;
+  }
+  .admin-flow-step-title {
+    font-size: 12.5px;
+  }
+  .admin-room-thumb {
+    width: 64px;
+    height: 48px;
+  }
+}
+
 
 
