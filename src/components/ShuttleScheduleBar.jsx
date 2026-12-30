@@ -24,7 +24,8 @@ export default function ShuttleScheduleBar({ compact = false, defaultExpanded = 
   const [activeRouteId, setActiveRouteId] = useState(
     highlightOrigin === 'bcm' ? 'bcm-to-hotel' : 'hotel-to-bcm'
   );
-  const [date, setDate] = useState(initialDate || wibDate());
+  // Sesudah keberangkatan terakhir, langsung tampilkan jadwal besok.
+  const [date, setDate] = useState(() => initialDate || (FREE_SHUTTLE_INFO.routes.every((r) => getNextShuttleDeparture(r.departures).isTomorrow) ? addDays(wibDate(), 1) : wibDate()));
   const [availability, setAvailability] = useState({});
   const [selectedSlot, setSelectedSlot] = useState(null); // { routeId, time }
   const [seats, setSeats] = useState(1);

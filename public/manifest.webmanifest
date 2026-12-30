@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "Basko Lifestyle",
+  "short_name": "Basko",
+  "description": "Hotel, mal, padel, dan event Basko di Padang.",
+  "lang": "id",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0d0c09",
+  "theme_color": "#0d0c09",
+  "icons": [
+    { "src": "/images/app/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/images/app/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/images/app/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Pesan kamar", "url": "/grand-basko-hotel" },
+    { "name": "Kalender event", "url": "/event-padang" },
+    { "name": "Booking padel", "url": "/padel-padang" }
+  ]
+}
