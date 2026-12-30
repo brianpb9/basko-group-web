@@ -788,6 +788,8 @@ export default function App() {
               <div className="hero-media">
                 <SmartImage
                   src={MEDIA.grandBaskoHero.primary}
+                  srcSet={MEDIA.grandBaskoHero.srcSet}
+                  className="hotel-facade"
                   fallback={MEDIA.grandBaskoHero.fallback}
                   alt="Grand Basko Hotel & Basko Grand Mall di Kota Padang, Sumatera Barat"
                   loading="eager"
@@ -1310,6 +1312,8 @@ export default function App() {
               <div className="hero-media">
                 <SmartImage
                   src={isResortView ? MEDIA.baskoCityResort.primary : MEDIA.grandBaskoHero.primary}
+                  srcSet={isResortView ? undefined : MEDIA.grandBaskoHero.srcSet}
+                  className={isResortView ? undefined : 'hotel-facade'}
                   fallback={MEDIA.grandBaskoHero.fallback}
                   alt="Grand Basko Hotel & Basko Resort"
                 />
