@@ -1,120 +1,69 @@
-import React, { useState, useMemo } from 'react';
-import {
-  X,
-  Check,
-  Award,
-  Gift,
-  Sparkles,
-  QrCode,
-  Copy,
-  Users,
-  Calendar,
-  ShieldCheck,
-  ArrowRight,
-  ExternalLink
-} from 'lucide-react';
-import { BASKO_PRIVILEGE, MEDIA } from '../data/seedData.js';
-import { signInWithGoogle, getStandaloneUrl, isEmbeddedPreview } from '../firebase.js';
+import React, { useState } from 'react';
+import { X, Check, Award, Gift, QrCode, Users, Calendar, ArrowLeft, ArrowRight, BedDouble, LogOut, Receipt, Trophy } from 'lucide-react';
+import { BASKO_PRIVILEGE, BPC_PADEL, MEDIA } from '../data/seedData.js';
+import { MEMBER_TIERS, memberNightlyRate, PADEL_MEMBER_DISCOUNT_PCT, REFERRAL_POINTS, WELCOME_POINTS, tierRank } from '../data/membership.js';
+import { ensureSignedIn, signOutUser } from '../firebase.js';
 import { apiFetch } from '../lib/api.js';
+import { formatIDR } from '../lib/format.js';
+import { useDialog } from '../lib/useDialog.js';
+import { LifeRow } from './LifeParts.jsx';
 import QrBadge from './QrBadge.jsx';
-
-function makeMemberCode(uid, phone) {
-  const seed = (uid || phone || 'BASKO2026').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
-  const tail = (seed.slice(-4) || '8824').padStart(4, '0');
-  return `BSK-CL-${tail}`;
-}
+import SignInError from './SignInError.jsx';
 
 export default function MembershipModal({
   user,
-  bookingsCount = 0,
   initialTab = 'card',
   memberProfile,
+  rooms = [],
+  onOpenReceipt,
   onSaveProfile,
   onClose
 }) {
   const [tab, setTab] = useState(initialTab);
-  const [discountFilter, setDiscountFilter] = useState('ALL');
   const [fullName, setFullName] = useState(memberProfile?.name || user?.displayName || '');
   const [whatsapp, setWhatsapp] = useState(memberProfile?.whatsapp || '');
+  const [referral, setReferral] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [popupFallback, setPopupFallback] = useState(false);
+  const [error, setError] = useState(null);
   const [showQr, setShowQr] = useState(false);
   const [copiedRef, setCopiedRef] = useState(false);
-  const [rsvpResort, setRsvpResort] = useState(Boolean(memberProfile?.rsvpResort));
+  useDialog(onClose);
 
-  const isActiveMember = Boolean(user || memberProfile?.active);
-
-  const activeName = memberProfile?.name || user?.displayName || fullName || 'Member Basko';
+  const isActiveMember = Boolean(memberProfile?.active);
+  const activeName = memberProfile?.name || user?.displayName || 'Member Basko';
   const activeTier = memberProfile?.tier || 'Classic';
-  const memberCode = useMemo(
-    () => memberProfile?.code || makeMemberCode(user?.uid, whatsapp),
-    [memberProfile?.code, user?.uid, whatsapp]
-  );
+  const memberCode = memberProfile?.code || '';
+  const referralCode = memberProfile?.referralCode || '';
+  const currentPoints = memberProfile?.points || 0;
+  const totalNights = memberProfile?.totalNights || 0;
+  const rsvpResort = Boolean(memberProfile?.rsvpResort);
+  const nextTier = MEMBER_TIERS[tierRank(activeTier) + 1];
+  const spend = Number(memberProfile?.totalSpend) || 0;
+  const progressPct = nextTier ? Math.min(100, Math.round(Math.max(totalNights / nextTier.minNights, spend / nextTier.minSpend) * 100)) : 100;
+  const jt = (n) => (n / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 });
+  // Contoh hemat dihitung dari tarif yang sedang berlaku, bukan angka tetap.
+  const room = rooms.filter((r) => Number(r.basePrice) > 0).sort((a, b) => a.basePrice - b.basePrice)[0];
+  const roomSave = room ? room.basePrice - memberNightlyRate(room.basePrice, MEMBER_TIERS[0].name) : 0;
+  const padelBase = BPC_PADEL.sessions[0].price;
+  const padelSave = Math.round((padelBase * PADEL_MEMBER_DISCOUNT_PCT) / 100);
 
-  const referralCode = useMemo(() => memberProfile?.referralCode || `BASKO-${memberCode.slice(-4)}`, [memberProfile?.referralCode, memberCode]);
-  const currentPoints = memberProfile?.points ?? (250 + bookingsCount * 150);
-  const totalNights = memberProfile?.totalNights ?? bookingsCount;
-
-  const filteredDiscounts = useMemo(() => {
-    if (discountFilter === 'ALL') return BASKO_PRIVILEGE.discounts;
-    return BASKO_PRIVILEGE.discounts.filter((d) => d.category === discountFilter);
-  }, [discountFilter]);
-
-  async function handleJoinWithGoogle(e) {
-    if (e) e.preventDefault();
-    setErrorMsg('');
-    setPopupFallback(false);
+  async function save(body) {
+    setError(null);
     setSubmitting(true);
     try {
-      let signedUser = user;
-      if (!signedUser) {
-        signedUser = await signInWithGoogle();
-      }
-      if (signedUser) {
-        try {
-          const res = await apiFetch('/api/membership/register', {
-            method: 'POST',
-            requireAuth: true,
-            body: {
-              name: fullName.trim() || signedUser.displayName || 'Member Basko',
-              whatsapp: whatsapp.trim(),
-              rsvpResort
-            }
-          });
-          onSaveProfile?.(res.member);
-        } catch {
-          const saved = {
-            active: true,
-            name: fullName.trim() || signedUser.displayName || 'Member Basko',
-            whatsapp: whatsapp.trim(),
-            email: signedUser.email || '',
-            tier: 'Classic',
-            points: 250,
-            totalNights: 0,
-            code: makeMemberCode(signedUser.uid, whatsapp),
-            rsvpResort
-          };
-          onSaveProfile?.(saved);
-        }
-      }
+      if (!(await ensureSignedIn())) return;
+      const res = await apiFetch('/api/membership/register', { method: 'POST', requireAuth: true, body });
+      onSaveProfile?.(res.member);
     } catch (err) {
-      const code = err?.code || '';
-      if (
-        isEmbeddedPreview() ||
-        code === 'auth/popup-blocked' ||
-        code === 'auth/popup-closed-by-user' ||
-        code === 'auth/cancelled-popup-request' ||
-        code === 'auth/unauthorized-domain'
-      ) {
-        setPopupFallback(true);
-        setErrorMsg('Pop-up Google Sign-In diblokir browser. Buka halaman ini di tab baru untuk aktivasi instan.');
-      } else {
-        setErrorMsg('Gagal terhubung ke Google Sign-In. Silakan coba lagi.');
-      }
+      setError(err);
     } finally {
       setSubmitting(false);
     }
+  }
+
+  function handleJoinWithGoogle(e) {
+    e.preventDefault();
+    save({ name: fullName.trim(), whatsapp: whatsapp.trim(), referredBy: referral.trim() });
   }
 
   function handleCopyReferral() {
@@ -125,301 +74,123 @@ export default function MembershipModal({
     setTimeout(() => setCopiedRef(false), 2000);
   }
 
-  async function handleToggleRsvp() {
-    const next = !rsvpResort;
-    setRsvpResort(next);
-    if (user) {
-      try {
-        const res = await apiFetch('/api/membership/register', {
-          method: 'POST',
-          requireAuth: true,
-          body: {
-            name: activeName,
-            whatsapp: memberProfile?.whatsapp || whatsapp,
-            rsvpResort: next
-          }
-        });
-        onSaveProfile?.(res.member);
-        return;
-      } catch {
-        // fallback to local profile update
-      }
-    }
-    if (memberProfile) {
-      onSaveProfile?.({ ...memberProfile, rsvpResort: next });
-    }
-  }
+  const handleToggleRsvp = () => save({ rsvpResort: !rsvpResort });
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card member-modal-card" onClick={(e) => e.stopPropagation()}>
-        {/* Header */}
         <div className="modal-header member-modal-head">
-          <div>
-            <span className="section-kicker" style={{ marginBottom: 2, color: 'var(--gold-bright)' }}>
-              Basko Privilege · Loyalty Ekosistem
-            </span>
-            <h3 style={{ color: '#fff' }}>Satu Kartu untuk Hotel, Resort, Mall &amp; Padel</h3>
-          </div>
-          <button
-            type="button"
-            className="icon-close"
-            style={{ background: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.2)', color: '#fff' }}
-            onClick={onClose}
-            aria-label="Tutup"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        {/* Clean 3-Tab Switcher */}
-        <div className="member-modal-tabs" role="tablist">
-          <button
-            type="button"
-            className={`member-tab-btn ${tab === 'card' ? 'active' : ''}`}
-            onClick={() => setTab('card')}
-          >
-            {isActiveMember ? 'Kartu Saya' : 'Daftar & Masuk'}
-          </button>
-          <button
-            type="button"
-            className={`member-tab-btn ${tab === 'discounts' ? 'active' : ''}`}
-            onClick={() => setTab('discounts')}
-          >
-            Diskon &amp; Poin
-          </button>
-          <button
-            type="button"
-            className={`member-tab-btn ${tab === 'tiers' ? 'active' : ''}`}
-            onClick={() => setTab('tiers')}
-          >
-            4 Level &amp; Invitation
-          </button>
+          {tab !== 'card' && <button type="button" className="icon-close" onClick={() => setTab('card')} aria-label="Kembali"><ArrowLeft size={18} /></button>}
+          <h3>{tab === 'discounts' ? 'Keuntungan member' : tab === 'tiers' ? '4 level member' : isActiveMember ? 'Kartu saya' : 'Basko Privilege'}</h3>
+          <button type="button" className="icon-close" onClick={onClose} aria-label="Tutup"><X size={18} /></button>
         </div>
 
         <div className="modal-body">
-          {/* TAB 1: LOGIN / REGISTER (DINE AT HYATT + BASKO PRIVILEGE STYLE) OR DIGITAL CARD */}
-          {tab === 'card' && (
-            <div>
-              {!isActiveMember ? (
-                <div className="hyatt-auth-card">
-                  <img
-                    src={MEDIA.grandBaskoHero.primary}
-                    alt="Grand Basko Hotel Padang"
-                    className="hyatt-auth-bg"
-                  />
-                  <div className="hyatt-auth-scrim" />
-                  <div className="hyatt-auth-inner">
-                    <div className="hyatt-crest">
-                      <span className="hyatt-crest-kicker">BASKO PRIVILEGE</span>
-                      <span className="hyatt-crest-sub">PADANG · SUMATERA BARAT</span>
-                    </div>
-
-                    <div className="digital-metal-card-stage" style={{ maxWidth: 320, marginBottom: 16 }}>
-                      <img
-                        src={MEDIA.privilegeCard.primary}
-                        alt="Kartu VIP Metal Basko Privilege Padang"
-                        loading="eager"
-                      />
-                      <span className="pcard-sheen" aria-hidden="true" />
-                      <div className="digital-metal-overlay" style={{ left: 16, bottom: 13, right: 100 }}>
-                        <span className="digital-metal-code" style={{ fontSize: 11 }}>BSK · CLASSIC · VIP</span>
-                        <span className="digital-metal-holder" style={{ fontSize: 10 }}>
-                          {fullName.trim() || 'NAMA ANDA DI SINI'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <p className="hyatt-auth-lead">
-                      Gratis aktif di level <strong>Classic</strong>. Tunjukkan satu kode kasir untuk diskon &amp; poin di hotel, mall, dan BPC Padel.
-                    </p>
-
-                    {errorMsg && (
-                      <div className="alert-box alert-error" style={{ textAlign: 'left', marginBottom: 14 }}>
-                        {errorMsg}
-                        {popupFallback && (
-                          <div style={{ marginTop: 8 }}>
-                            <a href={getStandaloneUrl()} target="_blank" rel="noopener noreferrer" className="btn btn-outline btn-sm">
-                              Buka di Tab Baru <ExternalLink size={13} />
-                            </a>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    <form onSubmit={handleJoinWithGoogle} className="hyatt-auth-form">
-                      <div className="hyatt-field">
-                        <label htmlFor="member-name">Nama Lengkap</label>
-                        <input
-                          id="member-name"
-                          type="text"
-                          value={fullName}
-                          onChange={(e) => setFullName(e.target.value)}
-                          placeholder="Nama sesuai kartu member"
-                        />
-                      </div>
-                      <div className="hyatt-field">
-                        <label htmlFor="member-wa">Nomor WhatsApp (Opsional)</label>
-                        <input
-                          id="member-wa"
-                          type="tel"
-                          value={whatsapp}
-                          onChange={(e) => setWhatsapp(e.target.value)}
-                          placeholder="+62 812 xxxx xxxx"
-                        />
-                      </div>
-                      <button
-                        type="submit"
-                        className="btn btn-crimson btn-magnetic"
-                        style={{ width: '100%', padding: '13px 18px', fontSize: 14.5 }}
-                        disabled={submitting}
-                      >
-                        {submitting ? 'Menghubungkan Akun...' : 'Masuk / Daftar Gratis dengan Google'}
-                      </button>
-                    </form>
-
-                    <div className="hyatt-dual-tiles">
-                      <button type="button" className="hyatt-tile" onClick={() => setTab('discounts')}>
-                        <Gift size={18} color="#f59e0b" />
-                        <span>Lihat Semua Diskon</span>
-                      </button>
-                      <button type="button" className="hyatt-tile" onClick={() => setTab('tiers')}>
-                        <Award size={18} color="#f59e0b" />
-                        <span>Bandingkan 4 Level</span>
-                      </button>
-                    </div>
-                  </div>
+          <SignInError error={error} />
+          {tab === 'card' && !isActiveMember && (
+            <form onSubmit={handleJoinWithGoogle} className="lf-stack">
+              <div className="digital-metal-card-stage lf-join-card">
+                <img src={MEDIA.privilegeCard.primary} alt="Kartu Basko Privilege Padang" loading="eager" />
+                <span className="pcard-sheen" aria-hidden="true" />
+                <div className="digital-metal-overlay">
+                  <span className="digital-metal-code">CLASSIC</span>
+                  <span className="digital-metal-holder">{fullName.trim() || 'NAMA ANDA'}</span>
                 </div>
-              ) : (
-                <div style={{ display: 'grid', gap: 18 }}>
-                  {/* Active Real Nano Banana Physical Metal VIP Card */}
-                  {(() => {
-                    const tierMeta =
-                      activeTier === 'Platinum'
-                        ? { nextLabel: 'Level Tertinggi Basko Privilege Aktif', targetNights: 20, targetSpend: 'VIP' }
-                        : activeTier === 'Gold'
-                        ? { nextLabel: 'Menuju Level Platinum (Diskon Kamar 15%)', targetNights: 20, targetSpend: 'Rp 45 jt' }
-                        : activeTier === 'Silver'
-                        ? { nextLabel: 'Menuju Level Gold (Diskon Kamar 12%)', targetNights: 10, targetSpend: 'Rp 20 jt' }
-                        : { nextLabel: 'Menuju Level Silver (Diskon Kamar 8%)', targetNights: 4, targetSpend: 'Rp 7,5 jt' };
-                    const progressPct =
-                      activeTier === 'Platinum'
-                        ? 100
-                        : Math.min(100, Math.max(8, Math.round((totalNights / tierMeta.targetNights) * 100)));
-
-                    return (
-                      <div className="digital-member-card-photo-wrap">
-                        <div className="digital-metal-card-stage">
-                          <img
-                            src={MEDIA.privilegeCard.primary}
-                            alt={`Kartu VIP Metal Basko Privilege — ${activeName}`}
-                            loading="eager"
-                          />
-                          <span className="pcard-sheen" aria-hidden="true" />
-                          <span className="digital-metal-tier-tag">{activeTier.toUpperCase()}</span>
-                          <div className="digital-metal-overlay">
-                            <span className="digital-metal-code tabular">{memberCode}</span>
-                            <span className="digital-metal-holder">{activeName}</span>
-                          </div>
-                        </div>
-
-                        <div className="digital-member-stats-card">
-                          <div className="digital-points-row tabular">
-                            <div>
-                              <div className="digital-points-val">{currentPoints.toLocaleString('id-ID')} poin</div>
-                              <div className="digital-points-sub">
-                                Setara Rp {(currentPoints * 200).toLocaleString('id-ID')} · ID {memberCode}
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              className="btn btn-gold btn-sm btn-magnetic"
-                              onClick={() => setShowQr((v) => !v)}
-                            >
-                              <QrCode size={14} /> {showQr ? 'Tutup Kode' : 'Kode Kasir'}
-                            </button>
-                          </div>
-
-                          {showQr && (
-                            <div className="cashier-code-box">
-                              <QrBadge value={memberCode} size={74} label={`Kode Member ${memberCode}`} />
-                              <div>
-                                <strong style={{ display: 'block', fontSize: 16, color: '#0b111e', letterSpacing: '0.08em' }}>
-                                  {memberCode}
-                                </strong>
-                                <span style={{ fontSize: 12, color: '#475569' }}>
-                                  Tunjukkan di resepsionis hotel, kasir Bajamba, tenant Basko Malls, atau BPC Padel.
-                                </span>
-                              </div>
-                            </div>
-                          )}
-
-                          <div className="digital-progress-wrap">
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'rgba(255,255,255,0.75)' }}>
-                              <span>{tierMeta.nextLabel}</span>
-                              <span>
-                                {activeTier === 'Platinum'
-                                  ? `${totalNights} malam terkumpul`
-                                  : `${totalNights}/${tierMeta.targetNights} malam · ${tierMeta.targetSpend}`}
-                              </span>
-                            </div>
-                            <div className="digital-progress-track">
-                              <div className="digital-progress-fill" style={{ width: `${progressPct}%` }} />
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })()}
-
-                  {/* Quick 2x2 Member Actions (Mirrors PDF Beranda Screen) */}
-                  <div className="member-quick-grid">
-                    <button type="button" className="member-quick-box gold" onClick={() => setTab('discounts')}>
-                      <strong>Tukar Poin</strong>
-                      <span>Mulai 250 poin jadi voucher</span>
+              </div>
+              <div className="lf-join-title">
+                <h2>Hemat {formatIDR(roomSave + padelSave)}<br />di kunjungan pertama</h2>
+                <p className="lf-muted">1 malam {room?.name} + 1 jam padel pagi, sebelum pajak</p>
+              </div>
+              <div className="lf-card">
+                {room && <LifeRow icon={BedDouble} title={`Kamar hemat ${MEMBER_TIERS[0].discountPct}%`} sub={`${formatIDR(room.basePrice)} jadi ${formatIDR(room.basePrice - roomSave)}`} side={`−${roomSave.toLocaleString('id-ID')}`} />}
+                <LifeRow icon={Trophy} title={`Padel hemat ${PADEL_MEMBER_DISCOUNT_PCT}%`} sub={`${formatIDR(padelBase)} jadi ${formatIDR(padelBase - padelSave)}`} side={`−${padelSave.toLocaleString('id-ID')}`} />
+                <LifeRow icon={Gift} title="Hadiah daftar" sub="Langsung masuk" side={`+${WELCOME_POINTS} poin`} />
+              </div>
+              <div>
+                <b>Makin sering, makin hemat</b>
+                <div className="lf-tiers">
+                  {MEMBER_TIERS.map((t) => (
+                    <button key={t.name} type="button" onClick={() => setTab('tiers')} aria-label={`Level ${t.name}, kamar hemat ${t.discountPct}%`}>
+                      <small>{t.name}</small><strong>{t.discountPct}%</strong>
                     </button>
-                    <button type="button" className="member-quick-box crimson" onClick={() => setTab('discounts')}>
-                      <strong>Diskon Aktif</strong>
-                      <span>Hotel, Bajamba, Mall &amp; Padel</span>
-                    </button>
-                    <button type="button" className="member-quick-box" onClick={() => setTab('tiers')}>
-                      <strong>Invitation</strong>
-                      <span>Malam Pembukaan Basko Resort</span>
-                    </button>
-                    <button type="button" className="member-quick-box" onClick={handleCopyReferral}>
-                      <strong>Ajak Teman (+250 Poin)</strong>
-                      <span>{copiedRef ? 'Kode tersalin!' : `Kode: ${referralCode}`}</span>
-                    </button>
+                  ))}
+                </div>
+              </div>
+              <details className="lf-more">
+                <summary>Nama, WhatsApp, kode teman <small>boleh kosong</small></summary>
+                <div className="form-field">
+                  <label htmlFor="member-name">Nama di kartu</label>
+                  <input id="member-name" type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Ikut nama akun Google" />
+                </div>
+                <div className="form-field">
+                  <label htmlFor="member-wa">Nomor WhatsApp</label>
+                  <input id="member-wa" type="tel" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="+62 812 xxxx xxxx" />
+                </div>
+                <div className="form-field">
+                  <label htmlFor="member-ref">Kode ajakan teman</label>
+                  <input id="member-ref" type="text" value={referral} onChange={(e) => setReferral(e.target.value.toUpperCase())} placeholder="BASKO-XXXXXX" />
+                </div>
+              </details>
+              <div className="lf-join-cta">
+                <button type="submit" className="btn btn-gold lf-wide" disabled={submitting}>{submitting ? 'Memproses…' : 'Ambil kartu gratis'}</button>
+                <small className="lf-muted">{user ? 'Tanpa biaya bulanan.' : 'Masuk dengan akun Google. Tanpa biaya bulanan.'} <button type="button" className="lf-link" onClick={() => setTab('discounts')}>Semua keuntungan</button></small>
+              </div>
+            </form>
+          )}
+
+          {tab === 'card' && isActiveMember && (
+            <div className="lf-stack">
+              <div className="lf-black lf-points">
+                <div className="lf-points-top">
+                  <div>
+                    <small>{activeName} · {activeTier}</small>
+                    <div><strong className="tabular">{currentPoints.toLocaleString('id-ID')}</strong> poin</div>
                   </div>
+                  <button type="button" className="btn btn-gold" aria-expanded={showQr} onClick={() => setShowQr((v) => !v)}><QrCode size={17} /> {showQr ? 'Tutup' : 'Kode'}</button>
+                </div>
+                <div className="lf-bar"><i style={{ width: `${progressPct}%` }} /></div>
+                <div className="lf-points-foot">
+                  <small className="tabular">{nextTier ? `${totalNights} dari ${nextTier.minNights} malam, atau Rp ${jt(spend)} dari ${jt(nextTier.minSpend)} jt` : `${totalNights} malam`}</small>
+                  <b>{nextTier ? `Menuju ${nextTier.name} ${nextTier.discountPct}%` : 'Level tertinggi'}</b>
+                </div>
+              </div>
+
+              {showQr && (
+                <div className="lf-card lf-code">
+                  <div className="digital-metal-card-stage">
+                    <img src={MEDIA.privilegeCard.primary} alt={`Kartu Basko Privilege — ${activeName}`} loading="eager" />
+                    <span className="pcard-sheen" aria-hidden="true" />
+                    <span className="digital-metal-tier-tag">{activeTier.toUpperCase()}</span>
+                    <div className="digital-metal-overlay">
+                      <span className="digital-metal-code tabular">{memberCode}</span>
+                      <span className="digital-metal-holder">{activeName}</span>
+                    </div>
+                  </div>
+                  <QrBadge value={memberCode} size={132} label={`Kode Member ${memberCode}`} />
+                  <strong className="tabular">{memberCode}</strong>
+                  <small className="lf-muted">Tunjukkan di resepsionis hotel atau BPC Padel.</small>
                 </div>
               )}
+
+              <h2>Dapat poin lagi</h2>
+              <div className="lf-card">
+                <LifeRow icon={Receipt} title="Foto struk belanja" sub="1 poin tiap Rp 10.000" onClick={onOpenReceipt} />
+                <LifeRow icon={Users} title="Ajak teman" sub={copiedRef ? 'Kode tersalin' : `Salin kode ${referralCode}`} side={`+${REFERRAL_POINTS}`} onClick={handleCopyReferral} />
+              </div>
+              <h2>Kartu Anda</h2>
+              <div className="lf-card">
+                <LifeRow icon={Gift} title="Keuntungan" sub="Diskon, poin, penukaran" onClick={() => setTab('discounts')} />
+                <LifeRow icon={Award} title="4 level" sub="Syarat naik level" onClick={() => setTab('tiers')} />
+                <LifeRow icon={LogOut} title="Keluar" sub={user?.email} onClick={() => { signOutUser(); onClose(); }} />
+              </div>
             </div>
           )}
 
           {/* TAB 2: DISKON & POIN */}
           {tab === 'discounts' && (
             <div style={{ display: 'grid', gap: 18 }}>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {[
-                  { id: 'ALL', label: 'Semua Unit' },
-                  { id: 'Hotel', label: 'Hotel & Resort' },
-                  { id: 'Tenant', label: 'Basko Malls' },
-                  { id: 'Padel', label: 'BPC Padel & Wisata' }
-                ].map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    className={`pill ${discountFilter === f.id ? 'active' : ''}`}
-                    style={{ padding: '6px 13px', fontSize: 12.5 }}
-                    onClick={() => setDiscountFilter(f.id)}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-
               <div className="discount-list">
-                {filteredDiscounts.map((item) => (
+                {BASKO_PRIVILEGE.discounts.map((item) => (
                   <div key={item.title} className="discount-row">
                     <div className={`discount-badge ${item.tone}`}>{item.rate}</div>
                     <div style={{ flex: 1, minWidth: 0 }}>
@@ -433,19 +204,19 @@ export default function MembershipModal({
               {/* Poin & Brand Explorer Summary */}
               <div className="points-rule-grid">
                 <div className="points-rule-card">
-                  <Sparkles size={16} color="var(--gold)" />
-                  <strong>Rp 10.000 = 1 Poin (Rp 200)</strong>
-                  <span>Tukar voucher belanja, sesi padel, atau kamar mulai 250 poin.</span>
+                  <Award size={16} color="var(--gold)" />
+                  <strong>Rp 10.000 = 1 poin</strong>
+                  <span>Dari kamar, padel, dan struk belanja mal. Poin masuk setelah pembayaran atau struk diperiksa.</span>
                 </div>
                 <div className="points-rule-card">
                   <Users size={16} color="var(--brand)" />
-                  <strong>Ajak Teman · +250 Poin</strong>
-                  <span>Keduanya dapat 250 poin otomatis saat transaksi pertama.</span>
+                  <strong>Ajak teman, +{REFERRAL_POINTS} poin</strong>
+                  <span>Untuk Anda dan teman, setelah transaksi pertama teman Anda lunas.</span>
                 </div>
                 <div className="points-rule-card">
-                  <ShieldCheck size={16} color="var(--emerald-ink)" />
-                  <strong>Explorer Award (4 Unit)</strong>
-                  <span>Transaksi di Hotel, Mall, Padel &amp; Bajamba → bonus 1.000 poin.</span>
+                  <Gift size={16} color="var(--emerald-ink)" />
+                  <strong>Penukaran poin segera hadir</strong>
+                  <span>Poin tetap tersimpan. Pilihan hadiah akan diumumkan di sini.</span>
                 </div>
               </div>
             </div>
@@ -463,7 +234,7 @@ export default function MembershipModal({
                     </div>
                     <div className="tabular" style={{ textAlign: 'center' }}>
                       <strong style={{ fontSize: 18, color: 'var(--brand)', display: 'block' }}>{t.roomDiscount}</strong>
-                      <span style={{ fontSize: 11, color: 'var(--muted)' }}>Kamar</span>
+                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>Kamar</span>
                     </div>
                     <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.45 }}>
                       {t.perk}
@@ -472,62 +243,26 @@ export default function MembershipModal({
                 ))}
               </div>
 
-              {/* Exclusive Invitation Card (From PDF Page 1) */}
               <div className="invitation-card">
-                <span className="section-kicker" style={{ color: 'var(--gold-bright)', marginBottom: 4 }}>
-                  Invitation Eksklusif · Gold &amp; Platinum
-                </span>
-                <h4 style={{ margin: '0 0 6px', fontSize: 18, color: '#fff' }}>
-                  Malam Pembukaan Basko City Resort (Target Mei 2027)
-                </h4>
+                <h4 style={{ margin: '0 0 6px', fontSize: 18, color: '#fff' }}>Peresmian Basko Resort, 29 Mei 2027</h4>
                 <p style={{ margin: '0 0 14px', fontSize: 13, color: 'rgba(255,255,255,0.8)' }}>
-                  Undangan VIP untuk 2 orang + akses belanja 2 jam lebih awal sebelum obral tenant dibuka.
+                  {isActiveMember ? 'Mau diberi kabar soal acara dan pembukaan pemesanan kamar?' : 'Aktifkan kartu member dulu untuk mendaftar kabar peresmian.'}
                 </p>
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className="btn btn-gold btn-sm"
-                    onClick={handleToggleRsvp}
-                  >
-                    {rsvpResort ? (
-                      <>
-                        <Check size={14} /> Terdaftar di Daftar Undangan
-                      </>
-                    ) : (
-                      <>
-                        <Calendar size={14} /> Saya Hadir (Prioritas RSVP)
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', borderColor: 'rgba(255,255,255,0.25)' }}
-                    onClick={handleCopyReferral}
-                  >
-                    <Copy size={13} /> {copiedRef ? 'Kode Referral Disalin' : `Kode: ${referralCode}`}
-                  </button>
-                </div>
+                <button type="button" className="btn btn-gold btn-sm" disabled={submitting} onClick={isActiveMember ? handleToggleRsvp : () => setTab('card')}>
+                  {!isActiveMember ? 'Daftar member' : rsvpResort ? <><Check size={14} /> Terdaftar, ketuk untuk batal</> : <><Calendar size={14} /> Kabari saya</>}
+                </button>
               </div>
             </div>
           )}
         </div>
 
         {/* Sticky Footer CTA */}
+        {!isActiveMember && tab !== 'card' && (
         <div className="modal-footer">
-          <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-            {isActiveMember ? `Member aktif · ${memberCode}` : 'Gratis daftar · langsung aktif level Classic'}
-          </span>
-          {!isActiveMember ? (
-            <button type="button" className="btn btn-gold btn-sm" onClick={() => setTab('card')}>
-              Daftar Gratis Sekarang <ArrowRight size={14} />
-            </button>
-          ) : (
-            <button type="button" className="btn btn-night btn-sm" onClick={onClose}>
-              Selesai
-            </button>
-          )}
+          <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>Gratis, tanpa biaya bulanan</span>
+          <button type="button" className="btn btn-gold btn-sm" onClick={() => setTab('card')}>Ambil kartu <ArrowRight size={14} /></button>
         </div>
+        )}
       </div>
     </div>
   );

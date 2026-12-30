@@ -1,6 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
-  Bus,
   Clock,
   MapPin,
   ChevronDown,
@@ -10,32 +9,29 @@ import {
   Sparkles,
   CheckCircle2,
   Ticket,
-  ExternalLink,
   Copy
 } from 'lucide-react';
 import { FREE_SHUTTLE_INFO, FREE_SHUTTLE_CAPACITY, getNextShuttleDeparture } from '../data/shuttleSchedule.js';
-import { auth, signInWithGoogle, getStandaloneUrl, isEmbeddedPreview } from '../firebase.js';
+import { ensureSignedIn } from '../firebase.js';
 import { apiFetch } from '../lib/api.js';
+import { formatDate } from '../lib/format.js';
+import { addDays, wibDate } from '../lib/wib.js';
+import SignInError from './SignInError.jsx';
 import QrBadge from './QrBadge.jsx';
 
-function getTodayIso() {
-  return new Date().toISOString().slice(0, 10);
-}
-
-export default function ShuttleScheduleBar({ compact = false, defaultExpanded = false, highlightOrigin = 'hotel', user, memberProfile, onBooked }) {
+export default function ShuttleScheduleBar({ compact = false, defaultExpanded = false, highlightOrigin = 'hotel', initialDate = '', user, memberProfile, onBooked }) {
   const [expanded, setExpanded] = useState(defaultExpanded || !compact);
   const [activeRouteId, setActiveRouteId] = useState(
     highlightOrigin === 'bcm' ? 'bcm-to-hotel' : 'hotel-to-bcm'
   );
-  const [date, setDate] = useState(getTodayIso());
+  const [date, setDate] = useState(initialDate || wibDate());
   const [availability, setAvailability] = useState({});
   const [selectedSlot, setSelectedSlot] = useState(null); // { routeId, time }
   const [seats, setSeats] = useState(1);
   const [passengerName, setPassengerName] = useState(memberProfile?.name || user?.displayName || '');
   const [passengerPhone, setPassengerPhone] = useState(memberProfile?.whatsapp || '');
   const [submitting, setSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [popupFallback, setPopupFallback] = useState(false);
+  const [errorMsg, setErrorMsg] = useState(null);
   const [boardingPass, setBoardingPass] = useState(null);
   const [copiedCode, setCopiedCode] = useState(false);
 
@@ -52,7 +48,7 @@ export default function ShuttleScheduleBar({ compact = false, defaultExpanded = 
       const res = await apiFetch(`/api/shuttle/availability?date=${encodeURIComponent(targetDate)}`);
       if (res?.seatsBySlot) setAvailability(res.seatsBySlot);
     } catch {
-      // default full 14 seats gracefully
+      // sisa kursi tidak diketahui; server tetap memeriksa saat memesan
     }
   }, []);
 
@@ -72,6 +68,10 @@ export default function ShuttleScheduleBar({ compact = false, defaultExpanded = 
     'Halo Concierge Basko Padang, saya ingin konfirmasi kursi Basko Free Shuttle (Grand Basko Hotel / BGM ⇄ Basko City Mall).'
   )}`;
 
+  // Jam keberangkatan dibandingkan dengan jam Padang, bukan jam perangkat.
+  const wibNow = new Date(Date.now() + 7 * 3600 * 1000).toISOString();
+  const isPast = (time) => `${date}T${time}` <= wibNow.slice(0, 16);
+
   function getRemainingSeats(routeId, time) {
     const key = `${routeId}_${time}`;
     const booked = Number(availability[key]) || 0;
@@ -81,30 +81,11 @@ export default function ShuttleScheduleBar({ compact = false, defaultExpanded = 
   async function handleBookSeat(e) {
     e.preventDefault();
     if (!selectedSlot) return;
-    setErrorMsg('');
-    setPopupFallback(false);
+    setErrorMsg(null);
     setSubmitting(true);
     try {
-      let currentUser = auth.currentUser;
-      if (!currentUser) {
-        try {
-          currentUser = await signInWithGoogle();
-          if (!currentUser) {
-            setSubmitting(false);
-            return;
-          }
-        } catch (authErr) {
-          const code = authErr?.code || '';
-          if (isEmbeddedPreview() || code === 'auth/popup-blocked' || code === 'auth/popup-closed-by-user') {
-            setPopupFallback(true);
-            setErrorMsg('Masuk 1-klik Google diperlukan untuk menerbitkan Free Shuttle Boarding Pass.');
-          } else {
-            setErrorMsg('Gagal masuk dengan akun Google.');
-          }
-          setSubmitting(false);
-          return;
-        }
-      }
+      const currentUser = await ensureSignedIn();
+      if (!currentUser) return;
 
       const res = await apiFetch('/api/shuttle/book', {
         method: 'POST',
@@ -121,9 +102,9 @@ export default function ShuttleScheduleBar({ compact = false, defaultExpanded = 
       setBoardingPass(res.reservation);
       setSelectedSlot(null);
       loadAvailability(date);
-      onBooked?.(res.reservation, res.member);
+      onBooked?.();
     } catch (err) {
-      setErrorMsg(err?.message || 'Gagal memesan kursi Free Shuttle.');
+      setErrorMsg(err);
     } finally {
       setSubmitting(false);
     }
@@ -150,14 +131,14 @@ export default function ShuttleScheduleBar({ compact = false, defaultExpanded = 
                 <Sparkles size={11} /> {FREE_SHUTTLE_INFO.fareLabel}
               </span>
               <span className="shuttle-meta-pill">
-                <Clock size={11} /> Tiap 90 Menit · {FREE_SHUTTLE_INFO.durationLabel}
+                <Clock size={11} /> {FREE_SHUTTLE_INFO.durationLabel}
               </span>
             </div>
             <h3 className="shuttle-heading">
               Free Shuttle · Grand Basko Hotel / BGM <ArrowLeftRight size={15} style={{ display: 'inline', verticalAlign: 'middle', margin: '0 3px', color: 'var(--gold)' }} /> Basko City Mall
             </h3>
             <p className="shuttle-sub">
-              Armada Executive AC gratis · 14 kursi · Tamu Hotel, Mall, Padel &amp; Member.
+              Gratis untuk tamu hotel, pengunjung mal, pemain padel, dan member.
             </p>
           </div>
         </div>
@@ -189,17 +170,19 @@ export default function ShuttleScheduleBar({ compact = false, defaultExpanded = 
       {expanded && (
         <div className="shuttle-body">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12, color: 'rgba(226, 232, 240, 0.85)', fontWeight: 600 }}>
-              Tap jam keberangkatan di bawah untuk <strong>Pesan Kursi Gratis (1–4 Kursi)</strong> &amp; terbitkan Boarding Pass instan:
+            <span style={{ fontSize: 12, color: 'rgba(248, 244, 234, 0.85)', fontWeight: 600 }}>
+              Pilih jam keberangkatan untuk memesan 1–4 kursi:
             </span>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--gold-bright)', fontWeight: 700 }}>
               Tanggal:
               <input
                 type="date"
                 aria-label="Tanggal keberangkatan shuttle"
-                min={getTodayIso()}
+                min={wibDate()}
+                max={addDays(wibDate(), 7)}
                 value={date}
                 onChange={(e) => {
+                  if (!e.target.value) return;
                   setDate(e.target.value);
                   setSelectedSlot(null);
                 }}
@@ -239,7 +222,7 @@ export default function ShuttleScheduleBar({ compact = false, defaultExpanded = 
                         <button
                           key={time}
                           type="button"
-                          disabled={rem <= 0}
+                          disabled={rem <= 0 || isPast(time)}
                           className={`shuttle-time-chip ${isNext ? 'next' : ''} ${isChosen ? 'chosen' : ''}`}
                           onClick={(e) => {
                             e.stopPropagation();
@@ -251,7 +234,7 @@ export default function ShuttleScheduleBar({ compact = false, defaultExpanded = 
                           title={`${rem} dari ${FREE_SHUTTLE_CAPACITY} kursi tersedia`}
                         >
                           <span>{time}</span>
-                          <small className="shuttle-seat-count">{rem > 0 ? `${rem} kursi` : 'Penuh'}</small>
+                          <small className="shuttle-seat-count">{isPast(time) ? 'Lewat' : rem > 0 ? `${rem} kursi` : 'Penuh'}</small>
                         </button>
                       );
                     })}
@@ -261,16 +244,7 @@ export default function ShuttleScheduleBar({ compact = false, defaultExpanded = 
             })}
           </div>
 
-          {errorMsg && (
-            <div className="alert-box alert-error" role="alert" style={{ marginBottom: 0 }}>
-              <div>{errorMsg}</div>
-              {popupFallback && (
-                <a href={getStandaloneUrl()} target="_blank" rel="noopener noreferrer" className="btn btn-outline btn-sm" style={{ marginTop: 8 }}>
-                  <ExternalLink size={13} /> Buka di Tab Baru
-                </a>
-              )}
-            </div>
-          )}
+          <SignInError error={errorMsg} style={{ marginBottom: 0 }} />
 
           {/* Inline 1-Tap Free Seat Reservation Form */}
           {selectedSlot && selectedRouteObj && (
@@ -278,9 +252,9 @@ export default function ShuttleScheduleBar({ compact = false, defaultExpanded = 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
                 <div style={{ fontSize: 13.5, fontWeight: 800, color: '#fff' }}>
                   <Ticket size={14} style={{ display: 'inline', marginRight: 6, color: 'var(--gold-bright)', verticalAlign: 'middle' }} />
-                  Pesan Kursi Gratis: {selectedRouteObj.directionLabel} · <span style={{ color: 'var(--gold-bright)' }}>{date} ({selectedSlot.time} WIB)</span>
+                  Pesan kursi: {selectedRouteObj.directionLabel} · <span style={{ color: 'var(--gold-bright)' }}>{formatDate(date)}, {selectedSlot.time} WIB</span>
                 </div>
-                <span className="shuttle-free-pill">Rp 0 · +10 Poin</span>
+                <span className="shuttle-free-pill">Gratis</span>
               </div>
 
               <div className="shuttle-book-grid">
@@ -299,11 +273,11 @@ export default function ShuttleScheduleBar({ compact = false, defaultExpanded = 
                 />
                 <select value={seats} onChange={(e) => setSeats(Number(e.target.value))} aria-label="Jumlah kursi">
                   {[1, 2, 3, 4].map((n) => (
-                    <option key={n} value={n}>{n} Kursi (Gratis)</option>
+                    <option key={n} value={n}>{n} kursi</option>
                   ))}
                 </select>
                 <button type="submit" className="btn btn-gold btn-sm" disabled={submitting}>
-                  {submitting ? 'Menerbitkan...' : 'Terbitkan Boarding Pass'}
+                  {submitting ? 'Memproses…' : 'Pesan kursi'}
                 </button>
               </div>
             </form>
@@ -316,14 +290,14 @@ export default function ShuttleScheduleBar({ compact = false, defaultExpanded = 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
                   <QrBadge value={boardingPass.passCode} size={74} label={`QR Boarding Pass ${boardingPass.passCode}`} />
                   <div>
-                    <span style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.1em', color: '#86efac', fontWeight: 800 }}>
-                      <CheckCircle2 size={12} style={{ display: 'inline', marginRight: 4 }} /> Free Shuttle Boarding Pass Aktif
+                    <span style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.1em', color: '#86efac', fontWeight: 800 }}>
+                      <CheckCircle2 size={12} style={{ display: 'inline', marginRight: 4 }} /> Kursi shuttle terdaftar
                     </span>
                     <div style={{ fontSize: 17, fontWeight: 800, color: '#fff', marginTop: 2 }}>
                       {boardingPass.passCode} · {boardingPass.routeLabel}
                     </div>
-                    <div style={{ fontSize: 12.5, color: 'rgba(226,232,240,0.9)', marginTop: 2 }}>
-                      {boardingPass.date} pukul <strong>{boardingPass.departureTime} WIB</strong> · {boardingPass.seats} Kursi · {boardingPass.passengerName} · <strong>GRATIS (Rp 0)</strong>
+                    <div style={{ fontSize: 12.5, color: 'rgba(248, 244, 234,0.9)', marginTop: 2 }}>
+                      {formatDate(boardingPass.date)} pukul <strong>{boardingPass.departureTime} WIB</strong> · {boardingPass.seats} Kursi · {boardingPass.passengerName}
                     </div>
                   </div>
                 </div>
@@ -354,7 +328,7 @@ export default function ShuttleScheduleBar({ compact = false, defaultExpanded = 
               className="btn btn-gold btn-sm"
               style={{ flexShrink: 0 }}
             >
-              <MessageCircle size={14} /> WhatsApp Concierge
+              <MessageCircle size={14} /> Tanya via WhatsApp
             </a>
           </div>
         </div>

@@ -15,7 +15,7 @@ export default function InquiryModal({ defaultType, defaultProperty, user, onClo
   const [contactEmail, setContactEmail] = useState(user?.email || '');
   const [contactPhone, setContactPhone] = useState('');
   const [eventDate, setEventDate] = useState('');
-  const [estimatedGuests, setEstimatedGuests] = useState(300);
+  const [estimatedGuests, setEstimatedGuests] = useState('');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -88,9 +88,9 @@ export default function InquiryModal({ defaultType, defaultProperty, user, onClo
       <div className="modal-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         <div className="modal-header">
           <div>
-            <h3>Permintaan Ballroom, MICE & Leasing Mall</h3>
+            <h3>Kirim permintaan</h3>
             <div style={{ fontSize: 13, color: 'var(--muted)' }}>
-              Tim Sales & Leasing Basko Group akan menghubungi Anda dalam 1×24 jam
+              Acara, sewa gerai, atau minat Basko Resort
             </div>
           </div>
           <button type="button" className="icon-close" onClick={onClose} aria-label="Tutup">
@@ -102,9 +102,9 @@ export default function InquiryModal({ defaultType, defaultProperty, user, onClo
           {submitted ? (
             <div style={{ textAlign: 'center', padding: '24px 12px' }}>
               <CheckCircle2 size={44} color="var(--emerald-ink)" style={{ margin: '0 auto 12px' }} />
-              <h4 style={{ margin: '0 0 8px', fontSize: 20, fontWeight: 800 }}>Permintaan Berhasil Dikirim</h4>
+              <h4 style={{ margin: '0 0 8px', fontSize: 20, fontWeight: 800 }}>Permintaan tersimpan</h4>
               <p style={{ margin: '0 0 22px', color: 'var(--muted)', fontSize: 14 }}>
-                Terima kasih, {contactName}. Tim {propertyName} telah menerima permintaan Anda dan akan menghubungi melalui WhatsApp atau email.
+                Terima kasih, {contactName}. Tim kami akan menghubungi Anda lewat WhatsApp atau email.
               </p>
               <button type="button" className="btn btn-primary" onClick={onClose}>
                 Tutup
@@ -123,7 +123,7 @@ export default function InquiryModal({ defaultType, defaultProperty, user, onClo
                       className="btn btn-outline btn-sm"
                       style={{ marginTop: 10 }}
                     >
-                      <ExternalLink size={14} /> Open in Browser to Sign In
+                      <ExternalLink size={14} /> Buka di tab baru
                     </a>
                   )}
                 </div>
@@ -143,7 +143,7 @@ export default function InquiryModal({ defaultType, defaultProperty, user, onClo
                   <select id="inq-prop" value={propertyName} onChange={(e) => setPropertyName(e.target.value)}>
                     <option value="Grand Basko Hotel — Grand Ballroom">Grand Basko Hotel — Grand Ballroom</option>
                     <option value="Grand Basko Hotel — Bajamba Restaurant & Wellness">Grand Basko Hotel — Bajamba Restaurant &amp; Wellness</option>
-                    <option value="Basko City Resort — Event & Sky Lounge">Basko City Resort — Event & Sky Lounge</option>
+                    <option value="Basko Resort — Event & Minat Menginap">Basko Resort — Event & Minat Menginap</option>
                     <option value="Basko City Mall — Leasing & Atrium Event">Basko City Mall — Leasing & Atrium Event</option>
                     <option value="Basko Grand Mall — Leasing & Atrium Event">Basko Grand Mall — Leasing & Atrium Event</option>
                   </select>

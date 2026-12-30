@@ -1,38 +1,41 @@
 import express from 'express';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { initializeApp as initializeAdminApp, getApps } from 'firebase-admin/app';
-import { getAuth as getAdminAuth } from 'firebase-admin/auth';
-import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
-import { SEED_ROOMS, SEED_TENANTS, SEED_MALL_PROMOS, TENANT_LOGO_PRESETS, SEED_MALL_EVENTS } from './src/data/seedData.js';
+import {
+  SEED_ROOMS,
+  SEED_TENANTS,
+  SEED_MALL_PROMOS,
+  TENANT_LOGO_PRESETS,
+  SEED_MALL_EVENTS,
+  INACTIVE_TENANT_IDS,
+  LEGACY_SAMPLE_PROMO_IDS,
+  LEGACY_SAMPLE_EVENT_IDS
+} from './src/data/seedData.js';
+import { memberNightlyRate, PADEL_MEMBER_DISCOUNT_PCT } from './src/data/membership.js';
+import { addDays, wibDate } from './src/lib/wib.js';
+import { EVENT_PLACES } from './src/data/eventPlaces.js';
+import { cancelEventRegistration, deleteEvent, parseEventTimes, registerForEvent } from './src/server/eventFlow.js';
 import { SEO_ROUTES, SITE_ORIGIN, normalizePathname, buildJsonLd } from './src/data/seoRoutes.js';
 import {
   parseIsoDateUTC,
   calcExactNights,
-  datesOverlap,
-  generateBookingCode,
-  computeMemberTier,
-  makeMemberCode,
   PROMO_CODES,
   evaluatePromoCode,
-  computeAuthoritativeQuote,
-  validateGuestPayload,
   validateInquiryPayload,
   PADEL_COURTS,
   PADEL_HOURS,
   PADEL_ADDONS,
-  SEED_PADEL_OPEN_MATCHES,
+  LEGACY_SAMPLE_MATCH_IDS,
   getPadelHourPrice,
   computePadelQuote,
-  generatePadelCode,
-  generateShuttleCode,
-  findRoomById
+  generateShuttleCode
 } from './src/server/bookingService.js';
 import { FREE_SHUTTLE_INFO, FREE_SHUTTLE_CAPACITY } from './src/data/shuttleSchedule.js';
 import {
-  PAYMENT_CHANNELS,
   resolvePaymentChannel,
+  availableChannels,
   getGatewayConfig,
   createGatewayPayment,
   verifyXenditWebhook,
@@ -40,6 +43,30 @@ import {
   buildPmsBookingPayload,
   dispatchPmsWebhook
 } from './src/server/paymentGateway.js';
+import { createBackend, DEMO_ADMIN_EMAIL } from './src/server/backend.js';
+import { HttpError, sendError } from './src/server/errors.js';
+import {
+  HOLD_MS,
+  applyProviderEvent,
+  bookedUnitsAtPeak,
+  bookingsFrom,
+  canGuestCancel,
+  cancelBooking,
+  createBooking,
+  effectiveStatus,
+  expireIfDue,
+  isBookableProperty,
+  loadRoom,
+  openPayment,
+  quoteStay,
+  roomUnits,
+  settlePayment
+} from './src/server/bookingFlow.js';
+import { bookPadel, cancelPadel, isPastSlot, markPadelRefunded, settlePadel } from './src/server/padelFlow.js';
+import { submitReceipt, reviewReceipt } from './src/server/receiptFlow.js';
+import { applyDelta, readLoyalty, reverseLoyalty } from './src/server/loyalty.js';
+import { adjustCard, guestProfile, issueCard, registerMember } from './src/server/memberFlow.js';
+import { claimVoucher, redeemVoucher, voucherStatus } from './src/server/voucherFlow.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -47,44 +74,77 @@ const __dirname = path.dirname(__filename);
 const configPath = path.join(__dirname, 'firebase-applet-config.json');
 const firebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 
-let adminDb = null;
-let adminAuth = null;
-
-try {
-  const adminApp = getApps().length
-    ? getApps()[0]
-    : initializeAdminApp({ projectId: firebaseConfig.projectId });
-  adminDb = getAdminFirestore(adminApp, firebaseConfig.firestoreDatabaseId);
-  adminAuth = getAdminAuth(adminApp);
-} catch (err) {
-  console.warn('Firebase Admin SDK initialization deferred:', err?.message || err);
-}
+const backend = createBackend(firebaseConfig);
+const adminDb = backend.db;
+const adminAuth = backend.auth;
+const isDemo = backend.mode === 'demo';
+const holdMs = isDemo && Number(process.env.DEMO_HOLD_MS) > 0 ? Number(process.env.DEMO_HOLD_MS) : HOLD_MS;
+const publicBaseUrl = String(process.env.PUBLIC_BASE_URL || SITE_ORIGIN).replace(/\/$/, '');
 
 let catalogSynced = false;
 
+// Hanya menambah kamar/tenant yang belum ada. Harga, kuota, dan data yang sudah diubah admin tidak disentuh.
 async function syncCatalogToFirestore() {
   if (!adminDb || catalogSynced) return;
   try {
-    const validTenantIds = new Set(SEED_TENANTS.map((t) => t.id));
-    const existingSnap = await adminDb.collection('tenants').get();
-    const batch = adminDb.batch();
-    for (const doc of existingSnap.docs) {
-      if (!validTenantIds.has(doc.id)) {
-        batch.delete(doc.ref);
-      }
+    for (const [name, items] of [['rooms', SEED_ROOMS], ['tenants', SEED_TENANTS]]) {
+      const snap = await adminDb.collection(name).get();
+      const known = new Set(snap.docs.map((d) => d.id));
+      await Promise.all(
+        items
+          .filter((item) => !known.has(item.id))
+          .map((item) =>
+            adminDb.collection(name).doc(item.id).create(item).catch((err) => {
+              if (err?.code !== 6) throw err; // 6 = sudah dibuat server lain pada saat yang sama
+            })
+          )
+      );
     }
-    for (const room of SEED_ROOMS) {
-      batch.set(adminDb.collection('rooms').doc(room.id), room, { merge: true });
-    }
-    for (const tenant of SEED_TENANTS) {
-      batch.set(adminDb.collection('tenants').doc(tenant.id), tenant, { merge: true });
-    }
-    await batch.commit();
     catalogSynced = true;
-    console.log(`Synced ${SEED_ROOMS.length} rooms and ${SEED_TENANTS.length} scraped tenants into Firestore.`);
   } catch (err) {
     console.warn('Catalog sync skipped (check credentials/network):', err?.message || err);
   }
+}
+
+const adminLabelOf = (req) => req.user?.email || 'admin-api';
+const docsOf = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+const newestFirst = (key = 'createdAt') => (a, b) => String(b[key] || '').localeCompare(String(a[key] || ''));
+
+function publicRooms(rooms) {
+  return rooms
+    .filter((r) => isBookableProperty(r.propertyId))
+    .map((r) => ({ ...r, memberPrice: memberNightlyRate(r.basePrice, 'Classic') }));
+}
+
+const publicTenants = (tenants) => tenants.filter((t) => t.active !== false && !INACTIVE_TENANT_IDS.has(t.id));
+
+// Contoh lama yang belum pernah diedit admin disembunyikan dari publik.
+const isUntouchedSample = (doc, legacyIds) => legacyIds.has(doc.id) && doc.createdAt === doc.updatedAt;
+// Contoh tetap contoh sampai judulnya diganti; sekadar menyalakan/mematikan tidak menjadikannya promo asli.
+const keepsSample = (doc, legacyIds, changes) =>
+  (Boolean(doc.sample) || isUntouchedSample(doc, legacyIds)) && (changes.title === undefined || changes.title === doc.title);
+const isPublicPromo = (p) => p.active !== false && (isDemo || !p.sample) && !isUntouchedSample(p, LEGACY_SAMPLE_PROMO_IDS);
+const isPublicEvent = (e) => e.active !== false && (isDemo || !e.sample) && !isUntouchedSample(e, LEGACY_SAMPLE_EVENT_IDS);
+const byCmsOrder = (a, b) =>
+  Number(a.sortOrder ?? 99) - Number(b.sortOrder ?? 99) || String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+
+function requireDb(_req, res, next) {
+  if (!adminDb) return res.status(503).json({ error: 'Layanan sedang tidak tersedia. Coba lagi beberapa saat.' });
+  return next();
+}
+
+// Dipakai halaman yang boleh dibuka tanpa masuk, tetapi menampilkan harga member bila sudah masuk.
+async function optionalAuth(req, _res, next) {
+  const header = req.headers.authorization || '';
+  if (adminAuth && header.startsWith('Bearer ')) {
+    req.user = await adminAuth.verifyIdToken(header.slice(7).trim()).catch(() => null);
+  }
+  next();
+}
+
+function secretMatches(given, expected) {
+  const digest = (v) => crypto.createHash('sha256').update(String(v)).digest();
+  return Boolean(given && expected) && crypto.timingSafeEqual(digest(given), digest(expected));
 }
 
 async function requireAuth(req, res, next) {
@@ -105,21 +165,15 @@ async function requireAuth(req, res, next) {
   }
 }
 
-const DEFAULT_ADMIN_EMAILS = ['brianpb9@gmail.com'];
-
+// Daftar admin hanya dari pengaturan server ADMIN_EMAILS (pisahkan dengan koma). Kosong = tidak ada admin.
 function getAllowedAdminEmails() {
-  const raw = String(process.env.ADMIN_EMAILS || '').trim();
-  const list = raw
-    ? raw.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
-    : DEFAULT_ADMIN_EMAILS;
-  return new Set(list);
+  const raw = isDemo ? DEMO_ADMIN_EMAIL : process.env.ADMIN_EMAILS || '';
+  return new Set(raw.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean));
 }
 
 async function requireAdmin(req, res, next) {
   // Support automated PMS/ERP API Key if configured
-  const configuredKey = process.env.ADMIN_API_KEY;
-  const providedKey = String(req.headers['x-admin-api-key'] || '');
-  if (configuredKey && providedKey && providedKey === configuredKey) {
+  if (secretMatches(req.headers['x-admin-api-key'], process.env.ADMIN_API_KEY)) {
     req.isAdminApiKey = true;
     return next();
   }
@@ -136,7 +190,7 @@ async function requireAdmin(req, res, next) {
     const idToken = authHeader.slice(7).trim();
     const decoded = await adminAuth.verifyIdToken(idToken);
     const email = String(decoded.email || '').trim().toLowerCase();
-    if (!email || !getAllowedAdminEmails().has(email)) {
+    if (!email || decoded.email_verified !== true || !getAllowedAdminEmails().has(email)) {
       return res.status(403).json({ error: 'Akses khusus staf & manajemen Basko Padang.' });
     }
     req.user = decoded;
@@ -157,6 +211,7 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'self'; object-src 'none'; base-uri 'self'");
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -187,130 +242,113 @@ function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 30, label = 'permi
   };
 }
 
-const writeRateLimit = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 30, label: 'transaksi' });
-const promoRateLimit = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 60, label: 'pengecekan promo' });
+const limiter = (max, label) => createRateLimiter({ max: isDemo ? 5000 : max, label });
+const writeRateLimit = limiter(30, 'transaksi');
+const quoteRateLimit = limiter(200, 'pengecekan harga');
+const lookupRateLimit = limiter(20, 'pengecekan kode booking');
+const promoRateLimit = limiter(60, 'pengecekan promo');
 
-app.use('/api/bookings', (req, res, next) => (req.method === 'POST' ? writeRateLimit(req, res, next) : next()));
-app.use('/api/padel/bookings', (req, res, next) => (req.method === 'POST' ? writeRateLimit(req, res, next) : next()));
-app.use('/api/padel/open-matches', (req, res, next) => (req.method === 'POST' ? writeRateLimit(req, res, next) : next()));
-app.use('/api/shuttle/book', (req, res, next) => (req.method === 'POST' ? writeRateLimit(req, res, next) : next()));
-app.use('/api/receipts/claim', (req, res, next) => (req.method === 'POST' ? writeRateLimit(req, res, next) : next()));
-app.use('/api/vouchers/claim', (req, res, next) => (req.method === 'POST' ? writeRateLimit(req, res, next) : next()));
-app.use('/api/inquiries', (req, res, next) => (req.method === 'POST' ? writeRateLimit(req, res, next) : next()));
-app.use('/api/promo/validate', (req, res, next) => (req.method === 'POST' ? promoRateLimit(req, res, next) : next()));
+const readRateLimit = limiter(400, 'pengecekan');
+const adminKeyRateLimit = limiter(20, 'percobaan kunci admin');
+
+// Nama petugas hanya untuk admin; jawaban ke tamu dibersihkan di satu tempat.
+const STAFF_FIELDS = new Set(['verifiedBy', 'updatedBy', 'reviewedBy', 'refundedBy', 'redeemedBy', 'issuedBy', 'revokedBy', 'createdBy']);
+function withoutStaff(value) {
+  if (Array.isArray(value)) return value.map(withoutStaff);
+  if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([k]) => !STAFF_FIELDS.has(k))
+      .map(([k, v]) => [k, k === 'cancelledBy' && v !== 'guest' ? 'staff' : withoutStaff(v)])
+  );
+}
+
+app.use('/api', (req, res, next) => {
+  if (req.path.startsWith('/admin/')) {
+    const key = req.headers['x-admin-api-key'];
+    if (key && !secretMatches(key, process.env.ADMIN_API_KEY)) return adminKeyRateLimit(req, res, next);
+    return next();
+  }
+  const json = res.json.bind(res);
+  res.json = (body) => json(withoutStaff(body));
+  return next();
+});
+
+app.use('/api', (req, res, next) => {
+  if (req.method === 'GET' && !req.path.startsWith('/admin/') && req.path !== '/health') return readRateLimit(req, res, next);
+  if (req.method !== 'POST' || req.path.startsWith('/webhooks/') || req.path.startsWith('/admin/')) return next();
+  if (req.path === '/bookings/quote') return quoteRateLimit(req, res, next);
+  if (req.path === '/bookings/lookup') return lookupRateLimit(req, res, next);
+  if (req.path === '/promo/validate') return promoRateLimit(req, res, next);
+  return writeRateLimit(req, res, next);
+});
+
+// Nomor dokumen dari alamat harus berbentuk wajar; Firestore menolak '/', '.', '..', dan '__x__'.
+const isSafeDocId = (id) => /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$/.test(id) && !/^__.*__$/.test(id);
+for (const name of ['id', 'bookingId', 'roomId', 'uid']) {
+  app.param(name, (_req, res, next, value) =>
+    isSafeDocId(value) ? next() : res.status(404).json({ error: 'Data tidak ditemukan.' })
+  );
+}
 
 app.get('/api/health', (_req, res) => {
-  res.json({
-    ok: true,
-    service: 'basko-padang-web',
-    firestoreReady: Boolean(adminDb),
-    authReady: Boolean(adminAuth),
-    securityHeaders: true,
-    rateLimiting: true,
-    paymentGateway: getGatewayConfig(),
-    roomsCount: SEED_ROOMS.length,
-    tenantsCount: SEED_TENANTS.length,
-    timestamp: new Date().toISOString()
-  });
+  res.json({ ok: true, service: 'basko-padang-web', mode: backend.mode, databaseReady: Boolean(adminDb) });
 });
 
 app.get('/api/payment-methods', (_req, res) => {
+  const cfg = getGatewayConfig();
   res.json({
-    gateway: getGatewayConfig(),
-    channels: PAYMENT_CHANNELS.map(({ id, group, label, sub, badge, bookingMethod }) => ({
-      id,
-      group,
-      label,
-      sub,
-      badge,
-      bookingMethod
-    }))
+    onlinePaymentEnabled: cfg.onlinePaymentEnabled,
+    demo: isDemo,
+    channels: availableChannels(cfg).map(({ id, group, label, sub, badge, bookingMethod }) => ({ id, group, label, sub, badge, bookingMethod }))
   });
 });
 
 app.get('/api/catalog', async (_req, res) => {
-  if (!adminDb) {
-    return res.json({ rooms: SEED_ROOMS, tenants: SEED_TENANTS, source: 'fallback' });
-  }
+  const fallback = () => res.json({ rooms: publicRooms(SEED_ROOMS), tenants: publicTenants(SEED_TENANTS), source: 'fallback' });
+  if (!adminDb) return fallback();
   try {
     await syncCatalogToFirestore();
     const [roomsSnap, tenantsSnap] = await Promise.all([
       adminDb.collection('rooms').orderBy('sortOrder', 'asc').get(),
       adminDb.collection('tenants').get()
     ]);
-    const rooms = roomsSnap.empty
-      ? SEED_ROOMS
-      : roomsSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-    const tenants = tenantsSnap.empty
-      ? SEED_TENANTS
-      : tenantsSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-    return res.json({ rooms, tenants, source: 'firestore' });
+    if (roomsSnap.empty || tenantsSnap.empty) return fallback();
+    return res.json({ rooms: publicRooms(docsOf(roomsSnap)), tenants: publicTenants(docsOf(tenantsSnap)), source: 'firestore' });
   } catch (err) {
     console.warn('Catalog read fallback:', err?.message || err);
-    return res.json({ rooms: SEED_ROOMS, tenants: SEED_TENANTS, source: 'fallback' });
+    return fallback();
   }
 });
 
-// Real-time room availability across overlapping confirmed Firestore bookings
-app.get('/api/availability', async (req, res) => {
+// Sisa kamar per tanggal. Bila data tidak terbaca, jawabannya "tidak tahu" (503), bukan "tersedia".
+app.get('/api/availability', requireDb, async (req, res) => {
   const checkIn = String(req.query.checkIn || '');
   const checkOut = String(req.query.checkOut || '');
   const propertyId = String(req.query.propertyId || 'all');
-
   const nights = calcExactNights(checkIn, checkOut);
   if (!nights) {
     return res.status(400).json({ error: 'Parameter checkIn & checkOut wajib format YYYY-MM-DD dan checkOut > checkIn.' });
   }
-
-  let roomsList = SEED_ROOMS;
-  const bookedByRoom = {};
-
-  if (adminDb) {
-    try {
-      await syncCatalogToFirestore();
-      const [roomsSnap, bookingsSnap] = await Promise.all([
-        adminDb.collection('rooms').orderBy('sortOrder', 'asc').get(),
-        adminDb.collection('bookings').where('status', '==', 'confirmed').get()
-      ]);
-      if (!roomsSnap.empty) {
-        roomsList = roomsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      }
-      for (const doc of bookingsSnap.docs) {
-        const b = doc.data();
-        if (b.checkIn && b.checkOut && datesOverlap(checkIn, checkOut, b.checkIn, b.checkOut)) {
-          bookedByRoom[b.roomId] = (bookedByRoom[b.roomId] || 0) + (Number(b.roomsCount) || 1);
-        }
-      }
-    } catch (err) {
-      console.warn('Availability fallback:', err?.message || err);
-    }
+  try {
+    await syncCatalogToFirestore();
+    const [roomsSnap, bookingsSnap] = await Promise.all([
+      adminDb.collection('rooms').orderBy('sortOrder', 'asc').get(),
+      bookingsFrom(adminDb, checkIn).get()
+    ]);
+    const bookings = bookingsSnap.docs.map((d) => d.data());
+    const availability = publicRooms(docsOf(roomsSnap))
+      .filter((r) => propertyId === 'all' || r.propertyId === propertyId)
+      .map((r) => {
+        const used = bookedUnitsAtPeak(bookings.filter((b) => b.roomId === r.id), checkIn, checkOut);
+        const remainingUnits = Math.max(0, roomUnits(r) - used);
+        return { roomId: r.id, propertyId: r.propertyId, name: r.name, remainingUnits, available: remainingUnits > 0 };
+      });
+    return res.json({ checkIn, checkOut, nights, propertyId, availability });
+  } catch (err) {
+    console.error('Availability failed:', err);
+    return res.status(503).json({ error: 'Ketersediaan kamar belum bisa dicek. Coba lagi beberapa saat.' });
   }
-
-  const filtered = roomsList.filter((r) => propertyId === 'all' || r.propertyId === propertyId);
-  const availability = filtered.map((r) => {
-    const totalUnits = Number(r.availableUnits) || 1;
-    const bookedUnits = bookedByRoom[r.id] || 0;
-    const remainingUnits = Math.max(0, totalUnits - bookedUnits);
-    return {
-      roomId: r.id,
-      propertyId: r.propertyId,
-      name: r.name,
-      totalUnits,
-      bookedUnits,
-      remainingUnits,
-      available: remainingUnits > 0
-    };
-  });
-
-  return res.json({
-    checkIn,
-    checkOut,
-    nights,
-    propertyId,
-    availability,
-    rooms: availability,
-    source: adminDb ? 'firestore' : 'fallback'
-  });
 });
 
 // Public Promo & Corporate Rate catalog
@@ -330,69 +368,38 @@ app.post('/api/promo/validate', (req, res) => {
   return res.json(result);
 });
 
-// Server-authoritative booking price quote
-app.post('/api/bookings/quote', async (req, res) => {
-  const { roomId, ratePlan = 'breakfast', checkIn, checkOut, roomsCount = 1, addons = [], promoCode = '' } = req.body || {};
-  let room = findRoomById(roomId);
-  if (adminDb && roomId) {
-    try {
-      const snap = await adminDb.collection('rooms').doc(String(roomId)).get();
-      if (snap.exists) room = { id: snap.id, ...snap.data() };
-    } catch {
-      // use seed fallback
-    }
+// Harga resmi dihitung server
+app.post('/api/bookings/quote', requireDb, optionalAuth, async (req, res) => {
+  try {
+    const input = req.body || {};
+    const [room, memberSnap] = await Promise.all([
+      loadRoom((ref) => ref.get(), adminDb, input.roomId),
+      req.user ? adminDb.collection('members').doc(req.user.uid).get() : null
+    ]);
+    const { room: r, plan, ...prices } = quoteStay(room, { ratePlan: 'breakfast', roomsCount: 1, addons: [], ...input }, memberSnap?.exists ? memberSnap.data() : null);
+    return res.json({ roomId: r.id, propertyId: r.propertyId, propertyName: r.propertyName, roomName: r.name, ratePlan: plan.id, ratePlanLabel: plan.label, ...prices });
+  } catch (err) {
+    return sendError(res, err, 'Harga belum bisa dihitung.');
   }
-  const quote = computeAuthoritativeQuote({ room, ratePlan, checkIn, checkOut, roomsCount, addonIds: addons, promoCode });
-  if (quote.error) {
-    return res.status(400).json({ error: quote.error });
-  }
-  return res.json({
-    roomId: quote.room.id,
-    propertyId: quote.room.propertyId,
-    propertyName: quote.room.propertyName,
-    roomName: quote.room.name,
-    ratePlan: quote.plan.id,
-    ratePlanLabel: quote.plan.label,
-    nights: quote.nights,
-    roomsCount: quote.roomsCount,
-    nightlyRate: quote.nightlyRate,
-    roomSubtotal: quote.roomSubtotal,
-    addons: quote.addons,
-    addonsTotal: quote.addonsTotal,
-    promoCode: quote.promoCode,
-    promoLabel: quote.promoLabel,
-    promoDiscount: quote.promoDiscount,
-    subtotal: quote.subtotal,
-    discount: quote.discount,
-    taxAndService: quote.taxAndService,
-    totalPrice: quote.totalPrice,
-    pointsEarned: quote.pointsEarned
-  });
 });
 
-// Public E-Voucher verification (requires BOTH exact bookingCode AND matching guestEmail)
-app.get('/api/bookings/verify', async (req, res) => {
-  const code = String(req.query.code || '').trim().toUpperCase();
-  const email = String(req.query.email || '').trim().toLowerCase();
-  if (!code || !email) {
-    return res.status(400).json({ error: 'Masukkan kode booking (BSK-...) dan email tamu.' });
-  }
-  if (!adminDb) {
-    return res.status(503).json({ error: 'Database unavailable' });
-  }
+// Cek e-voucher tanpa masuk: kode booking DAN email harus cocok. Memakai POST supaya email tidak tercatat di alamat web.
+app.post('/api/bookings/lookup', requireDb, async (req, res) => {
+  const code = String(req.body?.code || '').trim().toUpperCase();
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!code || !email) return res.status(400).json({ error: 'Masukkan kode booking (BSK-...) dan email tamu.' });
   try {
-    const snap = await adminDb.collection('bookings').where('bookingCode', '==', code).limit(3).get();
-    const matchDoc = snap.docs.find((d) => String(d.data().guestEmail || '').trim().toLowerCase() === email);
-    if (!matchDoc) {
-      return res.status(404).json({ error: 'Reservasi tidak ditemukan. Periksa kembali kode booking dan email Anda.' });
-    }
-    const b = matchDoc.data();
-    const paySnap = await adminDb.collection('payments').doc(matchDoc.id).get().catch(() => null);
-    const pay = paySnap && paySnap.exists ? paySnap.data() : null;
+    const snap = await adminDb.collection('bookings').where('bookingCode', '==', code).get();
+    const doc = snap.docs.find((d) => String(d.data().guestEmail || '').trim().toLowerCase() === email);
+    if (!doc) throw new HttpError(404, 'Reservasi tidak ditemukan. Periksa kembali kode booking dan email Anda.');
+    const b = doc.data();
+    const paySnap = await adminDb.collection('payments').doc(doc.id).get();
+    const pay = paySnap.exists ? paySnap.data() : null;
+    const status = effectiveStatus(b);
     return res.json({
       booking: {
         bookingCode: b.bookingCode,
-        status: b.status,
+        status,
         propertyName: b.propertyName,
         roomName: b.roomName,
         ratePlanLabel: b.ratePlanLabel,
@@ -400,29 +407,22 @@ app.get('/api/bookings/verify', async (req, res) => {
         checkOut: b.checkOut,
         nights: b.nights,
         roomsCount: b.roomsCount,
-        adults: b.adults,
-        children: b.children,
-        addons: b.addons || [],
         guestName: b.guestName,
         paymentMethod: b.paymentMethod,
-        paymentStatus: pay?.status || (b.paymentMethod === 'pay_at_hotel' ? 'pay_at_hotel' : 'pending'),
+        paymentStatus: status === 'expired' ? 'expired' : pay?.status || (b.paymentMethod === 'pay_at_hotel' ? 'pay_at_hotel' : 'pending'),
         paymentChannelLabel: pay?.channelLabel || null,
-        paymentProvider: pay?.provider || null,
-        paymentReference: pay?.reference || null,
-        paidAt: pay?.paidAt || null,
-        totalPrice: b.totalPrice,
-        createdAt: b.createdAt
+        totalPrice: b.totalPrice
       }
     });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal memverifikasi kode booking.' });
+    return sendError(res, err, 'Kode booking belum bisa diperiksa.');
   }
 });
 
 // Helper: persist normalized PMS outbox event & optionally push webhook
 async function syncBookingToPms(booking, payment, eventType) {
   const payload = buildPmsBookingPayload(booking, payment, eventType);
-  const delivery = await dispatchPmsWebhook(payload);
+  const delivery = isDemo ? { delivered: false, status: 'demo' } : await dispatchPmsWebhook(payload);
   if (adminDb && booking?.id) {
     try {
       await adminDb.collection('pms_outbox').doc(booking.id).set(
@@ -444,672 +444,205 @@ async function syncBookingToPms(booking, payment, eventType) {
   return delivery;
 }
 
-// Transactional authenticated hotel/resort room booking + Basko Privilege points + Payment Gateway + PMS Sync
-app.post('/api/bookings', requireAuth, async (req, res) => {
-  if (!adminDb) {
-    return res.status(503).json({ error: 'Database unavailable' });
-  }
-  const {
-    roomId,
-    ratePlan = 'breakfast',
-    checkIn,
-    checkOut,
-    roomsCount = 1,
-    addons = [],
-    promoCode = '',
-    guestName,
-    guestEmail,
-    guestPhone,
-    specialRequest = '',
-    paymentMethod = 'pay_at_hotel',
-    paymentChannel,
-    preferredProvider,
-    adults = 2,
-    children = 0
-  } = req.body || {};
-
-  const resolvedChannel = resolvePaymentChannel(paymentChannel, paymentMethod);
-  const normalizedMethod = resolvedChannel.bookingMethod;
-
-  const guest = validateGuestPayload({
-    guestName,
-    guestEmail,
-    guestPhone,
-    specialRequest,
-    paymentMethod: normalizedMethod,
-    adults,
-    children
-  });
-  if (guest.error) {
-    return res.status(400).json({ error: guest.error });
-  }
-
+app.post('/api/bookings', requireDb, requireAuth, async (req, res) => {
   try {
+    const input = { ratePlan: 'breakfast', roomsCount: 1, addons: [], ...req.body };
+    const channel = resolvePaymentChannel(input.paymentChannel, input.paymentMethod);
+    if (!channel || !availableChannels().some((c) => c.id === channel.id)) {
+      throw new HttpError(400, 'Cara bayar ini belum tersedia. Pilih cara bayar lain.', 'channel_unavailable');
+    }
     await syncCatalogToFirestore();
-    const roomRef = adminDb.collection('rooms').doc(String(roomId || ''));
-    const memberRef = adminDb.collection('members').doc(req.user.uid);
-    const bookingsCol = adminDb.collection('bookings');
-
-    const result = await adminDb.runTransaction(async (tx) => {
-      const roomSnap = await tx.get(roomRef);
-      const room = roomSnap.exists ? { id: roomSnap.id, ...roomSnap.data() } : findRoomById(roomId);
-      const quote = computeAuthoritativeQuote({ room, ratePlan, checkIn, checkOut, roomsCount, addonIds: addons, promoCode });
-      if (quote.error) {
-        const e = new Error(quote.error);
-        e.httpStatus = 400;
-        throw e;
-      }
-
-      // Check real overlapping inventory inside transaction
-      const overlapQuery = bookingsCol.where('roomId', '==', quote.room.id).where('status', '==', 'confirmed');
-      const overlapSnap = await tx.get(overlapQuery);
-      let bookedUnits = 0;
-      for (const doc of overlapSnap.docs) {
-        const existing = doc.data();
-        if (existing.checkIn && existing.checkOut && datesOverlap(checkIn, checkOut, existing.checkIn, existing.checkOut)) {
-          bookedUnits += Number(existing.roomsCount) || 1;
-        }
-      }
-
-      const totalUnits = Number(quote.room.availableUnits) || 1;
-      const remaining = Math.max(0, totalUnits - bookedUnits);
-      if (remaining < quote.roomsCount) {
-        const e = new Error(
-          remaining === 0
-            ? `Maaf, ${quote.room.name} sudah penuh pada ${checkIn} s/d ${checkOut}. Silakan pilih tanggal atau tipe kamar lain.`
-            : `Maaf, ${quote.room.name} hanya tersisa ${remaining} kamar pada tanggal tersebut.`
-        );
-        e.httpStatus = 409;
-        throw e;
-      }
-
-      const memberSnap = await tx.get(memberRef);
-      const existingMember = memberSnap.exists ? memberSnap.data() : null;
-      const nowIso = new Date().toISOString();
-      const bookingCode = generateBookingCode();
-      const bookingRef = bookingsCol.doc();
-
-      // Exact 26-field schema matching audited firestore.rules
-      const bookingDoc = {
-        bookingCode,
-        ownerId: req.user.uid,
-        propertyId: quote.room.propertyId,
-        propertyName: quote.room.propertyName,
-        roomId: quote.room.id,
-        roomName: quote.room.name,
-        ratePlan: quote.plan.id,
-        ratePlanLabel: quote.plan.label,
-        checkIn,
-        checkOut,
-        nights: quote.nights,
-        roomsCount: quote.roomsCount,
-        adults: guest.adults,
-        children: guest.children,
-        addons: quote.addons,
-        guestName: guest.guestName,
-        guestEmail: guest.guestEmail,
-        guestPhone: guest.guestPhone,
-        specialRequest: guest.specialRequest,
-        paymentMethod: guest.paymentMethod,
-        subtotal: quote.subtotal,
-        taxAndService: quote.taxAndService,
-        discount: quote.discount,
-        totalPrice: quote.totalPrice,
-        status: 'confirmed',
-        createdAt: nowIso
-      };
-
-      const prevPoints = existingMember ? Number(existingMember.points) || 250 : 250;
-      const prevNights = existingMember ? Number(existingMember.totalNights) || 0 : 0;
-      const prevSpend = existingMember ? Number(existingMember.totalSpend) || 0 : 0;
-      const prevBookings = existingMember ? Number(existingMember.bookingsCount) || 0 : 0;
-
-      const nextPoints = prevPoints + quote.pointsEarned;
-      const nextNights = prevNights + quote.nights;
-      const nextSpend = prevSpend + quote.totalPrice;
-      const nextBookings = prevBookings + 1;
-      const nextTier = computeMemberTier(nextNights, nextSpend);
-      const memberCode = existingMember?.code || makeMemberCode(req.user.uid, guest.guestPhone);
-
-      const memberDoc = {
-        uid: req.user.uid,
-        active: true,
-        name: existingMember?.name || guest.guestName || req.user.name || 'Member Basko',
-        email: existingMember?.email || req.user.email || guest.guestEmail,
-        whatsapp: existingMember?.whatsapp || guest.guestPhone,
-        code: memberCode,
-        referralCode: existingMember?.referralCode || `BASKO-${memberCode.slice(-4)}`,
-        tier: nextTier,
-        points: nextPoints,
-        totalNights: nextNights,
-        totalSpend: nextSpend,
-        bookingsCount: nextBookings,
-        rsvpResort: Boolean(existingMember?.rsvpResort),
-        joinedAt: existingMember?.joinedAt || nowIso,
-        updatedAt: nowIso
-      };
-
-      tx.set(bookingRef, bookingDoc);
-      tx.set(memberRef, memberDoc, { merge: true });
-
-      return {
-        booking: { id: bookingRef.id, ...bookingDoc },
-        pointsEarned: quote.pointsEarned,
-        remainingAfterBooking: remaining - quote.roomsCount,
-        member: memberDoc
-      };
+    const result = await createBooking(adminDb, {
+      user: req.user,
+      input,
+      channel,
+      idempotencyKey: req.headers['idempotency-key'],
+      holdMs
     });
-
-    // Provision Payment Gateway invoice (Xendit / Duitku / Sandbox) & persist in backend-only `payments/{bookingId}`
-    let payment = null;
-    try {
-      payment = await createGatewayPayment({
-        booking: result.booking,
-        channel: resolvedChannel,
-        baseUrl: getRequestOrigin(req),
-        preferredProvider
-      });
-      await adminDb.collection('payments').doc(result.booking.id).set(payment);
-    } catch (payErr) {
-      console.warn('Payment gateway fallback:', payErr?.message || payErr);
-      payment = await createGatewayPayment({
-        booking: result.booking,
-        channel: resolvedChannel,
-        baseUrl: getRequestOrigin(req),
-        preferredProvider: 'sandbox'
-      });
-      await adminDb.collection('payments').doc(result.booking.id).set(payment).catch(() => {});
+    if (result.replayed && !['confirmed', 'pending_payment'].includes(effectiveStatus(result.booking))) {
+      throw new HttpError(409, 'Pesanan sebelumnya sudah ditutup. Silakan pesan ulang.', 'booking_closed');
     }
 
-    const pmsSync = await syncBookingToPms(result.booking, payment, 'reservation.created');
-
-    return res.status(201).json({
-      ...result,
-      payment,
-      pmsSync
-    });
+    const createInvoice = () => createGatewayPayment({ booking: result.booking, channel, baseUrl: publicBaseUrl });
+    const payment = await openPayment(adminDb, result.booking, createInvoice);
+    if (!result.replayed) await syncBookingToPms(result.booking, payment, 'reservation.created');
+    return res.status(result.replayed ? 200 : 201).json({ ...result, payment });
   } catch (err) {
-    const status = err?.httpStatus || 500;
-    return res.status(status).json({ error: err?.message || 'Gagal memproses reservasi.' });
+    return sendError(res, err, 'Reservasi belum berhasil diproses. Kamar Anda belum dipesan.');
   }
 });
 
-// Transactional booking cancellation + inventory release & loyalty points adjustment + PMS sync
-app.post('/api/bookings/:id/cancel', requireAuth, async (req, res) => {
-  if (!adminDb) {
-    return res.status(503).json({ error: 'Database unavailable' });
-  }
-  const bookingId = String(req.params.id || '').trim();
-  if (!bookingId) {
-    return res.status(400).json({ error: 'ID reservasi tidak valid.' });
-  }
-
+app.post('/api/bookings/:id/cancel', requireDb, requireAuth, async (req, res) => {
   try {
-    const bookingRef = adminDb.collection('bookings').doc(bookingId);
-    const memberRef = adminDb.collection('members').doc(req.user.uid);
-    const paymentRef = adminDb.collection('payments').doc(bookingId);
-
-    const result = await adminDb.runTransaction(async (tx) => {
-      const bookingSnap = await tx.get(bookingRef);
-      if (!bookingSnap.exists) {
-        const e = new Error('Reservasi tidak ditemukan.');
-        e.httpStatus = 404;
-        throw e;
-      }
-      const booking = bookingSnap.data();
-      if (booking.ownerId !== req.user.uid) {
-        const e = new Error('Anda tidak memiliki akses untuk membatalkan reservasi ini.');
-        e.httpStatus = 403;
-        throw e;
-      }
-      if (booking.status === 'cancelled') {
-        const e = new Error('Reservasi ini sudah dibatalkan sebelumnya.');
-        e.httpStatus = 409;
-        throw e;
-      }
-
-      const [memberSnap, paySnap] = await Promise.all([tx.get(memberRef), tx.get(paymentRef)]);
-      let updatedMember = null;
-      if (memberSnap.exists) {
-        const m = memberSnap.data();
-        const pointsToRevert = Math.floor((Number(booking.totalPrice) || 0) / 10000);
-        const nextPoints = Math.max(250, (Number(m.points) || 250) - pointsToRevert);
-        const nextNights = Math.max(0, (Number(m.totalNights) || 0) - (Number(booking.nights) || 0));
-        const nextSpend = Math.max(0, (Number(m.totalSpend) || 0) - (Number(booking.totalPrice) || 0));
-        const nextBookings = Math.max(0, (Number(m.bookingsCount) || 0) - 1);
-        updatedMember = {
-          ...m,
-          points: nextPoints,
-          totalNights: nextNights,
-          totalSpend: nextSpend,
-          bookingsCount: nextBookings,
-          tier: computeMemberTier(nextNights, nextSpend),
-          updatedAt: new Date().toISOString()
-        };
-        tx.set(memberRef, updatedMember, { merge: true });
-      }
-
-      let updatedPayment = paySnap.exists ? paySnap.data() : null;
-      if (updatedPayment && updatedPayment.status !== 'paid') {
-        updatedPayment = { ...updatedPayment, status: 'cancelled', updatedAt: new Date().toISOString() };
-        tx.set(paymentRef, updatedPayment, { merge: true });
-      }
-
-      tx.update(bookingRef, { status: 'cancelled' });
-      return {
-        booking: { id: bookingSnap.id, ...booking, status: 'cancelled' },
-        member: updatedMember,
-        payment: updatedPayment
-      };
-    });
-
+    const result = await cancelBooking(adminDb, { bookingId: req.params.id, uid: req.user.uid });
     await syncBookingToPms(result.booking, result.payment, 'reservation.cancelled');
     return res.json(result);
   } catch (err) {
-    const status = err?.httpStatus || 500;
-    return res.status(status).json({ error: err?.message || 'Gagal membatalkan reservasi.' });
+    return sendError(res, err, 'Gagal membatalkan reservasi.');
   }
 });
 
-// Poll payment status for a specific booking (owner-verified)
-app.get('/api/payments/:bookingId', requireAuth, async (req, res) => {
-  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
-  const bookingId = String(req.params.bookingId || '').trim();
+app.get('/api/payments/:bookingId', requireDb, requireAuth, async (req, res) => {
   try {
+    const bookingId = req.params.bookingId;
+    const found = await adminDb.collection('bookings').doc(bookingId).get();
+    if (!found.exists || found.data().ownerId !== req.user.uid) throw new HttpError(404, 'Data pembayaran tidak ditemukan.');
+    const booking = await expireIfDue(adminDb, bookingId);
     const paySnap = await adminDb.collection('payments').doc(bookingId).get();
-    if (!paySnap.exists) return res.status(404).json({ error: 'Data pembayaran tidak ditemukan.' });
-    const payment = paySnap.data();
-    if (payment.ownerId !== req.user.uid) return res.status(403).json({ error: 'Akses ditolak.' });
-    return res.json({ payment });
+    return res.json({ booking, payment: paySnap.exists ? paySnap.data() : null });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal memuat status pembayaran.' });
+    return sendError(res, err, 'Gagal memuat status pembayaran.');
   }
 });
 
-// Sandbox instant payment confirmation (ONLY permitted when payment.sandboxMode === true)
-app.post('/api/payments/:bookingId/simulate-paid', requireAuth, async (req, res) => {
-  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
-  const bookingId = String(req.params.bookingId || '').trim();
+// Hanya ada di mode demo. Di situs asli alamat ini tidak terdaftar sama sekali.
+if (isDemo) {
+  app.post('/api/payments/:bookingId/simulate-paid', requireAuth, async (req, res) => {
+    try {
+      const found = await adminDb.collection('bookings').doc(req.params.bookingId).get();
+      if (!found.exists || found.data().ownerId !== req.user.uid) throw new HttpError(404, 'Tagihan tidak ditemukan.');
+      if (effectiveStatus(found.data()) !== 'pending_payment') throw new HttpError(409, 'Reservasi ini tidak sedang menunggu pembayaran.');
+      return res.json(await settlePayment(adminDb, { bookingId: req.params.bookingId }));
+    } catch (err) {
+      return sendError(res, err, 'Simulasi gagal.');
+    }
+  });
+}
+
+async function handleProviderEvent(res, event) {
   try {
-    const payRef = adminDb.collection('payments').doc(bookingId);
-    const bookingRef = adminDb.collection('bookings').doc(bookingId);
-    const [paySnap, bookingSnap] = await Promise.all([payRef.get(), bookingRef.get()]);
-    if (!paySnap.exists || !bookingSnap.exists) {
-      return res.status(404).json({ error: 'Invoice pembayaran tidak ditemukan.' });
+    if (!event.bookingCode) throw new HttpError(400, 'Kode pesanan kosong.');
+    const result = await applyProviderEvent(adminDb, event);
+    if (result.changed && result.booking) {
+      const name = result.payment.status === 'paid' ? 'payment.settled' : `payment.${result.payment.status}`;
+      await syncBookingToPms(result.booking, result.payment, name);
     }
-    const payment = paySnap.data();
-    const booking = { id: bookingSnap.id, ...bookingSnap.data() };
-    if (payment.ownerId !== req.user.uid) {
-      return res.status(403).json({ error: 'Anda tidak berwenang mengubah invoice ini.' });
-    }
-    if (!payment.sandboxMode) {
-      return res.status(403).json({ error: 'Simulasi pembayaran hanya tersedia pada mode sandbox.' });
-    }
-    if (booking.status === 'cancelled') {
-      return res.status(409).json({ error: 'Reservasi ini sudah dibatalkan.' });
-    }
-    const nowIso = new Date().toISOString();
-    const updatedPayment = {
-      ...payment,
-      status: 'paid',
-      paidAt: payment.paidAt || nowIso,
-      updatedAt: nowIso
-    };
-    await payRef.set(updatedPayment, { merge: true });
-    const pmsSync = await syncBookingToPms(booking, updatedPayment, 'payment.settled');
-    return res.json({ payment: updatedPayment, pmsSync });
+    return res.json({ received: true });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal mengonfirmasi pembayaran sandbox.' });
+    return sendError(res, err, 'Webhook belum bisa diproses.');
   }
+}
+
+app.post('/api/webhooks/xendit', requireDb, async (req, res) => {
+  if (!verifyXenditWebhook(req.headers['x-callback-token']).ok) return res.status(401).json({ error: 'Token webhook tidak valid' });
+  const body = req.body || {};
+  const outcome = { PAID: 'paid', SETTLED: 'paid', EXPIRED: 'expired' }[String(body.status || '').toUpperCase()] || 'other';
+  return handleProviderEvent(res, {
+    provider: 'xendit',
+    bookingCode: String(body.external_id || '').trim().toUpperCase(),
+    amount: outcome === 'paid' ? body.paid_amount ?? body.amount : body.amount,
+    currency: body.currency || 'IDR',
+    outcome,
+    reference: String(body.id || ''),
+    eventId: String(body.id || ''),
+    paidAt: body.paid_at || null
+  });
 });
 
-// Production Xendit Invoice Webhook (`POST /api/webhooks/xendit`)
-app.post('/api/webhooks/xendit', async (req, res) => {
-  const verification = verifyXenditWebhook(req.headers['x-callback-token']);
-  if (!verification.ok) {
-    return res.status(401).json({ error: verification.reason || 'Invalid Xendit callback token' });
-  }
-  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
-  const externalId = String(req.body?.external_id || '').trim().toUpperCase();
-  const rawStatus = String(req.body?.status || '').trim().toUpperCase();
-  if (!externalId) return res.status(400).json({ error: 'Missing external_id' });
-
-  try {
-    const snap = await adminDb.collection('payments').where('bookingCode', '==', externalId).limit(1).get();
-    if (snap.empty) return res.status(404).json({ error: 'Payment not found' });
-    const payDoc = snap.docs[0];
-    const current = payDoc.data();
-    const nextStatus = rawStatus === 'PAID' || rawStatus === 'SETTLED' ? 'paid' : rawStatus === 'EXPIRED' ? 'expired' : current.status;
-    const nowIso = new Date().toISOString();
-    const updated = {
-      ...current,
-      status: nextStatus,
-      paidAt: nextStatus === 'paid' ? req.body?.paid_at || nowIso : current.paidAt,
-      webhookEventId: req.body?.id || null,
-      updatedAt: nowIso
-    };
-    await payDoc.ref.set(updated, { merge: true });
-    const bookingSnap = await adminDb.collection('bookings').doc(payDoc.id).get();
-    if (bookingSnap.exists && nextStatus === 'paid') {
-      await syncBookingToPms({ id: bookingSnap.id, ...bookingSnap.data() }, updated, 'payment.settled');
-    }
-    return res.json({ received: true, bookingCode: externalId, status: nextStatus });
-  } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Webhook processing error' });
-  }
-});
-
-// Production Duitku Callback Webhook (`POST /api/webhooks/duitku`)
-app.post('/api/webhooks/duitku', async (req, res) => {
+app.post('/api/webhooks/duitku', requireDb, async (req, res) => {
   const { merchantCode, amount, merchantOrderId, signature, resultCode, reference } = req.body || {};
-  const verification = verifyDuitkuWebhook({ merchantCode, amount, merchantOrderId, signature });
-  if (!verification.ok) {
-    return res.status(401).json({ error: verification.reason || 'Invalid Duitku signature' });
+  if (!verifyDuitkuWebhook({ merchantCode, amount, merchantOrderId, signature }).ok) {
+    return res.status(401).json({ error: 'Tanda tangan webhook tidak valid' });
   }
-  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
-  const code = String(merchantOrderId || '').trim().toUpperCase();
-  if (!code) return res.status(400).json({ error: 'Missing merchantOrderId' });
-
-  try {
-    const snap = await adminDb.collection('payments').where('bookingCode', '==', code).limit(1).get();
-    if (snap.empty) return res.status(404).json({ error: 'Payment not found' });
-    const payDoc = snap.docs[0];
-    const current = payDoc.data();
-    const nextStatus = String(resultCode) === '00' ? 'paid' : 'failed';
-    const nowIso = new Date().toISOString();
-    const updated = {
-      ...current,
-      status: nextStatus,
-      reference: reference || current.reference,
-      paidAt: nextStatus === 'paid' ? nowIso : current.paidAt,
-      updatedAt: nowIso
-    };
-    await payDoc.ref.set(updated, { merge: true });
-    const bookingSnap = await adminDb.collection('bookings').doc(payDoc.id).get();
-    if (bookingSnap.exists && nextStatus === 'paid') {
-      await syncBookingToPms({ id: bookingSnap.id, ...bookingSnap.data() }, updated, 'payment.settled');
-    }
-    return res.json({ received: true, bookingCode: code, status: nextStatus });
-  } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Duitku webhook processing error' });
-  }
+  return handleProviderEvent(res, {
+    provider: 'duitku',
+    bookingCode: String(merchantOrderId || '').trim().toUpperCase(),
+    amount,
+    outcome: String(resultCode) === '00' ? 'paid' : 'failed',
+    reference: String(reference || ''),
+    eventId: String(reference || '')
+  });
 });
 
 // =========================================================================
 // BPC PADEL PADANG (LT. 4 INDOOR FULL AC) REAL-TIME COURT SLOT BOOKING
 // =========================================================================
-app.get('/api/padel/slots', async (req, res) => {
-  const date = String(req.query.date || new Date().toISOString().slice(0, 10)).trim();
-  if (!parseIsoDateUTC(date)) {
-    return res.status(400).json({ error: 'Format tanggal wajib YYYY-MM-DD.' });
-  }
-  const taken = new Set();
-  if (adminDb) {
-    try {
-      const snap = await adminDb
-        .collection('padel_bookings')
-        .where('date', '==', date)
-        .where('status', '==', 'confirmed')
-        .get();
-      for (const doc of snap.docs) {
-        const d = doc.data();
-        taken.add(`${d.courtId}:${d.hour}`);
-      }
-    } catch (err) {
-      console.warn('Padel slots fallback:', err?.message || err);
-    }
-  }
-  const courts = PADEL_COURTS.map((court) => ({
-    ...court,
-    slots: PADEL_HOURS.map((hour) => {
-      const { tier, price } = getPadelHourPrice(hour);
-      const startLabel = `${String(hour).padStart(2, '0')}:00`;
-      const endLabel = `${String(hour + 1).padStart(2, '0')}:00`;
-      return {
-        hour,
-        timeLabel: `${startLabel}–${endLabel}`,
-        tier,
-        price,
-        memberPrice: Math.round(price * 0.9),
-        available: !taken.has(`${court.id}:${hour}`)
-      };
-    })
-  }));
-  return res.json({ date, courts, addons: PADEL_ADDONS, source: adminDb ? 'firestore' : 'fallback' });
-});
-
-app.post('/api/padel/bookings', requireAuth, async (req, res) => {
-  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
-  const {
-    date,
-    courtId,
-    hour,
-    hours,
-    addons = {},
-    playerName,
-    playerPhone,
-    paymentChannel = 'qris',
-    notes = ''
-  } = req.body || {};
-  const court = PADEL_COURTS.find((c) => c.id === courtId);
-  const rawHours = Array.isArray(hours) && hours.length > 0 ? hours : [hour];
-  const requestedHours = [...new Set(rawHours.map((h) => Math.trunc(Number(h))))]
-    .filter((h) => PADEL_HOURS.includes(h))
-    .sort((a, b) => a - b);
-
-  if (!parseIsoDateUTC(date)) return res.status(400).json({ error: 'Tanggal main tidak valid (YYYY-MM-DD).' });
-  if (!court) return res.status(400).json({ error: 'Lapangan BPC Padel tidak valid.' });
-  if (requestedHours.length < 1 || requestedHours.length > 4) {
-    return res.status(400).json({ error: 'Pilih 1 hingga 4 jam bermain antara 06:00 hingga 22:00 WIB.' });
-  }
-  const cleanName = String(playerName || req.user.name || '').trim().slice(0, 120);
-  const cleanPhone = String(playerPhone || '').trim().slice(0, 32);
-  if (cleanName.length < 2) return res.status(400).json({ error: 'Nama pemain wajib diisi.' });
-  if (cleanPhone.length < 6) return res.status(400).json({ error: 'Nomor WhatsApp aktif wajib diisi.' });
-
+app.get('/api/padel/slots', requireDb, async (req, res) => {
+  const date = String(req.query.date || wibDate()).trim();
+  if (!parseIsoDateUTC(date)) return res.status(400).json({ error: 'Format tanggal wajib YYYY-MM-DD.' });
   try {
-    const slotRefs = requestedHours.map((h) => {
-      const slotKey = `${date}_${court.id}_${String(h).padStart(2, '0')}`;
-      return { hour: h, slotKey, ref: adminDb.collection('padel_bookings').doc(slotKey) };
-    });
-    const memberRef = adminDb.collection('members').doc(req.user.uid);
-    const channel = resolvePaymentChannel(paymentChannel, 'pay_at_hotel');
-
-    const result = await adminDb.runTransaction(async (tx) => {
-      const [slotSnaps, memberSnap] = await Promise.all([
-        Promise.all(slotRefs.map((s) => tx.get(s.ref))),
-        tx.get(memberRef)
-      ]);
-
-      for (let i = 0; i < slotSnaps.length; i += 1) {
-        if (slotSnaps[i].exists && slotSnaps[i].data()?.status === 'confirmed') {
-          const hh = String(slotRefs[i].hour).padStart(2, '0');
-          const e = new Error(`Slot ${court.name} pukul ${hh}:00 sudah terpesan. Pilih jam atau court lain.`);
-          e.httpStatus = 409;
-          throw e;
-        }
-      }
-
-      const existingMember = memberSnap.exists ? memberSnap.data() : null;
-      const isMember = Boolean(existingMember?.active);
-      const quote = computePadelQuote({ hours: requestedHours, isMember, addons });
-      if (quote.error) {
-        const e = new Error(quote.error);
-        e.httpStatus = 400;
-        throw e;
-      }
-
-      const nowIso = new Date().toISOString();
-      const bookingCode = generatePadelCode();
-      const primaryKey = slotRefs[0].slotKey;
-
-      const primaryDoc = {
-        bookingCode,
-        ownerId: req.user.uid,
-        date,
-        courtId: court.id,
-        courtName: court.name,
-        hour: quote.hours[0],
-        hours: quote.hours,
-        durationHours: quote.durationHours,
-        timeLabel: quote.timeLabel,
-        sessionTier: quote.sessionTier,
-        basePrice: quote.courtSubtotal,
-        memberDiscount: quote.memberDiscount,
-        addons: quote.addons,
-        addonsTotal: quote.addonsTotal,
-        totalPrice: quote.totalPrice,
-        perPlayer4: quote.perPlayer4,
-        playerName: cleanName,
-        playerEmail: req.user.email || '',
-        playerPhone: cleanPhone,
-        paymentChannel: channel.id,
-        paymentChannelLabel: channel.label,
-        paymentStatus: channel.id === 'pay_at_hotel' ? 'pay_at_venue' : 'pending',
-        notes: String(notes || '').trim().slice(0, 300),
-        status: 'confirmed',
-        createdAt: nowIso
-      };
-
-      // Write primary slot doc + lock any secondary consecutive slot docs with linked parentId
-      slotRefs.forEach((s, idx) => {
-        if (idx === 0) {
-          tx.set(s.ref, primaryDoc);
-        } else {
-          const singlePrice = getPadelHourPrice(s.hour);
-          tx.set(s.ref, {
-            bookingCode,
-            parentSlotId: primaryKey,
-            ownerId: req.user.uid,
-            date,
-            courtId: court.id,
-            courtName: court.name,
-            hour: s.hour,
-            hours: quote.hours,
-            durationHours: quote.durationHours,
-            timeLabel: `${String(s.hour).padStart(2, '0')}:00–${String(s.hour + 1).padStart(2, '0')}:00`,
-            sessionTier: singlePrice.tier,
-            basePrice: 0,
-            memberDiscount: 0,
-            addons: [],
-            addonsTotal: 0,
-            totalPrice: 0,
-            playerName: cleanName,
-            playerEmail: req.user.email || '',
-            playerPhone: cleanPhone,
-            paymentChannel: channel.id,
-            paymentChannelLabel: channel.label,
-            paymentStatus: channel.id === 'pay_at_hotel' ? 'pay_at_venue' : 'pending',
-            notes: `Lanjutan slot ${bookingCode}`,
-            status: 'confirmed',
-            createdAt: nowIso
-          });
-        }
-      });
-
-      const prevPoints = existingMember ? Number(existingMember.points) || 250 : 250;
-      const memberCode = existingMember?.code || makeMemberCode(req.user.uid, cleanPhone);
-      const updatedMember = {
-        uid: req.user.uid,
-        active: true,
-        name: existingMember?.name || cleanName,
-        email: existingMember?.email || req.user.email || '',
-        whatsapp: existingMember?.whatsapp || cleanPhone,
-        code: memberCode,
-        referralCode: existingMember?.referralCode || `BASKO-${memberCode.slice(-4)}`,
-        tier: computeMemberTier(Number(existingMember?.totalNights) || 0, (Number(existingMember?.totalSpend) || 0) + quote.totalPrice),
-        points: prevPoints + quote.pointsEarned,
-        totalNights: Number(existingMember?.totalNights) || 0,
-        totalSpend: (Number(existingMember?.totalSpend) || 0) + quote.totalPrice,
-        bookingsCount: Number(existingMember?.bookingsCount) || 0,
-        rsvpResort: Boolean(existingMember?.rsvpResort),
-        joinedAt: existingMember?.joinedAt || nowIso,
-        updatedAt: nowIso
-      };
-
-      tx.set(memberRef, updatedMember, { merge: true });
-      return { booking: { id: primaryKey, ...primaryDoc }, pointsEarned: quote.pointsEarned, member: updatedMember };
-    });
-
-    return res.status(201).json(result);
+    const snap = await adminDb.collection('padel_bookings').where('date', '==', date).where('status', '==', 'confirmed').get();
+    const taken = new Set(snap.docs.map((d) => `${d.data().courtId}:${d.data().hour}`));
+    const courts = PADEL_COURTS.map((court) => ({
+      ...court,
+      slots: PADEL_HOURS.map((hour) => {
+        const { tier, price } = getPadelHourPrice(hour);
+        const past = isPastSlot(date, hour);
+        return {
+          hour,
+          timeLabel: `${String(hour).padStart(2, '0')}:00–${String(hour + 1).padStart(2, '0')}:00`,
+          tier,
+          price,
+          memberPrice: Math.round((price * (100 - PADEL_MEMBER_DISCOUNT_PCT)) / 100),
+          past,
+          available: !past && !taken.has(`${court.id}:${hour}`)
+        };
+      })
+    }));
+    return res.json({ date, courts, addons: PADEL_ADDONS });
   } catch (err) {
-    return res.status(err?.httpStatus || 500).json({ error: err?.message || 'Gagal memesan slot BPC Padel.' });
+    console.error('Padel slots failed:', err);
+    return res.status(503).json({ error: 'Jadwal lapangan belum bisa dicek. Coba lagi beberapa saat.' });
   }
 });
 
-app.post('/api/padel/bookings/:id/cancel', requireAuth, async (req, res) => {
-  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
-  const id = String(req.params.id || '').trim();
+app.post('/api/padel/bookings', requireDb, requireAuth, async (req, res) => {
   try {
-    const ref = adminDb.collection('padel_bookings').doc(id);
-    const snap = await ref.get();
-    if (!snap.exists) return res.status(404).json({ error: 'Booking BPC Padel tidak ditemukan.' });
-    const data = snap.data();
-    if (data.ownerId !== req.user.uid) return res.status(403).json({ error: 'Akses ditolak.' });
-    if (data.status === 'cancelled') return res.status(409).json({ error: 'Booking ini sudah dibatalkan.' });
-    const nowIso = new Date().toISOString();
-    const childSnap = await adminDb.collection('padel_bookings').where('parentSlotId', '==', id).get();
-    const batch = adminDb.batch();
-    batch.set(ref, { status: 'cancelled', updatedAt: nowIso }, { merge: true });
-    childSnap.docs.forEach((d) => {
-      batch.set(d.ref, { status: 'cancelled', updatedAt: nowIso }, { merge: true });
-    });
-    await batch.commit();
-    return res.json({ booking: { id, ...data, status: 'cancelled' }, releasedSlots: 1 + childSnap.size });
+    return res.status(201).json(await bookPadel(adminDb, { user: req.user, input: req.body || {} }));
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal membatalkan booking BPC Padel.' });
+    return sendError(res, err, 'Gagal memesan slot BPC Padel.');
+  }
+});
+
+app.post('/api/padel/bookings/:id/cancel', requireDb, requireAuth, async (req, res) => {
+  try {
+    return res.json(await cancelPadel(adminDb, { id: req.params.id, uid: req.user.uid }));
+  } catch (err) {
+    return sendError(res, err, 'Gagal membatalkan booking BPC Padel.');
   }
 });
 
 // =========================================================================
 // COURTSIDE-STYLE OPEN PLAY / CARI TEMAN MAIN PADEL (FIRESTORE)
 // =========================================================================
-let openMatchesChecked = false;
+const shortName = (name) => {
+  const parts = String(name || 'Pemain').trim().split(/\s+/);
+  return parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0];
+};
 
-async function ensureOpenMatchesSeeded() {
-  if (!adminDb || openMatchesChecked) return;
-  try {
-    const snap = await adminDb.collection('padel_open_matches').limit(1).get();
-    if (snap.empty) {
-      const batch = adminDb.batch();
-      const now = new Date();
-      const nowIso = now.toISOString();
-      for (const item of SEED_PADEL_OPEN_MATCHES) {
-        const d = new Date(now.getTime() + (item.dateOffsetDays || 1) * 86400000);
-        const dateStr = d.toISOString().slice(0, 10);
-        batch.set(adminDb.collection('padel_open_matches').doc(item.id), {
-          ...item,
-          date: dateStr,
-          createdAt: nowIso,
-          updatedAt: nowIso
-        });
-      }
-      await batch.commit();
-    }
-    openMatchesChecked = true;
-  } catch (err) {
-    console.warn('Open matches seed skipped:', err?.message || err);
-  }
+// Yang tampil ke umum: nama pendek saja. ID akun, nama lengkap, dan catatan waktu tidak pernah dikirim.
+function publicMatch(match, uid) {
+  const players = Array.isArray(match.players) ? match.players : [];
+  return {
+    id: match.id,
+    title: match.title,
+    level: match.level,
+    courtId: match.courtId,
+    courtName: match.courtName,
+    date: match.date,
+    timeLabel: match.timeLabel,
+    durationHours: match.durationHours,
+    pricePerPlayer: match.pricePerPlayer,
+    maxPlayers: match.maxPlayers || 4,
+    hostName: shortName(match.hostName),
+    players: players.map((p) => ({ name: shortName(p.name), role: p.role })),
+    notes: match.notes || '',
+    status: match.status,
+    joined: Boolean(uid) && players.some((p) => p.uid === uid),
+    isHost: Boolean(uid) && match.ownerId === uid
+  };
 }
 
-app.get('/api/padel/open-matches', async (_req, res) => {
-  if (!adminDb) {
-    const now = new Date();
-    const fallback = SEED_PADEL_OPEN_MATCHES.map((m) => ({
-      ...m,
-      date: new Date(now.getTime() + (m.dateOffsetDays || 1) * 86400000).toISOString().slice(0, 10)
-    }));
-    return res.json({ matches: fallback, source: 'fallback' });
-  }
+app.get('/api/padel/open-matches', requireDb, optionalAuth, async (req, res) => {
   try {
-    await ensureOpenMatchesSeeded();
-    const snap = await adminDb.collection('padel_open_matches').get();
-    const matches = snap.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.timeLabel || '').localeCompare(b.timeLabel || ''));
-    return res.json({ matches, source: 'firestore' });
+    const snap = await adminDb.collection('padel_open_matches').where('date', '>=', wibDate()).orderBy('date', 'asc').limit(200).get();
+    const matches = docsOf(snap)
+      .filter((m) => !LEGACY_SAMPLE_MATCH_IDS.has(m.id))
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.timeLabel).localeCompare(String(b.timeLabel)))
+      .map((m) => publicMatch(m, req.user?.uid));
+    return res.json({ matches });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal memuat room Open Play.' });
+    return sendError(res, err, 'Gagal memuat ajakan main.');
   }
 });
 
@@ -1133,6 +666,9 @@ app.post('/api/padel/open-matches', requireAuth, async (req, res) => {
   if (cleanTitle.length < 3) return res.status(400).json({ error: 'Judul sesi Open Play minimal 3 karakter.' });
   if (!parseIsoDateUTC(date)) return res.status(400).json({ error: 'Tanggal main tidak valid (YYYY-MM-DD).' });
   if (!PADEL_HOURS.includes(h)) return res.status(400).json({ error: 'Jam mulai harus 06:00–22:00 WIB.' });
+  if (isPastSlot(date, h)) return res.status(400).json({ error: 'Jam main sudah lewat. Pilih jadwal lain.' });
+
+  if (date > addDays(wibDate(), 60)) return res.status(400).json({ error: 'Ajakan main dibuka paling jauh 60 hari ke depan.' });
 
   const hoursArr = dur === 2 && PADEL_HOURS.includes(h + 1) ? [h, h + 1] : [h];
   const quote = computePadelQuote({ hours: hoursArr, isMember: false });
@@ -1158,10 +694,16 @@ app.post('/api/padel/open-matches', requireAuth, async (req, res) => {
       createdAt: nowIso,
       updatedAt: nowIso
     };
-    await docRef.set(matchDoc);
-    return res.status(201).json({ match: { id: docRef.id, ...matchDoc } });
+    await adminDb.runTransaction(async (tx) => {
+      const mine = await tx.get(adminDb.collection('padel_open_matches').where('ownerId', '==', req.user.uid));
+      if (mine.docs.filter((d) => d.data().date >= wibDate()).length >= 3) {
+        throw new HttpError(429, 'Anda sudah punya 3 ajakan main yang akan datang.');
+      }
+      tx.create(docRef, matchDoc);
+    });
+    return res.status(201).json({ match: publicMatch({ id: docRef.id, ...matchDoc }, req.user.uid) });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal membuat room Open Play.' });
+    return sendError(res, err, 'Gagal membuat room Open Play.');
   }
 });
 
@@ -1173,26 +715,19 @@ app.post('/api/padel/open-matches/:id/join', requireAuth, async (req, res) => {
 
   try {
     const matchRef = adminDb.collection('padel_open_matches').doc(matchId);
-    const memberRef = adminDb.collection('members').doc(req.user.uid);
     const result = await adminDb.runTransaction(async (tx) => {
-      const [mSnap, memSnap] = await Promise.all([tx.get(matchRef), tx.get(memberRef)]);
-      if (!mSnap.exists) {
-        const e = new Error('Room Open Play tidak ditemukan.');
-        e.httpStatus = 404;
-        throw e;
+      const mSnap = await tx.get(matchRef);
+      if (!mSnap.exists || mSnap.data().date < wibDate() || LEGACY_SAMPLE_MATCH_IDS.has(matchId)) {
+        throw new HttpError(404, 'Room Open Play tidak ditemukan.');
       }
       const match = mSnap.data();
       const players = Array.isArray(match.players) ? [...match.players] : [];
       const maxP = Number(match.maxPlayers) || 4;
       if (players.some((p) => p.uid === req.user.uid)) {
-        const e = new Error('Anda sudah terdaftar pada room Open Play ini.');
-        e.httpStatus = 409;
-        throw e;
+        throw new HttpError(409, 'Anda sudah terdaftar pada room Open Play ini.');
       }
       if (players.length >= maxP || match.status === 'full') {
-        const e = new Error('Slot pemain pada room ini sudah penuh (4/4).');
-        e.httpStatus = 409;
-        throw e;
+        throw new HttpError(409, 'Slot pemain pada room ini sudah penuh (4/4).');
       }
 
       const nowIso = new Date().toISOString();
@@ -1200,32 +735,11 @@ app.post('/api/padel/open-matches/:id/join', requireAuth, async (req, res) => {
       const nextStatus = players.length >= maxP ? 'full' : 'open';
       tx.set(matchRef, { players, status: nextStatus, updatedAt: nowIso }, { merge: true });
 
-      // Award +25 community points to Basko Privilege member
-      const existing = memSnap.exists ? memSnap.data() : null;
-      const code = existing?.code || makeMemberCode(req.user.uid, '');
-      const updatedMember = {
-        uid: req.user.uid,
-        active: true,
-        name: existing?.name || cleanName,
-        email: existing?.email || req.user.email || '',
-        whatsapp: existing?.whatsapp || '',
-        code,
-        referralCode: existing?.referralCode || `BASKO-${code.slice(-4)}`,
-        tier: computeMemberTier(Number(existing?.totalNights) || 0, Number(existing?.totalSpend) || 0),
-        points: (existing ? Number(existing.points) || 250 : 250) + 25,
-        totalNights: Number(existing?.totalNights) || 0,
-        totalSpend: Number(existing?.totalSpend) || 0,
-        bookingsCount: Number(existing?.bookingsCount) || 0,
-        rsvpResort: Boolean(existing?.rsvpResort),
-        joinedAt: existing?.joinedAt || nowIso,
-        updatedAt: nowIso
-      };
-      tx.set(memberRef, updatedMember, { merge: true });
-      return { match: { id: matchId, ...match, players, status: nextStatus }, pointsEarned: 25, member: updatedMember };
+      return { match: publicMatch({ id: matchId, ...match, players, status: nextStatus }, req.user.uid) };
     });
     return res.json(result);
   } catch (err) {
-    return res.status(err?.httpStatus || 500).json({ error: err?.message || 'Gagal bergabung ke Open Play.' });
+    return sendError(res, err, 'Gagal bergabung ke Open Play.');
   }
 });
 
@@ -1233,7 +747,7 @@ app.post('/api/padel/open-matches/:id/join', requireAuth, async (req, res) => {
 // BASKO FREE SHUTTLE SEAT RESERVATION (HOTEL / BGM <-> BASKO CITY MALL)
 // =========================================================================
 app.get('/api/shuttle/availability', async (req, res) => {
-  const date = String(req.query.date || new Date().toISOString().slice(0, 10)).trim();
+  const date = String(req.query.date || wibDate()).trim();
   if (!parseIsoDateUTC(date)) return res.status(400).json({ error: 'Format tanggal tidak valid (YYYY-MM-DD).' });
   const seatsBySlot = {};
   if (adminDb) {
@@ -1250,7 +764,8 @@ app.get('/api/shuttle/availability', async (req, res) => {
         }
       });
     } catch (err) {
-      console.warn('Shuttle availability lookup failed:', err?.message || err);
+      console.error('Shuttle availability failed:', err);
+      return res.status(503).json({ error: 'Sisa kursi belum bisa dicek. Coba lagi beberapa saat.' });
     }
   }
   return res.json({ date, capacity: FREE_SHUTTLE_CAPACITY, seatsBySlot, routes: FREE_SHUTTLE_INFO.routes });
@@ -1273,7 +788,11 @@ app.post('/api/shuttle/book', requireAuth, async (req, res) => {
   const cleanPhone = String(passengerPhone || '').trim().slice(0, 32);
 
   if (!parseIsoDateUTC(date)) return res.status(400).json({ error: 'Tanggal keberangkatan tidak valid.' });
+  if (date > addDays(wibDate(), 7)) return res.status(400).json({ error: 'Kursi shuttle bisa dipesan paling jauh 7 hari ke depan.' });
   if (!route) return res.status(400).json({ error: 'Rute shuttle tidak valid.' });
+  if (Date.parse(`${date}T${departureTime}:00+07:00`) <= Date.now()) {
+    return res.status(400).json({ error: 'Jam keberangkatan sudah lewat. Pilih jadwal berikutnya.' });
+  }
   if (!route.departures.includes(String(departureTime))) {
     return res.status(400).json({ error: 'Jam keberangkatan tidak sesuai jadwal resmi Basko Free Shuttle.' });
   }
@@ -1286,16 +805,17 @@ app.post('/api/shuttle/book', requireAuth, async (req, res) => {
     const slotKey = `${date}_${route.id}_${String(departureTime).replace(':', '')}`;
     const counterRef = adminDb.collection('shuttle_slots').doc(slotKey);
     const resRef = adminDb.collection('shuttle_reservations').doc();
-    const memberRef = adminDb.collection('members').doc(req.user.uid);
 
     const result = await adminDb.runTransaction(async (tx) => {
-      const [slotSnap, memSnap] = await Promise.all([tx.get(counterRef), tx.get(memberRef)]);
+      const slotSnap = await tx.get(counterRef);
+      const mine = await tx.get(adminDb.collection('shuttle_reservations').where('ownerId', '==', req.user.uid));
+      if (mine.docs.some((d) => d.data().slotKey === slotKey && d.data().status !== 'cancelled')) {
+        throw new HttpError(409, 'Anda sudah punya kursi di jadwal ini. Batalkan dulu bila ingin mengubah jumlahnya.');
+      }
       const bookedSeats = slotSnap.exists ? Number(slotSnap.data()?.bookedSeats) || 0 : 0;
       if (bookedSeats + seatsNum > FREE_SHUTTLE_CAPACITY) {
         const remaining = Math.max(0, FREE_SHUTTLE_CAPACITY - bookedSeats);
-        const e = new Error(`Kursi shuttle pukul ${departureTime} WIB tersisa ${remaining} kursi. Pilih jam lain.`);
-        e.httpStatus = 409;
-        throw e;
+        throw new HttpError(409, `Kursi shuttle pukul ${departureTime} WIB tersisa ${remaining} kursi. Pilih jam lain.`);
       }
 
       const nowIso = new Date().toISOString();
@@ -1328,32 +848,12 @@ app.post('/api/shuttle/book', requireAuth, async (req, res) => {
       }, { merge: true });
       tx.set(resRef, docData);
 
-      const existing = memSnap.exists ? memSnap.data() : null;
-      const code = existing?.code || makeMemberCode(req.user.uid, cleanPhone);
-      const updatedMember = {
-        uid: req.user.uid,
-        active: true,
-        name: existing?.name || cleanName,
-        email: existing?.email || req.user.email || '',
-        whatsapp: existing?.whatsapp || cleanPhone,
-        code,
-        referralCode: existing?.referralCode || `BASKO-${code.slice(-4)}`,
-        tier: computeMemberTier(Number(existing?.totalNights) || 0, Number(existing?.totalSpend) || 0),
-        points: (existing ? Number(existing.points) || 250 : 250) + 10,
-        totalNights: Number(existing?.totalNights) || 0,
-        totalSpend: Number(existing?.totalSpend) || 0,
-        bookingsCount: Number(existing?.bookingsCount) || 0,
-        rsvpResort: Boolean(existing?.rsvpResort),
-        joinedAt: existing?.joinedAt || nowIso,
-        updatedAt: nowIso
-      };
-      tx.set(memberRef, updatedMember, { merge: true });
-      return { reservation: { id: resRef.id, ...docData }, pointsEarned: 10, member: updatedMember };
+      return { reservation: { id: resRef.id, ...docData } };
     });
 
     return res.status(201).json(result);
   } catch (err) {
-    return res.status(err?.httpStatus || 500).json({ error: err?.message || 'Gagal memesan kursi Free Shuttle.' });
+    return sendError(res, err, 'Gagal memesan kursi Free Shuttle.');
   }
 });
 
@@ -1365,20 +865,17 @@ app.post('/api/shuttle/:id/cancel', requireAuth, async (req, res) => {
     const out = await adminDb.runTransaction(async (tx) => {
       const snap = await tx.get(resRef);
       if (!snap.exists) {
-        const e = new Error('Boarding pass shuttle tidak ditemukan.');
-        e.httpStatus = 404;
-        throw e;
+        throw new HttpError(404, 'Boarding pass shuttle tidak ditemukan.');
       }
       const data = snap.data();
       if (data.ownerId !== req.user.uid) {
-        const e = new Error('Akses ditolak.');
-        e.httpStatus = 403;
-        throw e;
+        throw new HttpError(403, 'Akses ditolak.');
       }
       if (data.status === 'cancelled') {
-        const e = new Error('Reservasi shuttle ini sudah dibatalkan.');
-        e.httpStatus = 409;
-        throw e;
+        throw new HttpError(409, 'Reservasi shuttle ini sudah dibatalkan.');
+      }
+      if (data.status !== 'confirmed' || Date.parse(`${data.date}T${data.departureTime}:00+07:00`) <= Date.now()) {
+        throw new HttpError(409, 'Shuttle ini sudah berangkat, jadi tidak bisa dibatalkan.');
       }
       const nowIso = new Date().toISOString();
       if (data.slotKey) {
@@ -1394,12 +891,12 @@ app.post('/api/shuttle/:id/cancel', requireAuth, async (req, res) => {
     });
     return res.json(out);
   } catch (err) {
-    return res.status(err?.httpStatus || 500).json({ error: err?.message || 'Gagal membatalkan kursi shuttle.' });
+    return sendError(res, err, 'Gagal membatalkan kursi shuttle.');
   }
 });
 
 // Courtside-Style Padel Slot Waitlist ("Kabari Jika Slot Kosong")
-app.post('/api/padel/waitlist', writeRateLimit, requireAuth, async (req, res) => {
+app.post('/api/padel/waitlist', requireAuth, async (req, res) => {
   if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
   const { date = '', courtId = 'court-1', hour, playerName = '', playerPhone = '' } = req.body || {};
   const court = PADEL_COURTS.find((c) => c.id === courtId);
@@ -1410,6 +907,7 @@ app.post('/api/padel/waitlist', writeRateLimit, requireAuth, async (req, res) =>
   if (!parseIsoDateUTC(date)) return res.status(400).json({ error: 'Tanggal main tidak valid.' });
   if (!court) return res.status(400).json({ error: 'Lapangan BPC Padel tidak valid.' });
   if (!PADEL_HOURS.includes(hourNum)) return res.status(400).json({ error: 'Jam main harus 06:00–22:00 WIB.' });
+  if (isPastSlot(date, hourNum)) return res.status(400).json({ error: 'Jam main sudah lewat.' });
   if (cleanPhone.length < 6) return res.status(400).json({ error: 'Masukkan nomor WhatsApp aktif untuk notifikasi slot.' });
 
   try {
@@ -1432,7 +930,7 @@ app.post('/api/padel/waitlist', writeRateLimit, requireAuth, async (req, res) =>
     await ref.set(payload, { merge: true });
     return res.status(201).json({ waitlist: { id: docId, ...payload } });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal mendaftar waitlist slot.' });
+    return sendError(res, err, 'Gagal mendaftar waitlist slot.');
   }
 });
 
@@ -1443,47 +941,52 @@ app.post('/api/admin/shuttle/:id/boarded', requireAdmin, async (req, res) => {
   if (!id) return res.status(400).json({ error: 'ID reservasi shuttle tidak valid.' });
   try {
     const ref = adminDb.collection('shuttle_reservations').doc(id);
-    const snap = await ref.get();
-    if (!snap.exists) return res.status(404).json({ error: 'Reservasi shuttle tidak ditemukan.' });
-    const data = snap.data();
-    const nextStatus = data.status === 'boarded' ? 'confirmed' : 'boarded';
-    const nowIso = new Date().toISOString();
-    await ref.set({ status: nextStatus, boardedAt: nextStatus === 'boarded' ? nowIso : null, updatedAt: nowIso }, { merge: true });
-    return res.json({ reservation: { id, ...data, status: nextStatus } });
+    const reservation = await adminDb.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new HttpError(404, 'Reservasi shuttle tidak ditemukan.');
+      const data = snap.data();
+      if (data.status === 'cancelled') throw new HttpError(409, 'Reservasi shuttle ini sudah dibatalkan.');
+      const status = data.status === 'boarded' ? 'confirmed' : 'boarded';
+      const nowIso = new Date().toISOString();
+      tx.update(ref, { status, boardedAt: status === 'boarded' ? nowIso : null, updatedAt: nowIso });
+      return { id, ...data, status };
+    });
+    return res.json({ reservation });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal memperbarui status boarding shuttle.' });
+    return sendError(res, err, 'Gagal memperbarui status boarding shuttle.');
   }
 });
 
-app.post('/api/admin/padel/:id/cancel', requireAdmin, async (req, res) => {
-  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
-  const id = String(req.params.id || '').trim();
-  if (!id) return res.status(400).json({ error: 'ID booking padel tidak valid.' });
+app.post('/api/admin/padel/:id/cancel', requireDb, requireAdmin, async (req, res) => {
   try {
-    const ref = adminDb.collection('padel_bookings').doc(id);
-    const snap = await ref.get();
-    if (!snap.exists) return res.status(404).json({ error: 'Booking BPC Padel tidak ditemukan.' });
-    const data = snap.data();
-    if (data.status === 'cancelled') return res.status(409).json({ error: 'Booking ini sudah dibatalkan.' });
-    const nowIso = new Date().toISOString();
-    const childSnap = await adminDb.collection('padel_bookings').where('parentSlotId', '==', id).get();
-    const batch = adminDb.batch();
-    batch.set(
-      ref,
-      { status: 'cancelled', cancelledBy: req.user?.email || 'admin', updatedAt: nowIso },
-      { merge: true }
-    );
-    childSnap.docs.forEach((d) => {
-      batch.set(
-        d.ref,
-        { status: 'cancelled', cancelledBy: req.user?.email || 'admin', updatedAt: nowIso },
-        { merge: true }
-      );
-    });
-    await batch.commit();
-    return res.json({ booking: { id, ...data, status: 'cancelled' }, releasedSlots: 1 + childSnap.size });
+    return res.json(await cancelPadel(adminDb, { id: req.params.id, adminLabel: adminLabelOf(req) }));
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal membatalkan booking BPC Padel.' });
+    return sendError(res, err, 'Gagal membatalkan booking BPC Padel.');
+  }
+});
+
+app.post('/api/admin/padel/:id/mark-paid', requireDb, requireAdmin, async (req, res) => {
+  try {
+    return res.json(await settlePadel(adminDb, { id: req.params.id, adminLabel: adminLabelOf(req) }));
+  } catch (err) {
+    return sendError(res, err, 'Gagal menandai lunas.');
+  }
+});
+
+app.post('/api/admin/padel/:id/mark-refunded', requireDb, requireAdmin, async (req, res) => {
+  try {
+    return res.json(await markPadelRefunded(adminDb, { id: req.params.id, adminLabel: adminLabelOf(req) }));
+  } catch (err) {
+    return sendError(res, err, 'Gagal mencatat pengembalian dana.');
+  }
+});
+
+app.delete('/api/admin/padel/open-matches/:id', requireDb, requireAdmin, async (req, res) => {
+  try {
+    await adminDb.collection('padel_open_matches').doc(req.params.id).delete();
+    return res.json({ deleted: true });
+  } catch (err) {
+    return sendError(res, err, 'Gagal menghapus ajakan main.');
   }
 });
 
@@ -1505,121 +1008,71 @@ app.post('/api/admin/padel-waitlist/:id/contacted', requireAdmin, async (req, re
     await ref.set(updates, { merge: true });
     return res.json({ waitlist: { id, ...data, ...updates } });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal memperbarui status waitlist.' });
+    return sendError(res, err, 'Gagal memperbarui status waitlist.');
   }
 });
 
 // Admin Member Card Management: Issue New VIP Card or Update Tier & Points
 const ALLOWED_MEMBER_TIERS = new Set(['Classic', 'Silver', 'Gold', 'Platinum']);
 
-app.post('/api/admin/members', requireAdmin, async (req, res) => {
-  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
-  const { name = '', email = '', whatsapp = '', tier = 'Classic', points = 250, rsvpResort = false } = req.body || {};
-  const cleanName = String(name || '').trim().slice(0, 120);
-  const cleanEmail = String(email || '').trim().toLowerCase().slice(0, 160);
-  const cleanWa = String(whatsapp || '').trim().slice(0, 32);
-  const cleanTier = ALLOWED_MEMBER_TIERS.has(tier) ? tier : 'Classic';
-  const initPoints = Math.max(0, Math.min(1000000, Math.trunc(Number(points) || 0)));
-  if (cleanName.length < 2) return res.status(400).json({ error: 'Nama pemegang kartu minimal 2 karakter.' });
+const parsePoints = (value, min) => {
+  const points = Math.trunc(Number(value));
+  if (!Number.isFinite(points) || points < min || points > 5000000) throw new HttpError(400, 'Jumlah poin tidak valid.');
+  return points;
+};
 
+app.post('/api/admin/members', requireDb, requireAdmin, async (req, res) => {
   try {
-    const nowIso = new Date().toISOString();
-    const docRef = adminDb.collection('members').doc();
-    const code = makeMemberCode(docRef.id, cleanWa || cleanName);
-    const memberDoc = {
-      uid: docRef.id,
-      active: true,
-      name: cleanName,
-      email: cleanEmail,
-      whatsapp: cleanWa,
-      code,
-      referralCode: `BASKO-${code.slice(-4)}`,
-      tier: cleanTier,
-      points: initPoints,
-      totalNights: 0,
-      totalSpend: 0,
-      bookingsCount: 0,
-      rsvpResort: Boolean(rsvpResort),
-      issuedBy: req.user?.email || 'admin',
-      joinedAt: nowIso,
-      updatedAt: nowIso
-    };
-    await docRef.set(memberDoc);
-    return res.status(201).json({ member: { id: docRef.id, ...memberDoc } });
+    const body = req.body || {};
+    const name = String(body.name || '').trim().slice(0, 120);
+    const tier = body.tier ?? 'Classic';
+    if (name.length < 2) throw new HttpError(400, 'Nama pemegang kartu minimal 2 karakter.');
+    if (!ALLOWED_MEMBER_TIERS.has(tier)) throw new HttpError(400, 'Level kartu harus Classic, Silver, Gold, atau Platinum.');
+    const member = await issueCard(adminDb, {
+      input: { name, email: body.email, whatsapp: String(body.whatsapp || '').trim().slice(0, 32), rsvpResort: body.rsvpResort },
+      tier,
+      points: parsePoints(body.points ?? 250, 0),
+      adminLabel: adminLabelOf(req)
+    });
+    return res.status(201).json({ member });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal menerbitkan kartu member.' });
+    return sendError(res, err, 'Gagal menerbitkan kartu member.');
   }
 });
 
-app.patch('/api/admin/members/:uid', requireAdmin, async (req, res) => {
-  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
-  const uid = String(req.params.uid || '').trim();
-  if (!uid) return res.status(400).json({ error: 'ID member tidak valid.' });
-
+app.patch('/api/admin/members/:uid', requireDb, requireAdmin, async (req, res) => {
   try {
-    const ref = adminDb.collection('members').doc(uid);
-    const snap = await ref.get();
-    if (!snap.exists) return res.status(404).json({ error: 'Data member tidak ditemukan.' });
-    const existing = snap.data();
-    const updates = { updatedAt: new Date().toISOString(), updatedBy: req.user?.email || 'admin' };
-
-    if (req.body?.tier !== undefined) {
-      if (!ALLOWED_MEMBER_TIERS.has(req.body.tier)) {
-        return res.status(400).json({ error: 'Level kartu harus Classic, Silver, Gold, atau Platinum.' });
-      }
-      updates.tier = req.body.tier;
+    const body = req.body || {};
+    const changes = {};
+    if (body.tier !== undefined) {
+      if (!ALLOWED_MEMBER_TIERS.has(body.tier)) throw new HttpError(400, 'Level kartu harus Classic, Silver, Gold, atau Platinum.');
+      changes.tier = body.tier;
     }
-    if (req.body?.points !== undefined) {
-      const pts = Math.trunc(Number(req.body.points));
-      if (!Number.isFinite(pts) || pts < 0 || pts > 5000000) {
-        return res.status(400).json({ error: 'Saldo poin tidak valid (0–5.000.000).' });
-      }
-      updates.points = pts;
-    } else if (req.body?.pointsDelta !== undefined) {
-      const delta = Math.trunc(Number(req.body.pointsDelta));
-      if (Number.isFinite(delta)) {
-        updates.points = Math.max(0, (Number(existing.points) || 0) + delta);
-      }
-    }
-    if (typeof req.body?.rsvpResort === 'boolean') updates.rsvpResort = req.body.rsvpResort;
-    if (typeof req.body?.active === 'boolean') updates.active = req.body.active;
-    if (req.body?.name) updates.name = String(req.body.name).trim().slice(0, 120);
-    if (req.body?.whatsapp !== undefined) updates.whatsapp = String(req.body.whatsapp).trim().slice(0, 32);
-
-    await ref.set(updates, { merge: true });
-    return res.json({ member: { id: uid, ...existing, ...updates } });
+    if (body.points !== undefined) changes.points = parsePoints(body.points, 0);
+    else if (body.pointsDelta !== undefined) changes.pointsDelta = parsePoints(body.pointsDelta, -5000000);
+    if (typeof body.rsvpResort === 'boolean') changes.rsvpResort = body.rsvpResort;
+    if (typeof body.active === 'boolean') changes.active = body.active;
+    if (body.name) changes.name = String(body.name).trim().slice(0, 120);
+    if (body.whatsapp !== undefined) changes.whatsapp = String(body.whatsapp).trim().slice(0, 32);
+    return res.json({ member: await adjustCard(adminDb, { uid: req.params.uid, changes, adminLabel: adminLabelOf(req) }) });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal memperbarui kartu member.' });
+    return sendError(res, err, 'Gagal memperbarui kartu member.');
   }
 });
 
 // =========================================================================
 // MALL PROMOS & TENANT LOGOS (PUBLIC READ + ADMIN CMS CRUD IN FIRESTORE)
 // =========================================================================
-let mallPromosChecked = false;
-
-async function ensureMallPromosSeeded() {
-  if (!adminDb || mallPromosChecked) return;
-  try {
-    const snap = await adminDb.collection('mall_promos').limit(1).get();
-    if (snap.empty) {
-      const batch = adminDb.batch();
-      const nowIso = new Date().toISOString();
-      for (const item of SEED_MALL_PROMOS) {
-        batch.set(adminDb.collection('mall_promos').doc(item.id), {
-          ...item,
-          createdAt: nowIso,
-          updatedAt: nowIso
-        });
-      }
-      await batch.commit();
-      console.log(`Seeded ${SEED_MALL_PROMOS.length} verified mall promos into Firestore.`);
-    }
-    mallPromosChecked = true;
-  } catch (err) {
-    console.warn('Mall promos seed check skipped:', err?.message || err);
-  }
+// Contoh isi hanya ditanam di mode demo. Situs asli kosong sampai admin mengisi promo atau event yang benar.
+const seededSamples = new Set();
+async function seedDemoSamples(name, items) {
+  if (!isDemo || seededSamples.has(name)) return;
+  seededSamples.add(name);
+  const nowIso = new Date().toISOString();
+  await Promise.all(items.map((item) => adminDb.collection(name).doc(item.id).set({ ...item, createdAt: nowIso, updatedAt: nowIso })));
 }
+const ensureMallPromosSeeded = () => seedDemoSamples('mall_promos', SEED_MALL_PROMOS);
+const ensureMallEventsSeeded = () => seedDemoSamples('mall_events', SEED_MALL_EVENTS);
 
 function validatePromoLogoUrl(raw) {
   const s = String(raw || '').trim();
@@ -1713,161 +1166,65 @@ function sanitizeMallPromoPayload(body = {}, isPartial = false) {
 
 app.get('/api/mall-promos', async (req, res) => {
   const mallFilter = String(req.query.mallId || '').trim();
-  if (!adminDb) {
-    const fallback = SEED_MALL_PROMOS.filter((p) => p.active && (!mallFilter || p.mallId === mallFilter));
-    return res.json({ promos: fallback, logoPresets: TENANT_LOGO_PRESETS, source: 'fallback' });
-  }
+  if (!adminDb) return res.json({ promos: [], logoPresets: TENANT_LOGO_PRESETS });
   try {
     await ensureMallPromosSeeded();
-    const snap = await adminDb.collection('mall_promos').get();
-    let promos = snap.empty
-      ? SEED_MALL_PROMOS
-      : snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    promos = promos
-      .filter((p) => p.active !== false && (!mallFilter || p.mallId === mallFilter))
-      .sort((a, b) => (Number(a.sortOrder ?? 99) - Number(b.sortOrder ?? 99)) || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-    return res.json({ promos, logoPresets: TENANT_LOGO_PRESETS, source: 'firestore' });
+    const promos = docsOf(await adminDb.collection('mall_promos').get())
+      .filter((p) => isPublicPromo(p) && (!mallFilter || p.mallId === mallFilter))
+      .sort(byCmsOrder)
+      .map(({ createdBy, updatedBy, ...promo }) => promo);
+    return res.json({ promos, logoPresets: TENANT_LOGO_PRESETS });
   } catch (err) {
-    const fallback = SEED_MALL_PROMOS.filter((p) => p.active && (!mallFilter || p.mallId === mallFilter));
-    return res.json({ promos: fallback, logoPresets: TENANT_LOGO_PRESETS, source: 'fallback' });
+    return sendError(res, err, 'Promo belum bisa dimuat.');
   }
 });
 
 // =========================================================================
 // MALL SHOPPING RECEIPT -> BASKO PRIVILEGE POINTS ENGINE (O2O SYNERGY)
 // =========================================================================
-app.get('/api/receipts/mine', requireAuth, async (req, res) => {
-  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+app.get('/api/receipts/mine', requireDb, requireAuth, async (req, res) => {
   try {
-    const snap = await adminDb
-      .collection('mall_receipts')
-      .where('ownerId', '==', req.user.uid)
-      .get();
-    const receipts = snap.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    const snap = await adminDb.collection('mall_receipts').where('ownerId', '==', req.user.uid).get();
+    const receipts = docsOf(snap).sort(newestFirst()).map(({ possibleDuplicate, reviewedBy, revokedBy, ...r }) => r);
     return res.json({ receipts });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal memuat riwayat klaim struk.' });
+    return sendError(res, err, 'Gagal memuat riwayat klaim struk.');
   }
 });
 
-app.post('/api/receipts/claim', requireAuth, async (req, res) => {
-  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
-  const allowedMalls = new Set(['basko-city-mall', 'basko-grand-mall']);
-  const mallId = String(req.body?.mallId || '').trim();
-  const tenant = String(req.body?.tenant || '').trim().slice(0, 120);
-  const receiptNumberRaw = String(req.body?.receiptNumber || '').trim().toUpperCase();
-  const receiptKeyClean = receiptNumberRaw.replace(/[^A-Z0-9-]/g, '').slice(0, 48);
-  const amount = Math.trunc(Number(req.body?.amount));
-  const purchaseDate = String(req.body?.purchaseDate || new Date().toISOString().slice(0, 10)).trim();
-
-  if (!allowedMalls.has(mallId)) return res.status(400).json({ error: 'Pilih mall yang valid.' });
-  if (tenant.length < 2) return res.status(400).json({ error: 'Pilih atau masukkan nama tenant tempat belanja.' });
-  if (receiptKeyClean.length < 4) return res.status(400).json({ error: 'Nomor struk / invoice minimal 4 karakter.' });
-  if (!Number.isFinite(amount) || amount < 50000 || amount > 100000000) {
-    return res.status(400).json({ error: 'Nominal struk minimal Rp 50.000 dan maksimal Rp 100.000.000.' });
-  }
-
+app.post('/api/receipts/claim', requireDb, requireAuth, async (req, res) => {
   try {
-    const docId = `${mallId}_${receiptKeyClean}`;
-    const receiptRef = adminDb.collection('mall_receipts').doc(docId);
-    const memberRef = adminDb.collection('members').doc(req.user.uid);
-    const pointsEarned = Math.max(5, Math.floor(amount / 10000));
-
-    const result = await adminDb.runTransaction(async (tx) => {
-      const [rSnap, mSnap] = await Promise.all([tx.get(receiptRef), tx.get(memberRef)]);
-      if (rSnap.exists) {
-        const err = new Error('Nomor struk ini sudah pernah diklaim menjadi poin Basko Privilege.');
-        err.httpStatus = 409;
-        throw err;
-      }
-
-      const nowIso = new Date().toISOString();
-      const existingMember = mSnap.exists ? mSnap.data() : null;
-      const prevPoints = existingMember ? Number(existingMember.points) || 250 : 250;
-      const prevSpend = existingMember ? Number(existingMember.totalSpend) || 0 : 0;
-      const prevNights = existingMember ? Number(existingMember.totalNights) || 0 : 0;
-      const memberCode = existingMember?.code || makeMemberCode(req.user.uid, '');
-
-      const receiptDoc = {
-        ownerId: req.user.uid,
-        ownerEmail: req.user.email || '',
-        mallId,
-        mallName: mallId === 'basko-city-mall' ? 'Basko City Mall' : 'Basko Grand Mall',
-        tenant,
-        receiptNumber: receiptKeyClean,
-        amount,
-        purchaseDate,
-        pointsEarned,
-        status: 'credited',
-        createdAt: nowIso
-      };
-
-      const nextSpend = prevSpend + amount;
-      const updatedMember = {
-        uid: req.user.uid,
-        active: true,
-        name: existingMember?.name || req.user.name || 'Member Basko',
-        email: existingMember?.email || req.user.email || '',
-        whatsapp: existingMember?.whatsapp || '',
-        code: memberCode,
-        referralCode: existingMember?.referralCode || `BASKO-${memberCode.slice(-4)}`,
-        tier: computeMemberTier(prevNights, nextSpend),
-        points: prevPoints + pointsEarned,
-        totalNights: prevNights,
-        totalSpend: nextSpend,
-        bookingsCount: Number(existingMember?.bookingsCount) || 0,
-        rsvpResort: Boolean(existingMember?.rsvpResort),
-        joinedAt: existingMember?.joinedAt || nowIso,
-        updatedAt: nowIso
-      };
-
-      tx.set(receiptRef, receiptDoc);
-      tx.set(memberRef, updatedMember, { merge: true });
-      return { receipt: { id: docId, ...receiptDoc }, pointsEarned, member: updatedMember };
-    });
-
-    return res.status(201).json(result);
+    const { receipt, ...rest } = await submitReceipt(adminDb, { user: req.user, input: req.body || {} });
+    const { possibleDuplicate, ...visible } = receipt;
+    return res.status(201).json({ receipt: visible, ...rest });
   } catch (err) {
-    return res.status(err?.httpStatus || 500).json({ error: err?.message || 'Gagal mengklaim poin struk belanja.' });
+    return sendError(res, err, 'Gagal mengirim struk belanja.');
+  }
+});
+
+app.post('/api/admin/receipts/:id/review', requireDb, requireAdmin, async (req, res) => {
+  try {
+    return res.json(
+      await reviewReceipt(adminDb, {
+        id: req.params.id,
+        decision: req.body?.decision,
+        note: String(req.body?.note || '').trim().slice(0, 200),
+        adminLabel: adminLabelOf(req)
+      })
+    );
+  } catch (err) {
+    return sendError(res, err, 'Gagal memeriksa struk.');
   }
 });
 
 // =========================================================================
 // MALL ATRIUM EVENTS CALENDAR (PUBLIC READ + ADMIN CMS CRUD IN FIRESTORE)
 // =========================================================================
-let mallEventsChecked = false;
-
-async function ensureMallEventsSeeded() {
-  if (!adminDb || mallEventsChecked) return;
-  try {
-    const snap = await adminDb.collection('mall_events').limit(1).get();
-    if (snap.empty) {
-      const batch = adminDb.batch();
-      const nowIso = new Date().toISOString();
-      for (const item of SEED_MALL_EVENTS) {
-        batch.set(adminDb.collection('mall_events').doc(item.id), {
-          ...item,
-          createdAt: nowIso,
-          updatedAt: nowIso
-        });
-      }
-      await batch.commit();
-      console.log(`Seeded ${SEED_MALL_EVENTS.length} mall events into Firestore.`);
-    }
-    mallEventsChecked = true;
-  } catch (err) {
-    console.warn('Mall events seed check skipped:', err?.message || err);
-  }
-}
-
 function sanitizeMallEventPayload(body = {}, isPartial = false) {
-  const allowedMalls = new Set(['basko-city-mall', 'basko-grand-mall']);
   const out = {};
   if (!isPartial || body.mallId !== undefined) {
     const mallId = String(body.mallId || '').trim();
-    if (!allowedMalls.has(mallId)) return { error: 'Pilih mall yang valid (Basko City Mall / Basko Grand Mall).' };
+    if (!EVENT_PLACES.some((place) => place.id === mallId)) return { error: 'Pilih tempat event yang tersedia.' };
     out.mallId = mallId;
   }
   if (!isPartial || body.title !== undefined) {
@@ -1888,8 +1245,16 @@ function sanitizeMallEventPayload(body = {}, isPartial = false) {
     if (dl.length < 3) return { error: 'Jadwal / jam event wajib diisi.' };
     out.dateLabel = dl;
   }
-  if (body.startIso !== undefined) out.startIso = String(body.startIso || '').trim().slice(0, 40);
-  if (body.endIso !== undefined) out.endIso = String(body.endIso || '').trim().slice(0, 40);
+  if (body.startIso !== undefined || body.endIso !== undefined) {
+    const times = parseEventTimes(body.startIso, body.endIso);
+    if (times.error) return times;
+    Object.assign(out, times);
+  }
+  if (body.quota !== undefined) {
+    const quota = Number(body.quota || 0);
+    if (!Number.isInteger(quota) || quota < 0 || quota > 100000) return { error: 'Kuota event harus angka 0 atau lebih. 0 berarti tanpa batas.' };
+    out.quota = quota;
+  }
   if (!isPartial || body.desc !== undefined) {
     const desc = String(body.desc || '').trim().slice(0, 400);
     if (desc.length < 5) return { error: 'Deskripsi event minimal 5 karakter.' };
@@ -1910,21 +1275,33 @@ function sanitizeMallEventPayload(body = {}, isPartial = false) {
 
 app.get('/api/mall-events', async (req, res) => {
   const mallFilter = String(req.query.mallId || '').trim();
-  if (!adminDb) {
-    const fallback = SEED_MALL_EVENTS.filter((e) => e.active && (!mallFilter || e.mallId === mallFilter));
-    return res.json({ events: fallback, source: 'fallback' });
-  }
+  if (!adminDb) return res.json({ events: [] });
   try {
     await ensureMallEventsSeeded();
-    const snap = await adminDb.collection('mall_events').get();
-    let events = snap.empty ? SEED_MALL_EVENTS : snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    events = events
-      .filter((e) => e.active !== false && (!mallFilter || e.mallId === mallFilter))
-      .sort((a, b) => (Number(a.sortOrder ?? 99) - Number(b.sortOrder ?? 99)) || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-    return res.json({ events, source: 'firestore' });
-  } catch {
-    const fallback = SEED_MALL_EVENTS.filter((e) => e.active && (!mallFilter || e.mallId === mallFilter));
-    return res.json({ events: fallback, source: 'fallback' });
+    const events = docsOf(await adminDb.collection('mall_events').get())
+      .filter((e) => isPublicEvent(e) && (!mallFilter || e.mallId === mallFilter))
+      .sort(byCmsOrder)
+      .map(({ createdBy, updatedBy, ...event }) => event);
+    return res.json({ events });
+  } catch (err) {
+    return sendError(res, err, 'Event belum bisa dimuat.');
+  }
+});
+
+app.post('/api/events/:id/register', requireDb, requireAuth, async (req, res) => {
+  try {
+    const result = await registerForEvent(adminDb, { user: req.user, eventId: req.params.id, input: req.body || {}, isVisible: isPublicEvent });
+    return res.status(result.alreadyRegistered ? 200 : 201).json(result);
+  } catch (err) {
+    return sendError(res, err, 'Gagal mendaftar event.');
+  }
+});
+
+app.post('/api/events/:id/cancel', requireDb, requireAuth, async (req, res) => {
+  try {
+    return res.json(await cancelEventRegistration(adminDb, { user: req.user, eventId: req.params.id }));
+  } catch (err) {
+    return sendError(res, err, 'Gagal membatalkan pendaftaran event.');
   }
 });
 
@@ -1935,7 +1312,7 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
   if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
   try {
     await Promise.all([syncCatalogToFirestore(), ensureMallPromosSeeded(), ensureMallEventsSeeded()]);
-    const [bookingsSnap, paymentsSnap, pmsSnap, checkinsSnap, padelSnap, membersSnap, inquiriesSnap, roomsSnap, vouchersSnap, mallPromosSnap, mallEventsSnap, receiptsSnap, shuttleSnap, waitlistSnap] = await Promise.all([
+    const [bookingsSnap, paymentsSnap, pmsSnap, checkinsSnap, padelSnap, membersSnap, inquiriesSnap, roomsSnap, vouchersSnap, mallPromosSnap, mallEventsSnap, receiptsSnap, shuttleSnap, waitlistSnap, incidentsSnap, eventRegsSnap] = await Promise.all([
       adminDb.collection('bookings').get(),
       adminDb.collection('payments').get(),
       adminDb.collection('pms_outbox').get(),
@@ -1949,7 +1326,9 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
       adminDb.collection('mall_events').get(),
       adminDb.collection('mall_receipts').get(),
       adminDb.collection('shuttle_reservations').get(),
-      adminDb.collection('padel_waitlist').get()
+      adminDb.collection('padel_waitlist').get(),
+      adminDb.collection('payment_incidents').orderBy('createdAt', 'desc').limit(20).get(),
+      adminDb.collection('event_registrations').get()
     ]);
 
     const payMap = new Map(paymentsSnap.docs.map((d) => [d.id, d.data()]));
@@ -1964,6 +1343,7 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
         const preCheckIn = checkinMap.get(doc.id) || null;
         return {
           ...b,
+          status: effectiveStatus(b),
           payment: p,
           preCheckIn,
           pmsSync: pms ? { lastEvent: pms.lastEvent, status: pms.delivery?.status || 'queued_for_pms', updatedAt: pms.updatedAt } : null
@@ -1989,7 +1369,7 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
 
     const vouchers = vouchersSnap.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
+      .map((d) => ({ id: d.id, ...d.data(), status: voucherStatus(d.data()) }))
       .sort((a, b) => (b.claimedAt || b.createdAt || '').localeCompare(a.claimedAt || a.createdAt || ''));
 
     const mallReceipts = receiptsSnap.docs
@@ -2000,26 +1380,28 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
       .map((d) => ({ id: d.id, ...d.data() }))
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
 
-    const rooms = roomsSnap.empty ? SEED_ROOMS : roomsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-
-    const mallPromos = (mallPromosSnap.empty ? SEED_MALL_PROMOS : mallPromosSnap.docs.map((d) => ({ id: d.id, ...d.data() })))
-      .sort((a, b) => (Number(a.sortOrder ?? 99) - Number(b.sortOrder ?? 99)) || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-
-    const mallEvents = (mallEventsSnap.empty ? SEED_MALL_EVENTS : mallEventsSnap.docs.map((d) => ({ id: d.id, ...d.data() })))
-      .sort((a, b) => (Number(a.sortOrder ?? 99) - Number(b.sortOrder ?? 99)) || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    const rooms = docsOf(roomsSnap).filter((r) => isBookableProperty(r.propertyId));
+    const mallPromos = docsOf(mallPromosSnap)
+      .map((p) => ({ ...p, sample: Boolean(p.sample) || isUntouchedSample(p, LEGACY_SAMPLE_PROMO_IDS) }))
+      .sort(byCmsOrder);
+    const mallEvents = docsOf(mallEventsSnap)
+      .map((e) => ({ ...e, sample: Boolean(e.sample) || isUntouchedSample(e, LEGACY_SAMPLE_EVENT_IDS) }))
+      .sort(byCmsOrder);
 
     let confirmedCount = 0;
     let cancelledCount = 0;
     let paidRevenue = 0;
     let pendingRevenue = 0;
     let payAtHotelRevenue = 0;
+    let refundsPending = 0;
 
     for (const b of bookings) {
-      if (b.status === 'cancelled') {
+      if (b.payment?.status === 'refund_pending') refundsPending += 1;
+      if (b.status === 'cancelled' || b.status === 'expired') {
         cancelledCount += 1;
         continue;
       }
-      confirmedCount += 1;
+      if (b.status === 'confirmed') confirmedCount += 1;
       const st = b.payment?.status || (b.paymentMethod === 'pay_at_hotel' ? 'pay_at_hotel' : 'pending');
       if (st === 'paid') paidRevenue += Number(b.totalPrice) || 0;
       else if (st === 'pay_at_hotel') payAtHotelRevenue += Number(b.totalPrice) || 0;
@@ -2028,7 +1410,7 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
 
     const activePadel = padelBookings.filter((p) => p.status === 'confirmed');
     const padelRevenue = activePadel.reduce((sum, p) => sum + (Number(p.totalPrice) || 0), 0);
-    const activeReceipts = mallReceipts.filter((r) => r.status !== 'revoked');
+    const activeReceipts = mallReceipts.filter((r) => r.status === 'credited');
     const mallReceiptsVolume = activeReceipts.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
     const activeShuttles = shuttleReservations.filter((s) => s.status !== 'cancelled');
 
@@ -2047,7 +1429,7 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
         padelRevenue,
         padelWaitlistCount: padelWaitlist.length,
         membersCount: members.length,
-        totalPointsIssued: members.reduce((sum, m) => sum + (Number(m.points) || 0), 0),
+        totalPointsIssued: members.filter((m) => m.active !== false).reduce((sum, m) => sum + (Number(m.points) || 0), 0),
         inquiriesCount: inquiries.length,
         vouchersClaimedCount: vouchersSnap.size,
         preCheckInsCount: checkinsSnap.size,
@@ -2055,9 +1437,12 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
         mallEventsCount: mallEvents.length,
         mallReceiptsCount: activeReceipts.length,
         mallReceiptsVolume,
+        mallReceiptsPending: mallReceipts.filter((r) => r.status === 'pending_review').length,
+        refundsPending,
         shuttleBookingsCount: activeShuttles.length
       },
       bookings,
+      paymentIncidents: docsOf(incidentsSnap),
       padelBookings,
       padelWaitlist,
       members,
@@ -2066,74 +1451,69 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
       promos: PROMO_CODES,
       mallPromos,
       mallEvents,
+      eventRegistrations: docsOf(eventRegsSnap).sort(newestFirst()),
       mallReceipts,
       vouchers,
       shuttleReservations,
       logoPresets: TENANT_LOGO_PRESETS
     });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal memuat dashboard operasional.' });
+    return sendError(res, err, 'Gagal memuat dashboard operasional.');
   }
 });
 
-// Admin Front Office: Mark Booking as Settled / Paid (with PMS sync)
-app.post('/api/admin/bookings/:id/mark-paid', requireAdmin, async (req, res) => {
-  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
-  const bookingId = String(req.params.id || '').trim();
+// Petugas menandai uang sudah diterima di front office
+app.post('/api/admin/bookings/:id/mark-paid', requireDb, requireAdmin, async (req, res) => {
   try {
-    const bookingRef = adminDb.collection('bookings').doc(bookingId);
-    const payRef = adminDb.collection('payments').doc(bookingId);
-    const [bSnap, pSnap] = await Promise.all([bookingRef.get(), payRef.get()]);
-    if (!bSnap.exists) return res.status(404).json({ error: 'Reservasi tidak ditemukan.' });
-    const booking = { id: bSnap.id, ...bSnap.data() };
-    const nowIso = new Date().toISOString();
-    const existingPay = pSnap.exists ? pSnap.data() : null;
-    const updatedPayment = {
-      paymentId: bookingId,
-      bookingId,
-      bookingCode: booking.bookingCode,
-      ownerId: booking.ownerId,
-      provider: existingPay?.provider || 'front_office_manual',
-      sandboxMode: Boolean(existingPay?.sandboxMode),
-      channelId: existingPay?.channelId || booking.paymentMethod || 'pay_at_hotel',
-      channelLabel: existingPay?.channelLabel || 'Lunas Front Office',
-      amount: booking.totalPrice,
-      currency: 'IDR',
-      reference: existingPay?.reference || `FO-PAID-${booking.bookingCode}`,
-      ...existingPay,
-      status: 'paid',
-      paidAt: existingPay?.paidAt || nowIso,
-      verifiedBy: req.user?.email || 'admin-api',
-      updatedAt: nowIso
-    };
-    await payRef.set(updatedPayment, { merge: true });
-    const pmsSync = await syncBookingToPms(booking, updatedPayment, 'payment.settled');
-    return res.json({ payment: updatedPayment, pmsSync });
-  } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal menandai lunas.' });
-  }
-});
-
-// Admin Front Office: Cancel Booking & release inventory
-app.post('/api/admin/bookings/:id/cancel', requireAdmin, async (req, res) => {
-  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
-  const bookingId = String(req.params.id || '').trim();
-  try {
-    const bookingRef = adminDb.collection('bookings').doc(bookingId);
-    const payRef = adminDb.collection('payments').doc(bookingId);
-    const [bSnap, pSnap] = await Promise.all([bookingRef.get(), payRef.get()]);
-    if (!bSnap.exists) return res.status(404).json({ error: 'Reservasi tidak ditemukan.' });
-    const booking = { id: bSnap.id, ...bSnap.data(), status: 'cancelled' };
-    await bookingRef.update({ status: 'cancelled' });
-    let updatedPay = pSnap.exists ? pSnap.data() : null;
-    if (updatedPay && updatedPay.status !== 'paid') {
-      updatedPay = { ...updatedPay, status: 'cancelled', updatedAt: new Date().toISOString() };
-      await payRef.set(updatedPay, { merge: true });
+    const ref = adminDb.collection('bookings').doc(req.params.id);
+    const snap = await ref.get();
+    if (!snap.exists) throw new HttpError(404, 'Reservasi tidak ditemukan.');
+    if (['cancelled', 'expired'].includes(effectiveStatus(snap.data()))) {
+      throw new HttpError(409, 'Reservasi ini sudah batal atau lewat batas bayar, jadi tidak bisa ditandai lunas.');
     }
-    await syncBookingToPms(booking, updatedPay, 'reservation.cancelled');
-    return res.json({ booking, payment: updatedPay });
+    const result = await settlePayment(adminDb, { bookingId: ref.id, details: { verifiedBy: adminLabelOf(req) } });
+    if (result.changed) await syncBookingToPms(result.booking, result.payment, 'payment.settled');
+    return res.json(result);
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal membatalkan reservasi.' });
+    return sendError(res, err, 'Gagal menandai lunas.');
+  }
+});
+
+// Hanya mencatat bahwa petugas sudah mengembalikan uang. Tidak memindahkan uang.
+app.post('/api/admin/bookings/:id/mark-refunded', requireDb, requireAdmin, async (req, res) => {
+  try {
+    const bookingRef = adminDb.collection('bookings').doc(req.params.id);
+    const payRef = adminDb.collection('payments').doc(req.params.id);
+    const payment = await adminDb.runTransaction(async (tx) => {
+      const snap = await tx.get(payRef);
+      if (!snap.exists || snap.data().status !== 'refund_pending') throw new HttpError(409, 'Tidak ada pengembalian dana yang menunggu.');
+      const nowIso = new Date().toISOString();
+      const changes = { status: 'refunded', refundedAt: nowIso, refundedBy: adminLabelOf(req), updatedAt: nowIso };
+      tx.update(payRef, changes);
+      tx.update(bookingRef, { paymentStatus: 'refunded', updatedAt: nowIso });
+      return { ...snap.data(), ...changes };
+    });
+    return res.json({ payment });
+  } catch (err) {
+    return sendError(res, err, 'Gagal mencatat pengembalian dana.');
+  }
+});
+
+app.post('/api/admin/bookings/:id/cancel', requireDb, requireAdmin, async (req, res) => {
+  try {
+    const result = await cancelBooking(adminDb, { bookingId: req.params.id, adminLabel: adminLabelOf(req) });
+    await syncBookingToPms(result.booking, result.payment, 'reservation.cancelled');
+    return res.json(result);
+  } catch (err) {
+    return sendError(res, err, 'Gagal membatalkan reservasi.');
+  }
+});
+
+app.post('/api/admin/vouchers/redeem', requireDb, requireAdmin, async (req, res) => {
+  try {
+    return res.json(await redeemVoucher(adminDb, { code: req.body?.code, adminLabel: adminLabelOf(req) }));
+  } catch (err) {
+    return sendError(res, err, 'Gagal menukar voucher.');
   }
 });
 
@@ -2156,7 +1536,7 @@ app.patch('/api/admin/rooms/:roomId', requireAdmin, async (req, res) => {
       return res.status(400).json({ error: 'Tarif dasar kamar tidak valid.' });
     }
     updates.basePrice = bp;
-    updates.memberPrice = Math.round(bp * 0.88);
+    updates.memberPrice = memberNightlyRate(bp, 'Classic');
     updates.breakfastPrice = bp + 135000;
     updates.stayShopPrice = bp + 250000;
   }
@@ -2170,7 +1550,7 @@ app.patch('/api/admin/rooms/:roomId', requireAdmin, async (req, res) => {
     await ref.set(updates, { merge: true });
     return res.json({ room: { id: snap.id, ...snap.data(), ...updates } });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal memperbarui kuota kamar.' });
+    return sendError(res, err, 'Gagal memperbarui kuota kamar.');
   }
 });
 
@@ -2188,7 +1568,7 @@ app.patch('/api/admin/inquiries/:id', requireAdmin, async (req, res) => {
     await ref.set({ status, updatedAt: new Date().toISOString() }, { merge: true });
     return res.json({ inquiry: { id: snap.id, ...snap.data(), status } });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal mengubah status inquiry.' });
+    return sendError(res, err, 'Gagal mengubah status inquiry.');
   }
 });
 
@@ -2211,7 +1591,7 @@ app.post('/api/admin/mall-promos', requireAdmin, async (req, res) => {
     await docRef.set(record);
     return res.status(201).json({ promo: { id: docRef.id, ...record } });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal menambah promo mall.' });
+    return sendError(res, err, 'Gagal menambah promo mall.');
   }
 });
 
@@ -2231,13 +1611,14 @@ app.patch('/api/admin/mall-promos/:id', requireAdmin, async (req, res) => {
     if (!snap.exists) return res.status(404).json({ error: 'Promo mall tidak ditemukan.' });
     const updates = {
       ...parsed.data,
+      sample: keepsSample({ id, ...snap.data() }, LEGACY_SAMPLE_PROMO_IDS, parsed.data),
       updatedBy: req.user?.email || 'admin-api',
       updatedAt: new Date().toISOString()
     };
     await ref.set(updates, { merge: true });
     return res.json({ promo: { id: snap.id, ...snap.data(), ...updates } });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal memperbarui promo mall.' });
+    return sendError(res, err, 'Gagal memperbarui promo mall.');
   }
 });
 
@@ -2253,7 +1634,7 @@ app.delete('/api/admin/mall-promos/:id', requireAdmin, async (req, res) => {
     await ref.delete();
     return res.json({ deleted: true, id });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal menghapus promo mall.' });
+    return sendError(res, err, 'Gagal menghapus promo mall.');
   }
 });
 
@@ -2276,7 +1657,7 @@ app.post('/api/admin/mall-events', requireAdmin, async (req, res) => {
     await docRef.set(record);
     return res.status(201).json({ event: { id: docRef.id, ...record } });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal menambah event atrium.' });
+    return sendError(res, err, 'Gagal menambah event atrium.');
   }
 });
 
@@ -2290,88 +1671,51 @@ app.patch('/api/admin/mall-events/:id', requireAdmin, async (req, res) => {
     const ref = adminDb.collection('mall_events').doc(id);
     const snap = await ref.get();
     if (!snap.exists) return res.status(404).json({ error: 'Event tidak ditemukan.' });
-    const updates = { ...parsed.data, updatedBy: req.user?.email || 'admin-api', updatedAt: new Date().toISOString() };
+    const updates = { ...parsed.data, sample: keepsSample({ id, ...snap.data() }, LEGACY_SAMPLE_EVENT_IDS, parsed.data), updatedBy: req.user?.email || 'admin-api', updatedAt: new Date().toISOString() };
     await ref.set(updates, { merge: true });
     return res.json({ event: { id: snap.id, ...snap.data(), ...updates } });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal memperbarui event.' });
+    return sendError(res, err, 'Gagal memperbarui event.');
   }
 });
 
 app.delete('/api/admin/mall-events/:id', requireAdmin, async (req, res) => {
   if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
-  const id = String(req.params.id || '').trim();
   try {
     await ensureMallEventsSeeded();
-    const ref = adminDb.collection('mall_events').doc(id);
-    const snap = await ref.get();
-    if (!snap.exists) return res.status(404).json({ error: 'Event tidak ditemukan.' });
-    await ref.delete();
-    return res.json({ deleted: true, id });
+    return res.json(await deleteEvent(adminDb, { eventId: req.params.id }));
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal menghapus event.' });
+    return sendError(res, err, 'Gagal menghapus event.');
   }
 });
 
 // Admin Mall Receipt Fraud Audit: Revoke Claimed Receipt & Atomically Revert Member Points
-app.post('/api/admin/receipts/:id/revoke', requireAdmin, async (req, res) => {
-  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
-  const id = String(req.params.id || '').trim();
+app.post('/api/admin/receipts/:id/revoke', requireDb, requireAdmin, async (req, res) => {
+  const id = req.params.id;
   const reason = String(req.body?.reason || 'Dibatalkan oleh verifikasi staf mall').trim().slice(0, 200);
-  if (!id) return res.status(400).json({ error: 'ID struk tidak valid.' });
-
   try {
     const receiptRef = adminDb.collection('mall_receipts').doc(id);
     const result = await adminDb.runTransaction(async (tx) => {
-      const rSnap = await tx.get(receiptRef);
-      if (!rSnap.exists) {
-        const err = new Error('Data struk belanja tidak ditemukan.');
-        err.httpStatus = 404;
-        throw err;
-      }
-      const receipt = rSnap.data();
-      if (receipt.status === 'revoked') {
-        const err = new Error('Struk ini sudah pernah dibatalkan sebelumnya.');
-        err.httpStatus = 409;
-        throw err;
-      }
-
+      const snap = await tx.get(receiptRef);
+      if (!snap.exists) throw new HttpError(404, 'Data struk belanja tidak ditemukan.');
+      const receipt = snap.data();
+      if (receipt.status !== 'credited') throw new HttpError(409, 'Struk ini tidak punya poin yang bisa ditarik.');
+      const loyalty = await readLoyalty(tx, adminDb, receipt.ownerId, `receipt_${id}`);
       const nowIso = new Date().toISOString();
-      let updatedMember = null;
-      if (receipt.ownerId) {
-        const memberRef = adminDb.collection('members').doc(receipt.ownerId);
-        const mSnap = await tx.get(memberRef);
-        if (mSnap.exists) {
-          const m = mSnap.data();
-          const nextPoints = Math.max(0, (Number(m.points) || 0) - (Number(receipt.pointsEarned) || 0));
-          const nextSpend = Math.max(0, (Number(m.totalSpend) || 0) - (Number(receipt.amount) || 0));
-          const totalNights = Number(m.totalNights) || 0;
-          updatedMember = {
-            ...m,
-            points: nextPoints,
-            totalSpend: nextSpend,
-            tier: computeMemberTier(totalNights, nextSpend),
-            updatedAt: nowIso
-          };
-          tx.set(memberRef, updatedMember, { merge: true });
-        }
+      let member = null;
+      if (loyalty.earned) member = reverseLoyalty(tx, adminDb, loyalty, nowIso);
+      else if (loyalty.member) {
+        // Struk versi lama belum punya catatan poin.
+        member = applyDelta(loyalty.member, { points: -(Number(receipt.pointsEarned) || 0), spend: -(Number(receipt.amount) || 0) }, nowIso);
+        tx.set(loyalty.memberRef, member, { merge: true });
       }
-
-      const updatedReceipt = {
-        ...receipt,
-        status: 'revoked',
-        revokeReason: reason,
-        revokedBy: req.user?.email || 'admin-api',
-        revokedAt: nowIso,
-        updatedAt: nowIso
-      };
-      tx.set(receiptRef, updatedReceipt, { merge: true });
-      return { receipt: { id, ...updatedReceipt }, member: updatedMember };
+      const changes = { status: 'revoked', revokeReason: reason, revokedBy: adminLabelOf(req), revokedAt: nowIso, updatedAt: nowIso };
+      tx.update(receiptRef, changes);
+      return { receipt: { id, ...receipt, ...changes }, member };
     });
-
     return res.json(result);
   } catch (err) {
-    return res.status(err?.httpStatus || 500).json({ error: err?.message || 'Gagal membatalkan poin struk.' });
+    return sendError(res, err, 'Gagal membatalkan poin struk.');
   }
 });
 
@@ -2514,10 +1858,10 @@ app.get('/api/admin/export/:dataset', requireAdmin, async (req, res) => {
       ...rows.map((row) => headers.map((h) => csvSafeCell(row[h])).join(','))
     ];
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="basko-padang-${dataset}-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.setHeader('Content-Disposition', `attachment; filename="basko-padang-${dataset}-${wibDate()}.csv"`);
     return res.send(csvLines.join('\n'));
   } catch (err) {
-    return res.status(500).json({ error: err?.message || `Gagal mengekspor data ${dataset}.` });
+    return sendError(res, err, 'Gagal mengekspor data.');
   }
 });
 
@@ -2538,7 +1882,7 @@ app.get('/api/admin/bookings-export', requireAdmin, async (req, res) => {
         return {
           bookingCode: b.bookingCode,
           createdAt: b.createdAt,
-          status: b.status,
+          status: effectiveStatus(b),
           propertyName: b.propertyName,
           roomName: b.roomName,
           ratePlanLabel: b.ratePlanLabel,
@@ -2560,15 +1904,14 @@ app.get('/api/admin/bookings-export', requireAdmin, async (req, res) => {
 
     if (String(req.query.format || '').toLowerCase() === 'csv') {
       const headers = Object.keys(rows[0] || { bookingCode: '', status: '' });
-      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-      const csv = [headers.join(','), ...rows.map((r) => headers.map((h) => esc(r[h])).join(','))].join('\n');
+      const csv = [headers.join(','), ...rows.map((r) => headers.map((h) => csvSafeCell(r[h])).join(','))].join('\n');
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="basko-padang-bookings.csv"');
       return res.send(csv);
     }
     return res.json({ count: rows.length, bookings: rows });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal mengekspor data booking.' });
+    return sendError(res, err, 'Gagal mengekspor data booking.');
   }
 });
 
@@ -2597,8 +1940,8 @@ app.post('/api/bookings/:id/checkin', requireAuth, async (req, res) => {
     if (booking.ownerId !== req.user.uid) {
       return res.status(403).json({ error: 'Anda tidak memiliki akses ke reservasi ini.' });
     }
-    if (booking.status === 'cancelled') {
-      return res.status(409).json({ error: 'Reservasi yang sudah dibatalkan tidak dapat Pre-Check-In.' });
+    if (effectiveStatus(booking) !== 'confirmed') {
+      return res.status(409).json({ error: 'Pre-Check-In dibuka setelah reservasi terkonfirmasi.' });
     }
 
     const nowIso = new Date().toISOString();
@@ -2618,68 +1961,27 @@ app.post('/api/bookings/:id/checkin', requireAuth, async (req, res) => {
     await adminDb.collection('checkins').doc(bookingId).set(preCheckIn, { merge: true });
     return res.json({ preCheckIn });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal menyimpan Digital Pre-Check-In.' });
+    return sendError(res, err, 'Gagal menyimpan Digital Pre-Check-In.');
   }
 });
 
-// Basko Malls O2O Promo Voucher Wallet (`GET /api/vouchers/mine`, `POST /api/vouchers/claim`)
-app.get('/api/vouchers/mine', requireAuth, async (req, res) => {
-  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
+const withVoucherStatus = (v) => ({ ...v, status: voucherStatus(v) });
+
+app.get('/api/vouchers/mine', requireDb, requireAuth, async (req, res) => {
   try {
     const snap = await adminDb.collection('vouchers').where('ownerId', '==', req.user.uid).get();
-    const vouchers = snap.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => (b.claimedAt || '').localeCompare(a.claimedAt || ''));
-    return res.json({ vouchers });
+    return res.json({ vouchers: docsOf(snap).map(withVoucherStatus).sort(newestFirst('claimedAt')) });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal memuat voucher mall.' });
+    return sendError(res, err, 'Gagal memuat voucher mall.');
   }
 });
 
-app.post('/api/vouchers/claim', requireAuth, async (req, res) => {
-  if (!adminDb) return res.status(503).json({ error: 'Database unavailable' });
-  const mallId = String(req.body?.mallId || '').trim();
-  const mallName = String(req.body?.mallName || '').trim().slice(0, 80);
-  const title = String(req.body?.title || '').trim().slice(0, 120);
-  const tenant = String(req.body?.tenant || '').trim().slice(0, 80);
-  const period = String(req.body?.period || '').trim().slice(0, 80);
-
-  if (!['basko-city-mall', 'basko-grand-mall'].includes(mallId) || title.length < 3) {
-    return res.status(400).json({ error: 'Data promo mall tidak valid.' });
-  }
-
+app.post('/api/vouchers/claim', requireDb, requireAuth, async (req, res) => {
   try {
-    const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 42);
-    const docId = `${req.user.uid}_${mallId}_${slug}`;
-    const ref = adminDb.collection('vouchers').doc(docId);
-    const existing = await ref.get();
-    if (existing.exists) {
-      return res.json({ voucher: { id: existing.id, ...existing.data() }, alreadyClaimed: true });
-    }
-    const prefix = mallId === 'basko-city-mall' ? 'BCM' : 'BGM';
-    const uidTail = String(req.user.uid || 'BSK').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(-3).padStart(3, '8');
-    const titleHash = String(title.split('').reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 900 + 100, 137));
-    const voucherCode = `VCH-${prefix}-${uidTail}${titleHash.slice(-2)}`;
-    const now = new Date();
-    const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-
-    const voucherDoc = {
-      voucherCode,
-      ownerId: req.user.uid,
-      ownerEmail: req.user.email || '',
-      mallId,
-      mallName: mallName || (mallId === 'basko-city-mall' ? 'Basko City Mall Padang' : 'Basko Grand Mall Padang'),
-      title,
-      tenant,
-      period,
-      expiresAt,
-      status: 'active',
-      claimedAt: now.toISOString()
-    };
-    await ref.set(voucherDoc);
-    return res.status(201).json({ voucher: { id: docId, ...voucherDoc }, alreadyClaimed: false });
+    const result = await claimVoucher(adminDb, { user: req.user, promoId: req.body?.promoId, isVisible: isPublicPromo });
+    return res.status(result.alreadyClaimed ? 200 : 201).json(result);
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal mengklaim voucher mall.' });
+    return sendError(res, err, 'Gagal mengklaim voucher mall.');
   }
 });
 
@@ -2689,7 +1991,7 @@ app.get('/api/my-bookings', requireAuth, async (req, res) => {
     return res.status(503).json({ error: 'Database unavailable' });
   }
   try {
-    const [bookingsSnap, paymentsSnap, checkinsSnap, padelSnap, vouchersSnap, inquiriesSnap, shuttleSnap, memberSnap] = await Promise.all([
+    const [bookingsSnap, paymentsSnap, checkinsSnap, padelSnap, vouchersSnap, inquiriesSnap, shuttleSnap, memberSnap, eventRegsSnap] = await Promise.all([
       adminDb.collection('bookings').where('ownerId', '==', req.user.uid).get(),
       adminDb.collection('payments').where('ownerId', '==', req.user.uid).get(),
       adminDb.collection('checkins').where('ownerId', '==', req.user.uid).get(),
@@ -2697,7 +1999,8 @@ app.get('/api/my-bookings', requireAuth, async (req, res) => {
       adminDb.collection('vouchers').where('ownerId', '==', req.user.uid).get(),
       adminDb.collection('inquiries').where('ownerId', '==', req.user.uid).get(),
       adminDb.collection('shuttle_reservations').where('ownerId', '==', req.user.uid).get(),
-      adminDb.collection('members').doc(req.user.uid).get()
+      adminDb.collection('members').doc(req.user.uid).get(),
+      adminDb.collection('event_registrations').where('ownerId', '==', req.user.uid).get()
     ]);
     const payMap = new Map(paymentsSnap.docs.map((d) => [d.id, d.data()]));
     const checkinMap = new Map(checkinsSnap.docs.map((d) => [d.id, d.data()]));
@@ -2705,6 +2008,8 @@ app.get('/api/my-bookings', requireAuth, async (req, res) => {
       .map((doc) => ({
         id: doc.id,
         ...doc.data(),
+        status: effectiveStatus(doc.data()),
+        canCancel: canGuestCancel(doc.data()),
         payment: payMap.get(doc.id) || null,
         preCheckIn: checkinMap.get(doc.id) || null
       }))
@@ -2713,8 +2018,8 @@ app.get('/api/my-bookings', requireAuth, async (req, res) => {
       .map((doc) => ({ id: doc.id, ...doc.data() }))
       .filter((p) => !p.parentSlotId)
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-    const vouchers = vouchersSnap.docs
-      .map((doc) => ({ id: doc.id, ...doc.data() }))
+    const vouchers = docsOf(vouchersSnap)
+      .map(withVoucherStatus)
       .sort((a, b) => (b.claimedAt || '').localeCompare(a.claimedAt || ''));
     const inquiries = inquiriesSnap.docs
       .map((doc) => ({ id: doc.id, ...doc.data() }))
@@ -2723,93 +2028,32 @@ app.get('/api/my-bookings', requireAuth, async (req, res) => {
       .map((doc) => ({ id: doc.id, ...doc.data() }))
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     const member = memberSnap.exists ? memberSnap.data() : null;
-    return res.json({ bookings, padelBookings, vouchers, inquiries, shuttleReservations, member });
+    // Jadwal bisa diubah petugas setelah tamu mendaftar; tampilkan yang terbaru.
+    const eventRegistrations = await Promise.all(docsOf(eventRegsSnap).sort(newestFirst()).map(async (reg) => {
+      const live = reg.status === 'registered' ? (await adminDb.collection('mall_events').doc(reg.eventId).get()).data() : null;
+      return live ? { ...reg, title: live.title, location: live.location, startIso: live.startIso || '', endIso: live.endIso || '' } : reg;
+    }));
+    return res.json({ bookings, padelBookings, vouchers, inquiries, shuttleReservations, member, eventRegistrations });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Failed to load bookings' });
+    return sendError(res, err, 'Failed to load bookings');
   }
 });
 
-// Persistent Basko Privilege Membership (Firestore `members/{uid}`)
-app.get('/api/membership/me', requireAuth, async (req, res) => {
-  if (!adminDb) {
-    return res.status(503).json({ error: 'Database unavailable' });
-  }
+app.get('/api/membership/me', requireDb, requireAuth, async (req, res) => {
   try {
-    const docSnap = await adminDb.collection('members').doc(req.user.uid).get();
-    if (!docSnap.exists) {
-      const code = makeMemberCode(req.user.uid);
-      return res.json({
-        member: {
-          uid: req.user.uid,
-          active: false,
-          name: req.user.name || '',
-          email: req.user.email || '',
-          whatsapp: '',
-          code,
-          referralCode: `BASKO-${code.slice(-4)}`,
-          tier: 'Classic',
-          points: 250,
-          totalNights: 0,
-          totalSpend: 0,
-          bookingsCount: 0,
-          rsvpResort: false
-        }
-      });
-    }
-    return res.json({ member: docSnap.data() });
+    const snap = await adminDb.collection('members').doc(req.user.uid).get();
+    return res.json({ member: snap.exists ? snap.data() : guestProfile(req.user) });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal memuat profil member.' });
+    return sendError(res, err, 'Gagal memuat profil member.');
   }
 });
 
-app.post('/api/membership/register', requireAuth, async (req, res) => {
-  if (!adminDb) {
-    return res.status(503).json({ error: 'Database unavailable' });
-  }
-  const { name, whatsapp = '', rsvpResort, referredBy = '' } = req.body || {};
-  const cleanName = String(name || req.user.name || 'Member Basko').trim().slice(0, 120);
-  const cleanWa = String(whatsapp || '').trim().slice(0, 32);
-  const cleanRef = String(referredBy || '').trim().toUpperCase().slice(0, 24);
-
+app.post('/api/membership/register', requireDb, requireAuth, async (req, res) => {
   try {
-    const memberRef = adminDb.collection('members').doc(req.user.uid);
-    const saved = await adminDb.runTransaction(async (tx) => {
-      const snap = await tx.get(memberRef);
-      const existing = snap.exists ? snap.data() : null;
-      const nowIso = new Date().toISOString();
-      const code = existing?.code || makeMemberCode(req.user.uid, cleanWa);
-      const myRefCode = existing?.referralCode || `BASKO-${code.slice(-4)}`;
-
-      // Award +250 referral bonus once on initial activation if valid non-self referral code supplied
-      const eligibleRefBonus =
-        !existing?.active && cleanRef && cleanRef.startsWith('BASKO-') && cleanRef !== myRefCode ? 250 : 0;
-
-      const totalNights = Number(existing?.totalNights) || 0;
-      const totalSpend = Number(existing?.totalSpend) || 0;
-      const memberDoc = {
-        uid: req.user.uid,
-        active: true,
-        name: cleanName || existing?.name || 'Member Basko',
-        email: req.user.email || existing?.email || '',
-        whatsapp: cleanWa || existing?.whatsapp || '',
-        code,
-        referralCode: myRefCode,
-        referredBy: existing?.referredBy || (eligibleRefBonus ? cleanRef : ''),
-        tier: computeMemberTier(totalNights, totalSpend),
-        points: (existing ? Number(existing.points) || 250 : 250) + eligibleRefBonus,
-        totalNights,
-        totalSpend,
-        bookingsCount: Number(existing?.bookingsCount) || 0,
-        rsvpResort: typeof rsvpResort === 'boolean' ? rsvpResort : Boolean(existing?.rsvpResort),
-        joinedAt: existing?.joinedAt || nowIso,
-        updatedAt: nowIso
-      };
-      tx.set(memberRef, memberDoc, { merge: true });
-      return { member: memberDoc, referralBonusAwarded: eligibleRefBonus };
-    });
-    return res.status(201).json(saved);
+    const result = await registerMember(adminDb, { user: req.user, input: req.body || {} });
+    return res.status(result.created ? 201 : 200).json(result);
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal menyimpan kartu member.' });
+    return sendError(res, err, 'Gagal menyimpan kartu member.');
   }
 });
 
@@ -2834,7 +2078,7 @@ app.post('/api/inquiries', requireAuth, async (req, res) => {
     await docRef.set(payload);
     return res.status(201).json({ inquiry: { id: docRef.id, ...payload } });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal mengirim permintaan.' });
+    return sendError(res, err, 'Gagal mengirim permintaan.');
   }
 });
 
@@ -2858,7 +2102,7 @@ app.delete('/api/inquiries/:id', requireAuth, async (req, res) => {
     await ref.delete();
     return res.json({ ok: true, id: inquiryId });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Gagal menghapus permintaan.' });
+    return sendError(res, err, 'Gagal menghapus permintaan.');
   }
 });
 
@@ -2886,6 +2130,9 @@ app.use(
   })
 );
 
+// Berkas aset yang tidak ada harus 404, bukan halaman HTML (tab lama setelah rilis baru).
+app.use('/assets', (_req, res) => res.status(404).type('text/plain').send('Berkas tidak ditemukan.'));
+
 function escapeAttr(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
@@ -2894,25 +2141,16 @@ function escapeAttr(str) {
     .replace(/>/g, '&gt;');
 }
 
-function getRequestOrigin(req) {
-  const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
-  const hostHeader = (req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
-  if (!hostHeader || hostHeader.startsWith('127.0.0.1') || hostHeader.startsWith('localhost')) {
-    return SITE_ORIGIN;
-  }
-  return `${proto}://${hostHeader}`;
-}
-
 app.get('/robots.txt', (req, res) => {
-  const origin = getRequestOrigin(req);
+  const origin = publicBaseUrl;
   res.type('text/plain').send(
     `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\n\nSitemap: ${origin}/sitemap.xml\n`
   );
 });
 
 app.get('/sitemap.xml', (req, res) => {
-  const origin = getRequestOrigin(req);
-  const today = new Date().toISOString().slice(0, 10);
+  const origin = publicBaseUrl;
+  const today = wibDate();
   const urls = Object.entries(SEO_ROUTES)
     .filter(([, meta]) => !meta.noindex)
     .map(([routePath, meta]) => {
@@ -2933,7 +2171,7 @@ function renderSeoHtml(req) {
   if (!cachedHtmlTemplate) {
     cachedHtmlTemplate = fs.readFileSync(indexFile, 'utf8');
   }
-  const origin = getRequestOrigin(req);
+  const origin = publicBaseUrl;
   const routePath = normalizePathname(req.path);
   const meta = SEO_ROUTES[routePath] || SEO_ROUTES['/'];
   const canonicalUrl = `${origin}${routePath === '/' ? '' : routePath}`;
@@ -2941,7 +2179,7 @@ function renderSeoHtml(req) {
   const jsonLdScripts = meta.noindex
     ? ''
     : buildJsonLd(routePath, origin)
-        .map((schema) => `<script type="application/ld+json">${JSON.stringify(schema)}</script>`)
+        .map((schema) => `<script type="application/ld+json">${JSON.stringify(schema).replace(/</g, '\\u003c')}</script>`)
         .join('\n    ');
 
   const seoHead = [
@@ -2963,7 +2201,8 @@ function renderSeoHtml(req) {
     `<meta name="twitter:title" content="${escapeAttr(meta.title)}" />`,
     `<meta name="twitter:description" content="${escapeAttr(meta.description)}" />`,
     `<meta name="twitter:image" content="${escapeAttr(ogImage)}" />`,
-    jsonLdScripts
+    jsonLdScripts,
+    isDemo ? '<script>window.__BASKO_DEMO__ = true;</script>' : ''
   ].join('\n    ');
 
   return cachedHtmlTemplate
@@ -2990,10 +2229,17 @@ app.get('/{*splat}', (req, res) => {
   }
 });
 
+// JSON rusak atau kesalahan tak terduga dijawab singkat, rinciannya hanya di log.
+app.use((err, _req, res, next) => {
+  if (res.headersSent) return next(err);
+  if (err?.status >= 400 && err.status < 500) return res.status(err.status).json({ error: 'Permintaan tidak bisa dibaca.' });
+  return sendError(res, err, 'Terjadi gangguan di server.');
+});
+
 const port = Number(process.env.PORT || 8080);
 const host = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
 
-app.listen(port, host, () => {
-  console.log(`Basko Padang server listening at http://localhost:${port}`);
+const server = app.listen(port, host, () => {
+  console.log(`Basko Padang server listening at http://localhost:${server.address().port} (mode: ${backend.mode})`);
   syncCatalogToFirestore();
 });

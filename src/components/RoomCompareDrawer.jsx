@@ -1,13 +1,6 @@
 import React from 'react';
-import { X, Check, Sparkles, Maximize2, Users, BedDouble } from 'lucide-react';
-
-function formatIDR(num) {
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    maximumFractionDigits: 0
-  }).format(num || 0);
-}
+import { X, Check, Maximize2, Users, BedDouble } from 'lucide-react';
+import { formatIDR } from '../lib/format.js';
 
 export default function RoomCompareDrawer({ rooms, onRemove, onClear, onSelectRoom }) {
   if (!Array.isArray(rooms) || rooms.length === 0) return null;
@@ -16,7 +9,7 @@ export default function RoomCompareDrawer({ rooms, onRemove, onClear, onSelectRo
     <div className="room-compare-shell" role="region" aria-label="Perbandingan tipe kamar">
       <div className="room-compare-head">
         <div>
-          <span className="section-kicker" style={{ marginBottom: 2 }}>Perbandingan Kamar · IHG / Traveloka Flow</span>
+          <span className="section-kicker" style={{ marginBottom: 2 }}>Perbandingan kamar</span>
           <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
             Bandingkan {rooms.length} Tipe Kamar Pilihan Anda
           </h3>
@@ -31,7 +24,7 @@ export default function RoomCompareDrawer({ rooms, onRemove, onClear, onSelectRo
           <div key={r.id} className="room-compare-col">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
               <div>
-                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--brand)', textTransform: 'uppercase' }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--brand)', textTransform: 'uppercase' }}>
                   {r.propertyName}
                 </span>
                 <h4 style={{ margin: '2px 0 4px', fontSize: 15, fontWeight: 800 }}>{r.name}</h4>
@@ -47,8 +40,8 @@ export default function RoomCompareDrawer({ rooms, onRemove, onClear, onSelectRo
             </div>
 
             <div className="room-compare-specs">
-              <span><Maximize2 size={12} /> {r.size}</span>
-              <span><BedDouble size={12} /> {r.bed}</span>
+              <span><Maximize2 size={12} /> {r.sizeSqm} m²</span>
+              <span><BedDouble size={12} /> {r.bedType}</span>
               <span><Users size={12} /> Maks. {r.maxGuests} tamu</span>
             </div>
 
@@ -58,7 +51,7 @@ export default function RoomCompareDrawer({ rooms, onRemove, onClear, onSelectRo
                 <strong>{formatIDR(r.basePrice)}</strong>
               </div>
               <div style={{ color: 'var(--emerald-ink)' }}>
-                <span>Member (-12%)</span>
+                <span>Member Classic</span>
                 <strong>{formatIDR(r.memberPrice)}</strong>
               </div>
               <div>
@@ -78,10 +71,6 @@ export default function RoomCompareDrawer({ rooms, onRemove, onClear, onSelectRo
                   <span>{am}</span>
                 </li>
               ))}
-              <li>
-                <Sparkles size={12} color="var(--gold)" style={{ flexShrink: 0 }} />
-                <span>Gratis Free Shuttle ke BCM</span>
-              </li>
             </ul>
 
             <button

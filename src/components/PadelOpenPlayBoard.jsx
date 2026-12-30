@@ -1,49 +1,37 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Users, Plus, CheckCircle2, Sparkles, Clock, Trophy, ExternalLink } from 'lucide-react';
-import { auth, signInWithGoogle, getStandaloneUrl, isEmbeddedPreview } from '../firebase.js';
+import { Users, Plus, CheckCircle2, Clock, Trophy } from 'lucide-react';
+import { ensureSignedIn } from '../firebase.js';
 import { apiFetch } from '../lib/api.js';
+import { formatIDR, formatDate } from '../lib/format.js';
+import { addDays, wibDate } from '../lib/wib.js';
+import SignInError from './SignInError.jsx';
 
-function formatIDR(num) {
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    maximumFractionDigits: 0
-  }).format(num || 0);
-}
-
-function getTomorrowIso() {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  return d.toISOString().slice(0, 10);
-}
-
-export default function PadelOpenPlayBoard({ user, memberProfile, onMemberUpdated }) {
+export default function PadelOpenPlayBoard({ user, memberProfile }) {
   const [matches, setMatches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState('');
   const [showCreate, setShowCreate] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState(null);
   const [toast, setToast] = useState('');
-  const [popupFallback, setPopupFallback] = useState(false);
 
   const [form, setForm] = useState({
-    title: 'Padang Social Padel · Cari Teman Main',
+    title: '',
     level: 'Pemula / All Level',
     courtId: 'court-1',
-    date: getTomorrowIso(),
+    date: addDays(wibDate(), 1),
     startHour: 19,
     durationHours: 2,
     initialPlayers: 2,
-    notes: 'Santai & seru, patungan court rata 4 pemain!'
+    notes: ''
   });
 
   const loadMatches = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiFetch('/api/padel/open-matches');
+      const res = await apiFetch('/api/padel/open-matches', { requireAuth: 'optional' });
       setMatches(Array.isArray(res?.matches) ? res.matches : []);
-    } catch {
-      // keep existing state cleanly
+    } catch (err) {
+      setErrorMsg(err);
     } finally {
       setLoading(false);
     }
@@ -51,45 +39,24 @@ export default function PadelOpenPlayBoard({ user, memberProfile, onMemberUpdate
 
   useEffect(() => {
     loadMatches();
-  }, [loadMatches]);
-
-  async function ensureSignedIn() {
-    if (auth.currentUser) return auth.currentUser;
-    try {
-      return await signInWithGoogle();
-    } catch (err) {
-      const code = err?.code || '';
-      if (isEmbeddedPreview() || code === 'auth/popup-blocked' || code === 'auth/popup-closed-by-user') {
-        setPopupFallback(true);
-        setErrorMsg('Masuk 1-klik Google diperlukan untuk ikut Open Play. Buka di tab baru jika pop-up terblokir.');
-      } else {
-        setErrorMsg('Gagal masuk dengan akun Google.');
-      }
-      return null;
-    }
-  }
+  }, [loadMatches, user?.uid]);
 
   async function handleJoin(match) {
     setErrorMsg('');
-    setPopupFallback(false);
     setBusyId(match.id);
     try {
       const currentUser = await ensureSignedIn();
-      if (!currentUser) {
-        setBusyId('');
-        return;
-      }
-      const res = await apiFetch(`/api/padel/open-matches/${encodeURIComponent(match.id)}/join`, {
+      if (!currentUser) return;
+      await apiFetch(`/api/padel/open-matches/${encodeURIComponent(match.id)}/join`, {
         method: 'POST',
         requireAuth: true,
         body: { playerName: memberProfile?.name || currentUser.displayName || 'Pemain Basko' }
       });
-      if (res?.member) onMemberUpdated?.(res.member);
-      setToast(`Berhasil gabung "${match.title}"! +25 poin Basko Privilege ditambahkan.`);
+      setToast(`Anda bergabung di "${match.title}".`);
       setTimeout(() => setToast(''), 4000);
       await loadMatches();
     } catch (err) {
-      setErrorMsg(err?.message || 'Gagal bergabung ke sesi Open Play.');
+      setErrorMsg(err);
     } finally {
       setBusyId('');
     }
@@ -98,15 +65,11 @@ export default function PadelOpenPlayBoard({ user, memberProfile, onMemberUpdate
   async function handleCreateMatch(e) {
     e.preventDefault();
     setErrorMsg('');
-    setPopupFallback(false);
     setBusyId('create');
     try {
       const currentUser = await ensureSignedIn();
-      if (!currentUser) {
-        setBusyId('');
-        return;
-      }
-      const res = await apiFetch('/api/padel/open-matches', {
+      if (!currentUser) return;
+      await apiFetch('/api/padel/open-matches', {
         method: 'POST',
         requireAuth: true,
         body: {
@@ -114,13 +77,12 @@ export default function PadelOpenPlayBoard({ user, memberProfile, onMemberUpdate
           hostName: memberProfile?.name || currentUser.displayName || 'Host Basko'
         }
       });
-      if (res?.member) onMemberUpdated?.(res.member);
       setShowCreate(false);
-      setToast('Room Open Play berhasil dipublikasikan ke komunitas BPC Padang!');
+      setToast('Ajakan main sudah tayang. Lapangan perlu dibooking terpisah.');
       setTimeout(() => setToast(''), 4000);
       await loadMatches();
     } catch (err) {
-      setErrorMsg(err?.message || 'Gagal membuat sesi Open Play.');
+      setErrorMsg(err);
     } finally {
       setBusyId('');
     }
@@ -130,12 +92,12 @@ export default function PadelOpenPlayBoard({ user, memberProfile, onMemberUpdate
     <section className="openplay-shell" aria-label="Open Play Cari Teman Main BPC Padang">
       <div className="openplay-head">
         <div>
-          <span className="section-kicker" style={{ marginBottom: 4 }}>Courtside-Style Community Match</span>
+          <span className="section-kicker" style={{ marginBottom: 4 }}>Ajakan main bersama</span>
           <h3 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>
-            Open Play · <span className="serif">Cari Teman Main Padel</span>
+            Cari Teman <span className="serif">Main Padel</span>
           </h3>
           <p style={{ margin: '4px 0 0', fontSize: 13.5, color: 'var(--muted)' }}>
-            Belum cukup 4 pemain? Gabung sesi komunitas BPC Padang sesuai level atau buka room patungan baru.
+            Belum cukup 4 pemain? Gabung ajakan yang ada atau buat yang baru. Ajakan ini belum memesan lapangan; pembuatnya tetap perlu booking slot.
           </p>
         </div>
         <button
@@ -143,38 +105,31 @@ export default function PadelOpenPlayBoard({ user, memberProfile, onMemberUpdate
           className="btn btn-primary btn-sm"
           onClick={() => setShowCreate((v) => !v)}
         >
-          <Plus size={14} /> {showCreate ? 'Tutup Form' : 'Buat Room Open Play'}
+          <Plus size={14} /> {showCreate ? 'Tutup Form' : 'Buat ajakan main'}
         </button>
       </div>
 
       {toast && (
-        <div className="alert-box" style={{ background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46', marginTop: 12 }}>
+        <div className="alert-box" style={{ background: 'var(--emerald-bg)', borderColor: 'var(--emerald-line)', color: 'var(--emerald-ink)', marginTop: 12 }}>
           <CheckCircle2 size={14} style={{ display: 'inline', marginRight: 6, verticalAlign: 'text-bottom' }} />
           {toast}
         </div>
       )}
 
-      {errorMsg && (
-        <div className="alert-box alert-error" role="alert" style={{ marginTop: 12 }}>
-          <div>{errorMsg}</div>
-          {popupFallback && (
-            <a href={getStandaloneUrl()} target="_blank" rel="noopener noreferrer" className="btn btn-outline btn-sm" style={{ marginTop: 8 }}>
-              <ExternalLink size={13} /> Buka di Tab Baru
-            </a>
-          )}
-        </div>
-      )}
+      <SignInError error={errorMsg} style={{ marginTop: 12 }} />
 
       {showCreate && (
         <form className="openplay-create-form" onSubmit={handleCreateMatch}>
           <div className="form-grid" style={{ marginBottom: 0 }}>
             <div className="form-field full">
-              <label htmlFor="op-title">Nama Sesi Open Play</label>
+              <label htmlFor="op-title">Judul ajakan</label>
               <input
                 id="op-title"
                 type="text"
                 required
+                minLength={3}
                 maxLength={100}
+                placeholder="Contoh: Main santai Sabtu malam"
                 value={form.title}
                 onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
               />
@@ -193,7 +148,8 @@ export default function PadelOpenPlayBoard({ user, memberProfile, onMemberUpdate
                 id="op-date"
                 type="date"
                 required
-                min={new Date().toISOString().slice(0, 10)}
+                min={wibDate()}
+                max={addDays(wibDate(), 60)}
                 value={form.date}
                 onChange={(e) => setForm((p) => ({ ...p, date: e.target.value }))}
               />
@@ -210,7 +166,7 @@ export default function PadelOpenPlayBoard({ user, memberProfile, onMemberUpdate
               <label htmlFor="op-dur">Durasi &amp; Pemain Awal</label>
               <select id="op-dur" value={form.durationHours} onChange={(e) => setForm((p) => ({ ...p, durationHours: Number(e.target.value) }))}>
                 <option value={1}>1 Jam</option>
-                <option value={2}>2 Jam (Paling Seru)</option>
+                <option value={2}>2 Jam</option>
               </select>
             </div>
             <div className="form-field full">
@@ -226,7 +182,7 @@ export default function PadelOpenPlayBoard({ user, memberProfile, onMemberUpdate
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
             <button type="submit" className="btn btn-gold btn-sm" disabled={busyId === 'create'}>
-              {busyId === 'create' ? 'Mempublikasikan...' : 'Publikasikan Room Open Play'}
+              {busyId === 'create' ? 'Menyimpan…' : 'Tayangkan ajakan'}
             </button>
           </div>
         </form>
@@ -234,15 +190,17 @@ export default function PadelOpenPlayBoard({ user, memberProfile, onMemberUpdate
 
       {loading ? (
         <div style={{ padding: 20, textAlign: 'center', fontSize: 13, color: 'var(--muted)' }}>
-          Memuat room Open Play BPC Padang...
+          Memuat ajakan main…
         </div>
+      ) : matches.length === 0 ? (
+        <p className="empty-note">Belum ada ajakan main. Jadilah yang pertama membuatnya.</p>
       ) : (
         <div className="openplay-grid">
           {matches.map((m) => {
             const players = Array.isArray(m.players) ? m.players : [];
             const maxP = Number(m.maxPlayers) || 4;
             const spotsLeft = Math.max(0, maxP - players.length);
-            const alreadyJoined = Boolean(user && players.some((p) => p.uid === user.uid));
+            const alreadyJoined = Boolean(m.joined);
             const isFull = spotsLeft === 0 || m.status === 'full';
             return (
               <article key={m.id} className="openplay-card">
@@ -260,7 +218,7 @@ export default function PadelOpenPlayBoard({ user, memberProfile, onMemberUpdate
                 <div style={{ fontSize: 12.5, color: 'var(--muted)', display: 'grid', gap: 3 }}>
                   <span>
                     <Clock size={12} style={{ display: 'inline', marginRight: 5, verticalAlign: 'middle' }} />
-                    <strong>{m.date}</strong> · {m.timeLabel} WIB ({m.durationHours || 2} Jam)
+                    <strong>{formatDate(m.date)}</strong> · {m.timeLabel} WIB ({m.durationHours || 2} Jam)
                   </span>
                   <span>
                     <Trophy size={12} style={{ display: 'inline', marginRight: 5, verticalAlign: 'middle', color: 'var(--gold)' }} />
@@ -286,7 +244,7 @@ export default function PadelOpenPlayBoard({ user, memberProfile, onMemberUpdate
 
                 <div className="openplay-foot">
                   <div className="tabular">
-                    <span style={{ fontSize: 11, color: 'var(--muted)', display: 'block' }}>Patungan / Orang</span>
+                    <span style={{ fontSize: 12, color: 'var(--muted)', display: 'block' }}>Patungan / Orang</span>
                     <strong style={{ fontSize: 15, color: 'var(--brand)' }}>{formatIDR(m.pricePerPlayer)}</strong>
                   </div>
                   <button
@@ -302,7 +260,7 @@ export default function PadelOpenPlayBoard({ user, memberProfile, onMemberUpdate
                     ) : busyId === m.id ? (
                       'Memproses...'
                     ) : (
-                      <><Sparkles size={13} /> Gabung (+25 Poin)</>
+                      'Gabung'
                     )}
                   </button>
                 </div>

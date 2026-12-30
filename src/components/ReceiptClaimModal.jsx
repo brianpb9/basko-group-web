@@ -1,73 +1,59 @@
 import React, { useState, useMemo } from 'react';
-import { X, Receipt, Award, CheckCircle2, Sparkles, ExternalLink } from 'lucide-react';
-import { SEED_TENANTS } from '../data/seedData.js';
-import { signInWithGoogle, getStandaloneUrl, isEmbeddedPreview } from '../firebase.js';
+import { X, Receipt, Award, Clock } from 'lucide-react';
+import { ensureSignedIn } from '../firebase.js';
+import { pointsForAmount } from '../data/membership.js';
 import { apiFetch } from '../lib/api.js';
+import { formatIDR } from '../lib/format.js';
+import { useDialog } from '../lib/useDialog.js';
+import { wibDate } from '../lib/wib.js';
+import SignInError from './SignInError.jsx';
 
 export default function ReceiptClaimModal({
   user,
   defaultMallId = 'basko-city-mall',
-  onClaimed,
+  memberProfile,
+  tenants,
+  onOpenMembership,
   onClose
 }) {
+  useDialog(onClose);
   const [mallId, setMallId] = useState(defaultMallId);
   const [tenant, setTenant] = useState('');
   const [receiptNumber, setReceiptNumber] = useState('');
-  const [amount, setAmount] = useState('250000');
-  const [purchaseDate, setPurchaseDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [amount, setAmount] = useState('');
+  const [purchaseDate, setPurchaseDate] = useState(wibDate);
   const [submitting, setSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [popupFallback, setPopupFallback] = useState(false);
+  const [errorMsg, setErrorMsg] = useState(null);
   const [successData, setSuccessData] = useState(null);
 
   const mallTenants = useMemo(
-    () => SEED_TENANTS.filter((t) => t.mallId === mallId),
-    [mallId]
+    () => tenants.filter((t) => t.mallId === mallId).sort((a, b) => a.name.localeCompare(b.name)),
+    [tenants, mallId]
   );
 
   const numericAmount = Math.max(0, Math.trunc(Number(amount) || 0));
-  const estimatedPoints = numericAmount >= 50000 ? Math.max(5, Math.floor(numericAmount / 10000)) : 0;
+  const estimatedPoints = numericAmount >= 50000 ? pointsForAmount(numericAmount) : 0;
 
   async function handleSubmit(e) {
     e.preventDefault();
-    setErrorMsg('');
-    setPopupFallback(false);
+    setErrorMsg(null);
     setSubmitting(true);
     try {
-      let activeUser = user;
-      if (!activeUser) {
-        activeUser = await signInWithGoogle();
-      }
-      if (!activeUser) {
-        setSubmitting(false);
-        return;
-      }
+      if (!(await ensureSignedIn())) return;
       const res = await apiFetch('/api/receipts/claim', {
         method: 'POST',
         requireAuth: true,
         body: {
           mallId,
-          tenant: tenant || mallTenants[0]?.name || '',
+          tenant,
           receiptNumber,
           amount: numericAmount,
           purchaseDate
         }
       });
       setSuccessData(res);
-      onClaimed?.(res.member, res.receipt);
     } catch (err) {
-      const code = err?.code || '';
-      if (
-        isEmbeddedPreview() ||
-        code === 'auth/popup-blocked' ||
-        code === 'auth/popup-closed-by-user' ||
-        code === 'auth/unauthorized-domain'
-      ) {
-        setPopupFallback(true);
-        setErrorMsg('Pop-up Google Sign-In diblokir browser. Buka di tab baru untuk klaim poin struk.');
-      } else {
-        setErrorMsg(err?.message || 'Gagal memproses klaim struk belanja.');
-      }
+      setErrorMsg(err);
     } finally {
       setSubmitting(false);
     }
@@ -79,16 +65,16 @@ export default function ReceiptClaimModal({
         className="modal-card"
         role="dialog"
         aria-modal="true"
-        aria-label="Tukar Struk Belanja Jadi Poin Hotel"
+        aria-label="Klaim poin dari struk belanja"
         style={{ maxWidth: 560 }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header" style={{ background: 'var(--night)', color: '#fff' }}>
           <div>
             <span className="section-kicker" style={{ color: 'var(--gold-bright)', marginBottom: 2 }}>
-              Sinergi Mall × Hotel · Basko Privilege
+              Basko Privilege
             </span>
-            <h3 style={{ color: '#fff' }}>Tukar Struk Belanja Jadi Poin Hotel</h3>
+            <h3 style={{ color: '#fff' }}>Poin dari struk belanja</h3>
           </div>
           <button
             type="button"
@@ -104,16 +90,15 @@ export default function ReceiptClaimModal({
         <div className="modal-body">
           {successData ? (
             <div style={{ textAlign: 'center', padding: '12px 4px', display: 'grid', gap: 14 }}>
-              <div style={{ display: 'inline-flex', justifyContent: 'center', color: '#059669' }}>
-                <CheckCircle2 size={46} />
+              <div style={{ display: 'inline-flex', justifyContent: 'center', color: 'var(--brand)' }}>
+                <Clock size={42} />
               </div>
               <h4 style={{ margin: 0, fontSize: 21, fontWeight: 800 }}>
-                +{successData.pointsEarned} Poin Basko Privilege Masuk!
+                Struk diterima, menunggu pemeriksaan
               </h4>
               <p style={{ margin: 0, fontSize: 14, color: 'var(--muted)', lineHeight: 1.6 }}>
-                Struk belanja <strong>{successData.receipt.tenant}</strong> ({successData.receipt.mallName}) senilai{' '}
-                <strong>Rp {Number(successData.receipt.amount).toLocaleString('id-ID')}</strong> berhasil dikreditkan.
-                Saldo poin Anda sekarang: <strong>{Number(successData.member?.points || 0).toLocaleString('id-ID')} poin</strong>.
+                Struk <strong>{successData.receipt.tenant}</strong> senilai <strong>{formatIDR(successData.receipt.amount)}</strong> akan diperiksa petugas.
+                Bila sesuai, {successData.pointsPending} poin masuk ke kartu Anda. Simpan struk aslinya.
               </p>
               <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap', marginTop: 4 }}>
                 <button
@@ -124,7 +109,7 @@ export default function ReceiptClaimModal({
                     setReceiptNumber('');
                   }}
                 >
-                  Klaim Struk Lainnya
+                  Kirim struk lain
                 </button>
                 <button type="button" className="btn btn-outline" onClick={onClose}>
                   Selesai
@@ -134,26 +119,21 @@ export default function ReceiptClaimModal({
           ) : (
             <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 14 }}>
               <p style={{ margin: 0, fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.6 }}>
-                Setiap belanja minimal <strong>Rp 50.000</strong> di tenant resmi Basko City Mall atau Basko Grand Mall menghasilkan <strong>1 Poin / Rp 10.000</strong> untuk potongan menginap di Grand Basko Hotel &amp; Basko City Resort.
+                Belanja minimal <strong>Rp 50.000</strong> di tenant Basko City Mall atau Basko Grand Mall mendapat 1 poin tiap Rp 10.000. Petugas memeriksa struk sebelum poin masuk.
               </p>
 
-              {errorMsg && (
-                <div className="alert-box alert-error" role="alert">
-                  {errorMsg}
-                  {popupFallback && (
-                    <div style={{ marginTop: 8 }}>
-                      <a href={getStandaloneUrl()} target="_blank" rel="noopener noreferrer" className="btn btn-outline btn-sm">
-                        Buka di Tab Baru <ExternalLink size={12} />
-                      </a>
-                    </div>
-                  )}
+              <SignInError error={errorMsg} />
+              {!memberProfile?.active && (
+                <div className="alert-box alert-info" style={{ marginBottom: 0 }}>
+                  Klaim poin khusus anggota Basko Privilege.{' '}
+                  <button type="button" className="btn btn-gold btn-sm" onClick={onOpenMembership}>Daftar gratis</button>
                 </div>
               )}
 
               <div className="form-grid">
                 <div className="form-field">
-                  <label>Lokasi Mall</label>
-                  <select
+                  <label htmlFor="receipt-mall">Lokasi Mall</label>
+                  <select id="receipt-mall"
                     value={mallId}
                     onChange={(e) => {
                       setMallId(e.target.value);
@@ -166,13 +146,13 @@ export default function ReceiptClaimModal({
                 </div>
 
                 <div className="form-field">
-                  <label>Tenant Tempat Belanja</label>
-                  <select
+                  <label htmlFor="receipt-tenant">Tenant</label>
+                  <select id="receipt-tenant"
                     required
                     value={tenant}
                     onChange={(e) => setTenant(e.target.value)}
                   >
-                    <option value="">-- Pilih Tenant Resmi --</option>
+                    <option value="">Pilih tenant</option>
                     {mallTenants.map((t) => (
                       <option key={t.id} value={t.name}>
                         {t.name} ({t.unit || t.floor})
@@ -182,8 +162,8 @@ export default function ReceiptClaimModal({
                 </div>
 
                 <div className="form-field">
-                  <label>Nomor Struk / Invoice Kasir</label>
-                  <input
+                  <label htmlFor="receipt-number">Nomor struk</label>
+                  <input id="receipt-number"
                     type="text"
                     required
                     minLength={4}
@@ -194,13 +174,12 @@ export default function ReceiptClaimModal({
                 </div>
 
                 <div className="form-field">
-                  <label>Total Belanja (Rp)</label>
-                  <input
+                  <label htmlFor="receipt-amount">Total Belanja (Rp)</label>
+                  <input id="receipt-amount"
                     type="number"
                     required
                     min={50000}
                     max={100000000}
-                    step={1000}
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                   />
@@ -208,9 +187,11 @@ export default function ReceiptClaimModal({
               </div>
 
               <div className="form-field">
-                <label>Tanggal Transaksi</label>
-                <input
+                <label htmlFor="receipt-date">Tanggal Transaksi</label>
+                <input id="receipt-date"
                   type="date"
+                  max={wibDate()}
+                  required
                   value={purchaseDate}
                   onChange={(e) => setPurchaseDate(e.target.value)}
                 />
@@ -220,27 +201,20 @@ export default function ReceiptClaimModal({
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <Award size={18} color="var(--gold)" />
                   <div>
-                    <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Estimasi Poin Didapat</div>
+                    <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Perkiraan poin</div>
                     <strong style={{ fontSize: 17, color: 'var(--ink)' }}>+{estimatedPoints.toLocaleString('id-ID')} Poin Basko Privilege</strong>
                   </div>
                 </div>
-                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--brand)' }}>
-                  Setara Rp {(estimatedPoints * 200).toLocaleString('id-ID')}
-                </span>
               </div>
 
               <button
                 type="submit"
                 className="btn btn-gold btn-lg btn-magnetic"
                 style={{ width: '100%' }}
-                disabled={submitting || estimatedPoints === 0}
+                disabled={submitting || estimatedPoints === 0 || !memberProfile?.active}
               >
                 <Receipt size={16} />
-                {submitting
-                  ? 'Memverifikasi & Mengkreditkan Poin...'
-                  : user
-                  ? 'Klaim Poin Struk Sekarang'
-                  : 'Masuk Google & Klaim Poin'}
+                {submitting ? 'Mengirim…' : 'Kirim struk untuk diperiksa'}
               </button>
             </form>
           )}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   Sparkles,
   X,
@@ -11,12 +11,12 @@ import {
 } from 'lucide-react';
 
 export default function FloatingConcierge({
+  open,
+  setOpen,
   onNavigateView,
   onOpenReceiptClaim,
   onOpenMembership
 }) {
-  const [open, setOpen] = useState(false);
-
   return (
     <div className="concierge-dock" aria-label="Basko Padang Digital Concierge">
       {open && (
@@ -47,8 +47,8 @@ export default function FloatingConcierge({
             >
               <span className="concierge-icon gold"><Building2 size={16} /></span>
               <span className="concierge-text">
-                <strong>Booking Kamar Hotel &amp; Resort</strong>
-                <span>Cek tarif resmi &amp; stok real-time</span>
+                <strong>Pesan kamar hotel</strong>
+                <span>Cek tarif dan ketersediaan</span>
               </span>
               <ArrowRight size={14} />
             </button>
@@ -64,7 +64,7 @@ export default function FloatingConcierge({
               <span className="concierge-icon blue"><Map size={16} /></span>
               <span className="concierge-text">
                 <strong>Denah Interaktif &amp; Tenant Mall</strong>
-                <span>122 gerai BCM &amp; BGM + website resmi</span>
+                <span>Cari gerai di dua mal</span>
               </span>
               <ArrowRight size={14} />
             </button>
@@ -80,7 +80,7 @@ export default function FloatingConcierge({
               <span className="concierge-icon emerald"><Trophy size={16} /></span>
               <span className="concierge-text">
                 <strong>Booking BPC Padel Indoor Lt. 4</strong>
-                <span>Court BPC 1 &amp; 2 Full AC · 5.0 ★</span>
+                <span>Pilih jam, bayar di lokasi</span>
               </span>
               <ArrowRight size={14} />
             </button>
@@ -95,8 +95,8 @@ export default function FloatingConcierge({
             >
               <span className="concierge-icon purple"><Receipt size={16} /></span>
               <span className="concierge-text">
-                <strong>Tukar Struk Belanja Jadi Poin</strong>
-                <span>Belanja di mall → diskon kamar hotel</span>
+                <strong>Poin dari struk belanja</strong>
+                <span>Untuk anggota Basko Privilege</span>
               </span>
               <ArrowRight size={14} />
             </button>
@@ -111,7 +111,7 @@ export default function FloatingConcierge({
               <span className="concierge-icon wa"><MessageCircle size={16} /></span>
               <span className="concierge-text">
                 <strong>Chat WhatsApp Concierge</strong>
-                <span>Respon cepat staf resmi Padang</span>
+                <span>Tanya petugas Basko Padang</span>
               </span>
               <ArrowRight size={14} />
             </a>
@@ -125,7 +125,7 @@ export default function FloatingConcierge({
               onOpenMembership();
             }}
           >
-            Buka Kartu Metal Basko Privilege →
+            Buka kartu Basko Privilege →
           </button>
         </div>
       )}

@@ -1,776 +1,425 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  X,
-  Check,
-  ShieldCheck,
-  Calendar,
-  Users,
-  Sparkles,
-  ExternalLink,
-  Copy,
-  QrCode,
-  Building2,
-  CreditCard,
-  Wallet,
-  MessageCircle,
-  Printer,
-  MapPin,
-  Clock,
-  CheckCircle2,
-  Bus
+  X, Check, ShieldCheck, Calendar, Users, ExternalLink, Copy, QrCode, Building2, CreditCard, Wallet,
+  MessageCircle, Printer, MapPin, Clock, CheckCircle2, AlertTriangle
 } from 'lucide-react';
-import {
-  auth,
-  signInWithGoogle,
-  getStandaloneUrl,
-  isEmbeddedPreview
-} from '../firebase.js';
+import { auth, ensureSignedIn } from '../firebase.js';
 import { BOOKING_ADDONS } from '../data/seedData.js';
+import { getTier, memberNightlyRate } from '../data/membership.js';
 import { apiFetch } from '../lib/api.js';
-import {
-  formatPaymentBadge,
-  getPropertyMapsUrl,
-  buildWhatsAppVoucherUrl,
-  downloadBookingCalendarIcs
-} from '../lib/voucherUtils.js';
+import { formatIDR, formatDate, formatClockWib } from '../lib/format.js';
+import { useDialog } from '../lib/useDialog.js';
+import { addDays, wibDate } from '../lib/wib.js';
+import { formatPaymentBadge, getPropertyMapsUrl, buildWhatsAppVoucherUrl, downloadBookingCalendarIcs } from '../lib/voucherUtils.js';
 import QrBadge from './QrBadge.jsx';
+import SignInError from './SignInError.jsx';
 
 const RATE_PLANS = [
-  { id: 'room_only', label: 'Room Only · Tarif Fleksibel', desc: 'Pembatalan gratis hingga H-1 check-in · Tanpa DP hari ini', badge: 'Batal Gratis H-1', key: 'basePrice' },
-  { id: 'member_rate', label: 'Basko Privilege Member (-12%)', desc: 'Tarif khusus member + prioritas late check-out s.d. 14:00 WIB', badge: 'Hemat 12%', key: 'memberPrice' },
-  { id: 'breakfast', label: 'Termasuk Sarapan Bajamba', desc: 'Sarapan prasmanan 2 tamu + akses kolam & gym + Free Shuttle BCM', badge: 'Terpopuler', key: 'breakfastPrice' },
-  { id: 'stay_shop', label: 'Paket Stay & Shop Basko Mall', desc: 'Sarapan 2 tamu + voucher belanja & kuliner Basko Mall + Free Shuttle BCM', badge: 'Best Value', key: 'stayShopPrice' }
+  { id: 'room_only', label: 'Kamar saja', desc: 'Tanpa sarapan', key: 'basePrice' },
+  { id: 'member_rate', label: 'Tarif Member Basko Privilege', desc: 'Khusus anggota aktif, daftar gratis' },
+  { id: 'breakfast', label: 'Termasuk Sarapan', desc: 'Sarapan di Bajamba Restaurant', key: 'breakfastPrice' },
+  { id: 'stay_shop', label: 'Paket Stay & Shop', desc: 'Sarapan dan voucher belanja Basko Mall', key: 'stayShopPrice' }
 ];
 
-const QUICK_SPECIAL_REQUESTS = [
-  'Bebas Asap Rokok',
-  'Lantai Tinggi',
-  'Ranjang King',
-  'Ranjang Twin',
-  'Check-in Awal',
-  'Pesan Kursi Free Shuttle ke Basko City Mall'
-];
+const STEPS = ['Tarif', 'Data Tamu', 'Bayar', 'E-Voucher'];
+const PUBLIC_PROMOS = ['PADANG10', 'BASKOWEEKEND', 'PADELSTAY'];
+const QUICK_REQUESTS = ['Bebas asap rokok', 'Lantai tinggi', 'Ranjang King', 'Ranjang Twin', 'Check-in awal'];
+const CHANNEL_ICONS = { instant: QrCode, ewallet: Wallet, card: CreditCard, hotel: ShieldCheck, va: Building2 };
+const PAY_AT_HOTEL = { id: 'pay_at_hotel', group: 'hotel', label: 'Bayar di hotel saat check-in', sub: 'Tanpa uang muka' };
 
-const PAYMENT_OPTIONS = [
-  {
-    id: 'qris',
-    label: 'QRIS Instant',
-    sub: 'GoPay, OVO, DANA, ShopeePay, m-Banking',
-    badge: 'Paling Cepat',
-    bookingMethod: 'virtual_account',
-    icon: 'qris'
-  },
-  {
-    id: 'va_bca',
-    label: 'BCA Virtual Account',
-    sub: 'Verifikasi otomatis via m-BCA / KlikBCA',
-    badge: 'Populer',
-    bookingMethod: 'virtual_account',
-    icon: 'bank'
-  },
-  {
-    id: 'va_mandiri',
-    label: 'Mandiri Virtual Account',
-    sub: "Verifikasi otomatis via Livin' Mandiri",
-    badge: null,
-    bookingMethod: 'virtual_account',
-    icon: 'bank'
-  },
-  {
-    id: 'va_bni',
-    label: 'BNI Virtual Account',
-    sub: 'Verifikasi otomatis via wondr / BNI Mobile',
-    badge: null,
-    bookingMethod: 'virtual_account',
-    icon: 'bank'
-  },
-  {
-    id: 'va_bri',
-    label: 'BRI Virtual Account',
-    sub: 'Verifikasi otomatis via BRImo',
-    badge: null,
-    bookingMethod: 'virtual_account',
-    icon: 'bank'
-  },
-  {
-    id: 'ewallet_dana',
-    label: 'E-Wallet (DANA / OVO)',
-    sub: 'Bayar langsung dari aplikasi dompet digital',
-    badge: null,
-    bookingMethod: 'virtual_account',
-    icon: 'wallet'
-  },
-  {
-    id: 'credit_card',
-    label: 'Kartu Kredit / Debit',
-    sub: 'Visa, Mastercard, JCB · 3D Secure',
-    badge: null,
-    bookingMethod: 'credit_card',
-    icon: 'card'
-  },
-  {
-    id: 'pay_at_hotel',
-    label: 'Bayar di Hotel (Check-In)',
-    sub: 'Tanpa DP hari ini · Batal gratis H-1',
-    badge: 'Fleksibel',
-    bookingMethod: 'pay_at_hotel',
-    icon: 'hotel'
-  }
-];
+const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
-function formatIDR(num) {
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    maximumFractionDigits: 0
-  }).format(num || 0);
+function PriceDetails({ quote, room, params }) {
+  return (
+    <>
+      <div className="price-row">
+        <span>{room.name} ({params.roomsCount} kamar × {quote.nights} malam)</span>
+        <strong>{formatIDR(quote.roomSubtotal)}</strong>
+      </div>
+      {quote.addonsTotal > 0 && (
+        <div className="price-row"><span>Tambahan ({quote.addonIds.length})</span><strong>{formatIDR(quote.addonsTotal)}</strong></div>
+      )}
+      {quote.promoDiscount > 0 && (
+        <div className="price-row" style={{ color: 'var(--emerald-ink)' }}>
+          <span>Promo {quote.promoCode}</span><strong>-{formatIDR(quote.promoDiscount)}</strong>
+        </div>
+      )}
+      <div className="price-row"><span>Pajak &amp; layanan (11%)</span><strong>{formatIDR(quote.taxAndService)}</strong></div>
+      <div className="price-row total"><span>Total</span><span>{formatIDR(quote.totalPrice)}</span></div>
+    </>
+  );
 }
 
-function renderChannelIcon(icon) {
-  if (icon === 'qris') return <QrCode size={16} />;
-  if (icon === 'wallet') return <Wallet size={16} />;
-  if (icon === 'card') return <CreditCard size={16} />;
-  if (icon === 'hotel') return <ShieldCheck size={16} />;
-  return <Building2 size={16} />;
+function StepFooter({ quote, failed, onBack, children }) {
+  return (
+    <div className="booking-step-footer">
+      <div className="booking-step-total tabular">
+        <span>Total termasuk pajak</span>
+        <strong>{quote ? formatIDR(quote.totalPrice) : failed ? 'Belum tersedia' : 'Menghitung…'}</strong>
+      </div>
+      <div className="booking-step-actions">
+        {onBack && <button type="button" className="btn btn-outline" onClick={onBack}>Kembali</button>}
+        {children}
+      </div>
+    </div>
+  );
 }
 
 export default function BookingModal({
-  room,
-  initialRatePlan,
-  searchParams,
-  nights,
-  user,
-  memberProfile,
-  onClose,
-  onBookingCreated,
-  onUpdateSearchParams
+  room, initialRatePlan, searchParams, remainingUnits, user, memberProfile,
+  onClose, onBookingChanged, onOpenBookings, onOpenMembership, onUpdateSearchParams
 }) {
+  const isMember = Boolean(memberProfile?.active);
   const [step, setStep] = useState(1);
   const [ratePlan, setRatePlan] = useState(initialRatePlan || 'breakfast');
-  const [selectedAddons, setSelectedAddons] = useState([]);
-  const [guestName, setGuestName] = useState(memberProfile?.name || user?.displayName || '');
-  const [guestEmail, setGuestEmail] = useState(memberProfile?.email || user?.email || '');
-  const [guestPhone, setGuestPhone] = useState(memberProfile?.whatsapp || '');
-  const [specialRequest, setSpecialRequest] = useState('');
-  const [paymentChannel, setPaymentChannel] = useState('qris');
-  const [promoOpen, setPromoOpen] = useState(false);
+  const [addons, setAddons] = useState([]);
+  const [guest, setGuest] = useState({
+    name: memberProfile?.name || user?.displayName || '',
+    email: memberProfile?.email || user?.email || '',
+    phone: memberProfile?.whatsapp || '',
+    request: ''
+  });
   const [promoInput, setPromoInput] = useState('');
-  const [appliedPromo, setAppliedPromo] = useState(null);
+  const [promoCode, setPromoCode] = useState('');
   const [promoError, setPromoError] = useState('');
-  const [promoBusy, setPromoBusy] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [simulatingPay, setSimulatingPay] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [popupFallback, setPopupFallback] = useState(false);
-  const [confirmedBooking, setConfirmedBooking] = useState(null);
-  const [paymentInfo, setPaymentInfo] = useState(null);
-  const [earnedPoints, setEarnedPoints] = useState(0);
-  const [copiedCode, setCopiedCode] = useState(false);
-  const [copiedVa, setCopiedVa] = useState(false);
+  const [quote, setQuote] = useState(null);
+  const [quoteError, setQuoteError] = useState(null);
+  const [payOptions, setPayOptions] = useState({ onlinePaymentEnabled: false, demo: false, channels: [PAY_AT_HOTEL] });
+  const [channelId, setChannelId] = useState('pay_at_hotel');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [result, setResult] = useState(null);
+  const [copied, setCopied] = useState('');
+  const [now, setNow] = useState(Date.now());
+  const requestKey = useRef(newKey());
+  const bodyRef = useRef(null);
 
-  const selectedPlanObj = RATE_PLANS.find((r) => r.id === ratePlan) || RATE_PLANS[0];
-  const selectedChannelObj = PAYMENT_OPTIONS.find((p) => p.id === paymentChannel) || PAYMENT_OPTIONS[0];
-  const nightlyRate = Math.round(Number(room[selectedPlanObj.key] || room.basePrice));
+  useDialog(onClose);
 
-  const pricing = useMemo(() => {
-    const roomSubtotal = Math.round(nightlyRate * nights * searchParams.roomsCount);
-    const addonsTotal = selectedAddons.reduce((acc, id) => {
-      const found = BOOKING_ADDONS.find((a) => a.id === id);
-      return acc + (found ? Math.round(found.price) : 0);
-    }, 0);
-    let promoDiscount = 0;
-    if (appliedPromo?.promo && nights >= (appliedPromo.promo.minNights || 1)) {
-      const raw =
-        appliedPromo.promo.type === 'percent'
-          ? Math.round((roomSubtotal * appliedPromo.promo.value) / 100)
-          : Math.trunc(appliedPromo.promo.value);
-      promoDiscount = Math.min(raw, appliedPromo.promo.maxDiscount || raw, Math.max(0, roomSubtotal - 50000));
-    }
-    const subtotal = Math.max(50000, Math.round(roomSubtotal + addonsTotal - promoDiscount));
-    const discount =
-      ratePlan === 'member_rate'
-        ? Math.round(Math.round(Number(room.basePrice)) * nights * searchParams.roomsCount * 0.12)
-        : 0;
-    const taxAndService = Math.round(subtotal * 0.11);
-    const totalPrice = subtotal + taxAndService;
-    const estPoints = Math.floor(totalPrice / 10000);
-    return { roomSubtotal, addonsTotal, promoDiscount, subtotal, discount, taxAndService, totalPrice, estPoints };
-  }, [nightlyRate, nights, searchParams.roomsCount, selectedAddons, ratePlan, room.basePrice, appliedPromo]);
+  const { checkIn, checkOut, roomsCount, adults, children } = searchParams;
+  const uid = user?.uid || '';
+  const booking = result?.booking;
+  const payment = result?.payment;
+  const waiting = booking?.status === 'pending_payment';
 
-  function toggleQuickRequest(label) {
-    setSpecialRequest((prev) => {
-      const parts = prev
-        .split(' · ')
-        .map((s) => s.trim())
-        .filter(Boolean);
-      if (parts.includes(label)) {
-        return parts.filter((s) => s !== label).join(' · ');
+  useEffect(() => {
+    bodyRef.current?.scrollTo?.({ top: 0 });
+  }, [step]);
+
+  useEffect(() => {
+    let active = true;
+    apiFetch('/api/payment-methods')
+      .then((res) => {
+        if (!active || !res?.channels?.length) return;
+        setPayOptions(res);
+        setChannelId(res.channels[0].id);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  // Harga selalu dihitung server, jadi angka di layar sama dengan yang ditagih.
+  useEffect(() => {
+    let active = true;
+    setQuote(null);
+    setQuoteError(null);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiFetch('/api/bookings/quote', {
+          method: 'POST',
+          requireAuth: 'optional',
+          body: { roomId: room.id, ratePlan, checkIn, checkOut, roomsCount, addons, promoCode }
+        });
+        if (active) setQuote(res.quote || res);
+      } catch (err) {
+        if (!active) return;
+        if (promoCode && err.status === 400) {
+          setPromoError(err.message);
+          setPromoCode('');
+        } else setQuoteError(err);
       }
-      return [...parts, label].join(' · ');
+    }, 200);
+    return () => { active = false; clearTimeout(timer); };
+  }, [room.id, ratePlan, checkIn, checkOut, roomsCount, addons, promoCode, uid, isMember]);
+
+  // Selama menunggu pembayaran: hitung mundur dan tanya status ke server.
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    const poll = setInterval(async () => {
+      try {
+        const res = await apiFetch(`/api/payments/${encodeURIComponent(booking.id)}`, { requireAuth: true });
+        if (res.booking.status !== 'pending_payment') {
+          setResult((prev) => ({ ...prev, ...res }));
+          onBookingChanged?.(res.booking.status === 'confirmed');
+        }
+      } catch { /* dicoba lagi pada putaran berikutnya */ }
+    }, 6000);
+    return () => { clearInterval(tick); clearInterval(poll); };
+  }, [waiting, booking?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const capacity = (Number(room.maxGuests) || 2) * roomsCount + (addons.includes('extra_bed') ? 1 : 0);
+  const tooManyGuests = adults + children > capacity;
+  const soldOut = typeof remainingUnits === 'number' && remainingUnits < roomsCount;
+  const channel = payOptions.channels.find((c) => c.id === channelId) || payOptions.channels[0];
+  const tier = getTier(memberProfile?.tier);
+
+  const planPrice = (plan) =>
+    plan.id === 'member_rate' ? memberNightlyRate(room.basePrice, memberProfile?.tier) : room[plan.key] || room.basePrice;
+
+  function goTo(next) {
+    setError(null);
+    setStep(next);
+  }
+
+  function toggleRequest(label) {
+    setGuest((g) => {
+      const parts = g.request.split(' · ').map((s) => s.trim()).filter(Boolean);
+      return { ...g, request: (parts.includes(label) ? parts.filter((s) => s !== label) : [...parts, label]).join(' · ') };
     });
   }
 
-  async function handleApplyPromo(codeArg) {
-    const codeToTry = String(codeArg ?? promoInput).trim().toUpperCase();
-    setPromoError('');
-    if (!codeToTry) {
-      setAppliedPromo(null);
-      return;
-    }
-    setPromoInput(codeToTry);
-    setPromoBusy(true);
+  function copy(label, value) {
+    navigator.clipboard?.writeText(value).catch(() => {});
+    setCopied(label);
+    setTimeout(() => setCopied(''), 2000);
+  }
+
+  async function submit() {
+    setError(null);
+    setBusy(true);
     try {
-      const roomSubtotal = Math.round(nightlyRate * nights * searchParams.roomsCount);
-      const res = await apiFetch('/api/promo/validate', {
-        method: 'POST',
-        body: { code: codeToTry, roomSubtotal, nights }
-      });
-      setAppliedPromo(res);
-    } catch (err) {
-      setAppliedPromo(null);
-      setPromoError(err?.message || 'Kode promo tidak valid.');
-    } finally {
-      setPromoBusy(false);
-    }
-  }
-
-  function toggleAddon(id) {
-    setSelectedAddons((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
-  }
-
-  function handleCopyCode() {
-    if (!confirmedBooking?.bookingCode) return;
-    navigator.clipboard?.writeText(confirmedBooking.bookingCode).catch(() => {});
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 2000);
-  }
-
-  function handleCopyVa() {
-    const val = paymentInfo?.vaNumber || paymentInfo?.reference;
-    if (!val) return;
-    navigator.clipboard?.writeText(val).catch(() => {});
-    setCopiedVa(true);
-    setTimeout(() => setCopiedVa(false), 2000);
-  }
-
-  async function handleSimulatePaid() {
-    if (!confirmedBooking?.id) return;
-    setErrorMsg('');
-    setSimulatingPay(true);
-    try {
-      const res = await apiFetch(`/api/payments/${encodeURIComponent(confirmedBooking.id)}/simulate-paid`, {
-        method: 'POST',
-        requireAuth: true
-      });
-      if (res?.payment) {
-        setPaymentInfo(res.payment);
-      }
-    } catch (err) {
-      setErrorMsg(err?.message || 'Gagal memproses konfirmasi pembayaran.');
-    } finally {
-      setSimulatingPay(false);
-    }
-  }
-
-  async function handleConfirmBooking(e) {
-    e.preventDefault();
-    setErrorMsg('');
-    setPopupFallback(false);
-
-    if (!guestName.trim() || !guestEmail.trim() || !guestPhone.trim()) {
-      setErrorMsg('Mohon lengkapi nama lengkap, email, dan nomor WhatsApp aktif.');
-      return;
-    }
-
-    if (searchParams.checkOut <= searchParams.checkIn) {
-      setErrorMsg('Tanggal check-out harus setelah tanggal check-in.');
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      let currentUser = auth.currentUser;
-      if (!currentUser) {
-        try {
-          currentUser = await signInWithGoogle();
-          if (!currentUser) {
-            setSubmitting(false);
-            return;
-          }
-        } catch (authErr) {
-          const code = authErr?.code || '';
-          if (
-            isEmbeddedPreview() ||
-            code === 'auth/popup-blocked' ||
-            code === 'auth/popup-closed-by-user' ||
-            code === 'auth/cancelled-popup-request' ||
-            code === 'auth/unauthorized-domain'
-          ) {
-            setPopupFallback(true);
-            setErrorMsg('Login Google 1-klik diperlukan agar E-Voucher & poin Anda tersimpan aman. Jika pop-up terblokir, buka di tab baru.');
-          } else {
-            setErrorMsg('Gagal masuk dengan Google. Silakan coba lagi.');
-          }
-          setSubmitting(false);
-          return;
-        }
-      }
-
+      if (!(await ensureSignedIn())) return;
       const res = await apiFetch('/api/bookings', {
         method: 'POST',
         requireAuth: true,
+        headers: { 'Idempotency-Key': requestKey.current },
         body: {
-          roomId: room.id,
-          ratePlan,
-          checkIn: searchParams.checkIn,
-          checkOut: searchParams.checkOut,
-          roomsCount: Math.trunc(searchParams.roomsCount),
-          adults: Math.trunc(searchParams.adults),
-          children: Math.trunc(searchParams.children),
-          addons: selectedAddons,
-          promoCode: appliedPromo?.promo?.code || '',
-          guestName: guestName.trim(),
-          guestEmail: guestEmail.trim(),
-          guestPhone: guestPhone.trim(),
-          specialRequest: specialRequest.trim(),
-          paymentMethod: selectedChannelObj.bookingMethod,
-          paymentChannel: selectedChannelObj.id
+          roomId: room.id, ratePlan, checkIn, checkOut, roomsCount, adults, children, addons, promoCode,
+          guestName: guest.name.trim(), guestEmail: guest.email.trim(), guestPhone: guest.phone.trim(),
+          specialRequest: guest.request.trim(), paymentChannel: channel.id
         }
       });
-
-      setConfirmedBooking(res.booking);
-      setPaymentInfo(res.payment || null);
-      setEarnedPoints(res.pointsEarned || pricing.estPoints);
-      setStep(3);
-      onBookingCreated?.(res.booking, res.member, res.payment);
+      setNow(Date.now());
+      setResult(res);
+      setStep(4);
+      onBookingChanged?.(true);
     } catch (err) {
-      setErrorMsg(err?.message || 'Gagal menyimpan reservasi. Silakan coba lagi.');
+      // Koneksi putus: kunci dipertahankan, jadi menekan lagi tidak membuat pesanan ganda.
+      if (err.status) requestKey.current = newKey();
+      setError(err);
+      if (err.code === 'sold_out') onBookingChanged?.();
     } finally {
-      setSubmitting(false);
+      setBusy(false);
     }
   }
 
-  const payBadge = formatPaymentBadge(paymentInfo, confirmedBooking?.paymentMethod);
+  async function simulatePaid() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch(`/api/payments/${encodeURIComponent(booking.id)}/simulate-paid`, { method: 'POST', requireAuth: true });
+      setResult((prev) => ({ ...prev, ...res }));
+      onBookingChanged?.();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const secondsLeft = waiting ? Math.max(0, Math.floor((Date.parse(booking.holdExpiresAt) - now) / 1000)) : 0;
+  const lapsed = booking?.status === 'expired' || (waiting && secondsLeft === 0);
+  const payBadge = formatPaymentBadge(payment, booking?.paymentMethod);
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card booking-modal-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+    <div className="modal-backdrop" onClick={step === 1 ? onClose : undefined}>
+      <div className="modal-card booking-modal-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`Pesan ${room.name}`}>
         <div className="modal-header">
           <div>
-            <h3>Reservasi · {room.name}</h3>
+            <h3>{room.name}</h3>
             <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
-              {room.propertyName} · {searchParams.checkIn} s/d {searchParams.checkOut} ({nights} malam)
+              {room.propertyName} · {formatDate(checkIn)} – {formatDate(checkOut)}
             </div>
           </div>
-          <button type="button" className="icon-close" onClick={onClose} aria-label="Tutup">
-            <X size={18} />
-          </button>
+          <button type="button" className="icon-close" onClick={onClose} aria-label="Tutup"><X size={18} /></button>
         </div>
 
-        <div className="modal-body">
-          <div className="step-indicator">
-            <div className={`step-pill ${step === 1 ? 'active' : step > 1 ? 'done' : ''}`}>1. Tarif</div>
-            <div className={`step-pill ${step === 2 ? 'active' : step > 2 ? 'done' : ''}`}>2. Tamu &amp; Bayar</div>
-            <div className={`step-pill ${step === 3 ? 'active' : ''}`}>3. E-Voucher</div>
-          </div>
+        <div className="modal-body" ref={bodyRef}>
+          <ol className="step-indicator" style={{ listStyle: 'none', padding: 0 }}>
+            {STEPS.map((label, i) => (
+              <li key={label} aria-current={step === i + 1 ? 'step' : undefined} className={`step-pill ${step === i + 1 ? 'active' : step > i + 1 ? 'done' : ''}`}>
+                {i + 1}. {label}
+              </li>
+            ))}
+          </ol>
 
-          {errorMsg && (
-            <div className="alert-box alert-error" role="alert">
-              <div>{errorMsg}</div>
-              {popupFallback && (
-                <a
-                  href={getStandaloneUrl()}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-outline btn-sm"
-                  style={{ marginTop: 10 }}
-                >
-                  <ExternalLink size={14} /> Buka di Tab Browser Baru
-                </a>
-              )}
-            </div>
-          )}
+          <SignInError error={error} />
 
           {step === 1 && (
             <div>
-              {/* Inline Stay Summary & Quick-Edit Bar (IHG / Accor / Traveloka Flow) */}
-              {onUpdateSearchParams && (
-                <div className="booking-inline-stay-bar">
-                  <div className="booking-inline-field">
-                    <label htmlFor="modal-checkin">Check-In</label>
-                    <input
-                      id="modal-checkin"
-                      type="date"
-                      value={searchParams.checkIn}
-                      min={new Date().toISOString().slice(0, 10)}
-                      onChange={(e) => {
-                        const nextIn = e.target.value;
-                        if (!nextIn) return;
-                        const nextOut =
-                          nextIn >= searchParams.checkOut
-                            ? new Date(new Date(`${nextIn}T00:00:00Z`).getTime() + 86400000).toISOString().slice(0, 10)
-                            : searchParams.checkOut;
-                        onUpdateSearchParams({ checkIn: nextIn, checkOut: nextOut });
-                      }}
-                    />
-                  </div>
-                  <div className="booking-inline-field">
-                    <label htmlFor="modal-checkout">Check-Out</label>
-                    <input
-                      id="modal-checkout"
-                      type="date"
-                      value={searchParams.checkOut}
-                      min={searchParams.checkIn}
-                      onChange={(e) => {
-                        if (e.target.value && e.target.value > searchParams.checkIn) {
-                          onUpdateSearchParams({ checkOut: e.target.value });
-                        }
-                      }}
-                    />
-                  </div>
-                  <div className="booking-inline-field">
-                    <label htmlFor="modal-rooms">Kamar</label>
-                    <select
-                      id="modal-rooms"
-                      value={searchParams.roomsCount}
-                      onChange={(e) => onUpdateSearchParams({ roomsCount: Number(e.target.value) })}
-                    >
-                      {[1, 2, 3, 4, 5].map((n) => (
-                        <option key={n} value={n}>{n} Kamar</option>
-                      ))}
+              <div className="booking-inline-stay-bar">
+                <div className="booking-inline-field">
+                  <label htmlFor="modal-checkin">Check-in</label>
+                  <input
+                    id="modal-checkin" type="date" value={checkIn} min={wibDate()}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      if (next) onUpdateSearchParams({ checkIn: next, checkOut: next >= checkOut ? addDays(next, 1) : checkOut });
+                    }}
+                  />
+                </div>
+                <div className="booking-inline-field">
+                  <label htmlFor="modal-checkout">Check-out</label>
+                  <input
+                    id="modal-checkout" type="date" value={checkOut} min={addDays(checkIn, 1)}
+                    onChange={(e) => e.target.value > checkIn && onUpdateSearchParams({ checkOut: e.target.value })}
+                  />
+                </div>
+                {[['Kamar', 'roomsCount', 1, 5], ['Dewasa', 'adults', 1, 10], ['Anak', 'children', 0, 6]].map(([label, key, min, max]) => (
+                  <div className="booking-inline-field" key={key}>
+                    <label htmlFor={`modal-${key}`}>{label}</label>
+                    <select id={`modal-${key}`} value={searchParams[key]} onChange={(e) => onUpdateSearchParams({ [key]: Number(e.target.value) })}>
+                      {range(min, max).map((n) => <option key={n} value={n}>{n}</option>)}
                     </select>
                   </div>
+                ))}
+              </div>
+
+              {tooManyGuests && (
+                <div className="alert-box alert-error" role="alert">
+                  {roomsCount} kamar tipe ini memuat paling banyak {capacity} tamu. Tambah jumlah kamar atau pilih tipe yang lebih besar.
+                </div>
+              )}
+              {soldOut && (
+                <div className="alert-box alert-error" role="alert">
+                  {remainingUnits === 0 ? 'Kamar ini penuh pada tanggal tersebut.' : `Tersisa ${remainingUnits} kamar pada tanggal tersebut.`} Ganti tanggal atau pilih tipe lain.
                 </div>
               )}
 
-              {/* Policy & Complimentary Shuttle Assurance Bar */}
-              <div className="booking-policy-strip">
-                <span><Check size={12} color="var(--emerald-ink)" /> Check-In 14:00 · Check-Out 12:00 WIB</span>
-                <span><ShieldCheck size={12} color="var(--emerald-ink)" /> Batal Gratis H-1</span>
-                <span><Bus size={12} color="var(--brand)" /> <strong>Gratis Free Shuttle</strong> Hotel/BGM ⇄ Basko City Mall</span>
-              </div>
-
-              {memberProfile?.active && ratePlan !== 'member_rate' && (
-                <div className="member-quick-nudge">
-                  <span>
-                    <Sparkles size={14} color="var(--gold)" /> Member <strong>{memberProfile.tier || 'Classic'}</strong> aktif — hemat 12% dengan tarif Member!
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-gold btn-sm"
-                    onClick={() => setRatePlan('member_rate')}
-                  >
-                    Pakai Tarif -12%
+              <h4 className="booking-subhead">Pilih tarif</h4>
+              <div className="rate-options" role="radiogroup" aria-label="Pilih tarif" style={{ marginBottom: 20 }}>
+                {RATE_PLANS.map((plan) => (
+                  <button key={plan.id} type="button" role="radio" aria-checked={ratePlan === plan.id} className={`rate-option ${ratePlan === plan.id ? 'selected' : ''}`} onClick={() => setRatePlan(plan.id)}>
+                    <div>
+                      <span className="rate-option-name">
+                        {plan.label}{plan.id === 'member_rate' && ` ${tier.name} (-${tier.discountPct}%)`}
+                      </span>
+                      <span className="rate-option-sub">{plan.desc}</span>
+                    </div>
+                    <span className="rate-option-price tabular">{formatIDR(planPrice(plan))} / malam</span>
                   </button>
+                ))}
+              </div>
+
+              {quoteError && (
+                <div className="alert-box alert-error" role="alert">
+                  {quoteError.message}
+                  {quoteError.code === 'member_required' && (
+                    <div style={{ marginTop: 10 }}>
+                      <button type="button" className="btn btn-gold btn-sm" onClick={onOpenMembership}>Daftar member gratis</button>
+                    </div>
+                  )}
                 </div>
               )}
-
-              <h4 style={{ margin: '0 0 12px', fontSize: 15, fontWeight: 800 }}>Pilih Paket Tarif</h4>
-              <div className="rate-options" style={{ marginBottom: 20 }}>
-                {RATE_PLANS.map((plan) => {
-                  const p = Math.round(Number(room[plan.key] || room.basePrice));
-                  return (
-                    <button
-                      key={plan.id}
-                      type="button"
-                      className={`rate-option ${ratePlan === plan.id ? 'selected' : ''}`}
-                      onClick={() => setRatePlan(plan.id)}
-                    >
-                      <div>
-                        <span className="rate-option-name" style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                          {plan.label}
-                          {plan.badge && <em className="rate-policy-pill">{plan.badge}</em>}
-                        </span>
-                        <span className="rate-option-sub">{plan.desc}</span>
-                      </div>
-                      <span className="rate-option-price tabular">{formatIDR(p)} / malam</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <h4 style={{ margin: '0 0 10px', fontSize: 15, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Sparkles size={15} color="var(--gold)" /> Paket Bundling Ekosistem (Stay + Shop + Play)
-              </h4>
-              <div style={{ display: 'grid', gap: 10, marginBottom: 18 }}>
-                {BOOKING_ADDONS.filter((a) => a.isBundle).map((addon) => {
-                  const checked = selectedAddons.includes(addon.id);
-                  return (
-                    <label
-                      key={addon.id}
-                      className={`addon-row bundle-addon-row ${checked ? 'selected' : ''}`}
-                    >
-                      <span style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 13.5, fontWeight: 700, minWidth: 0 }}>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleAddon(addon.id)}
-                          style={{ width: 16, height: 16, marginTop: 2, accentColor: 'var(--gold)', flexShrink: 0 }}
-                        />
-                        <span style={{ display: 'grid', gap: 3 }}>
-                          {addon.badge && <span className="bundle-save-badge">{addon.badge}</span>}
-                          <span>{addon.label}</span>
-                        </span>
-                      </span>
-                      <span className="addon-row-price tabular" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        {addon.regularPrice && (
-                          <span style={{ display: 'block', fontSize: 11, color: 'var(--muted)', textDecoration: 'line-through', fontWeight: 600 }}>
-                            {formatIDR(addon.regularPrice)}
-                          </span>
-                        )}
-                        <strong style={{ fontSize: 13.5, color: 'var(--ink)' }}>+{formatIDR(addon.price)}</strong>
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-
-              <h4 style={{ margin: '0 0 10px', fontSize: 15, fontWeight: 800 }}>Tambahan Opsional (Per Menginap)</h4>
+              <h4 className="booking-subhead">Tambahan (opsional)</h4>
               <div style={{ display: 'grid', gap: 10, marginBottom: 20 }}>
-                {BOOKING_ADDONS.filter((a) => !a.isBundle).map((addon) => {
-                  const checked = selectedAddons.includes(addon.id);
+                {BOOKING_ADDONS.map((addon) => {
+                  const checked = addons.includes(addon.id);
                   return (
-                    <label
-                      key={addon.id}
-                      className="addon-row"
-                      style={{
-                        borderColor: checked ? 'var(--brand)' : 'var(--border)',
-                        background: checked ? 'var(--brand-soft)' : '#fff'
-                      }}
-                    >
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, fontWeight: 600 }}>
+                    <label key={addon.id} className={`addon-row ${checked ? 'selected' : ''}`}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, fontWeight: 600, minWidth: 0 }}>
                         <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleAddon(addon.id)}
-                          style={{ width: 16, height: 16, accentColor: 'var(--brand)', flexShrink: 0 }}
+                          type="checkbox" checked={checked}
+                          onChange={() => setAddons((prev) => (checked ? prev.filter((id) => id !== addon.id) : [...prev, addon.id]))}
+                          style={{ width: 18, height: 18, accentColor: 'var(--brand)', flexShrink: 0 }}
                         />
                         {addon.label}
                       </span>
-                      <span className="addon-row-price tabular" style={{ fontSize: 13.5, fontWeight: 700, whiteSpace: 'nowrap' }}>
-                        +{formatIDR(addon.price)}
-                      </span>
+                      <strong className="tabular" style={{ fontSize: 13.5, whiteSpace: 'nowrap' }}>+{formatIDR(addon.price)}</strong>
                     </label>
                   );
                 })}
               </div>
 
-              {/* Discreet Collapsible Promo / Corporate Code (Clean by default) */}
-              <div className="promo-collapse-wrap">
-                <button
-                  type="button"
-                  className="promo-collapse-trigger"
-                  onClick={() => setPromoOpen((v) => !v)}
-                >
-                  <Sparkles size={13} />
-                  {appliedPromo?.promo
-                    ? `Promo Aktif: ${appliedPromo.promo.code} (-${formatIDR(pricing.promoDiscount)})`
-                    : promoOpen
-                    ? 'Tutup Kode Promo / Instansi'
-                    : 'Punya kode promo atau tarif instansi?'}
+              <details className="promo-collapse-wrap" open={Boolean(promoCode || promoError) || undefined}>
+                <summary className="promo-collapse-trigger">{promoCode ? `Promo ${promoCode} dipakai` : 'Punya kode promo?'}</summary>
+                <div className="promo-collapse-panel">
+                  <div className="promo-input-row">
+                    <input type="text" value={promoInput} onChange={(e) => setPromoInput(e.target.value.toUpperCase())} placeholder="Kode promo" aria-label="Kode promo" />
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => { setPromoError(''); setPromoCode(promoInput.trim()); }}>Pakai</button>
+                  </div>
+                  <div className="promo-chip-row">
+                    {PUBLIC_PROMOS.map((code) => (
+                      <button key={code} type="button" className="promo-mini-chip" onClick={() => { setPromoError(''); setPromoInput(code); setPromoCode(code); }}>{code}</button>
+                    ))}
+                    {promoCode && <button type="button" className="promo-mini-chip" onClick={() => { setPromoCode(''); setPromoInput(''); }}>Hapus promo</button>}
+                  </div>
+                  {promoError && <div role="alert" style={{ fontSize: 12.5, color: 'var(--danger)', fontWeight: 600 }}>{promoError}</div>}
+                </div>
+              </details>
+
+              {quote && <div className="price-box tabular"><PriceDetails quote={quote} room={room} params={searchParams} /></div>}
+
+              <StepFooter quote={quote} failed={Boolean(quoteError)}>
+                <button type="button" className="btn btn-primary btn-lg" disabled={!quote || tooManyGuests || soldOut} onClick={() => goTo(2)}>
+                  Isi data tamu
                 </button>
-
-                {promoOpen && (
-                  <div className="promo-collapse-panel">
-                    <div className="promo-input-row">
-                      <input
-                        type="text"
-                        value={promoInput}
-                        onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
-                        placeholder="Masukkan kode (cth: PADANG10)"
-                        aria-label="Kode promo"
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={promoBusy}
-                        onClick={() => handleApplyPromo()}
-                      >
-                        {promoBusy ? 'Cek...' : 'Pakai'}
-                      </button>
-                    </div>
-                    <div className="promo-chip-row">
-                      {['PADANG10', 'BASKOWEEKEND', 'CORPSUMBAR', 'PADELSTAY'].map((c) => (
-                        <button
-                          key={c}
-                          type="button"
-                          className="promo-mini-chip"
-                          onClick={() => handleApplyPromo(c)}
-                        >
-                          {c}
-                        </button>
-                      ))}
-                      {appliedPromo && (
-                        <button
-                          type="button"
-                          className="promo-mini-chip"
-                          style={{ color: '#b91c1c', borderColor: '#fecaca' }}
-                          onClick={() => {
-                            setAppliedPromo(null);
-                            setPromoInput('');
-                            setPromoError('');
-                          }}
-                        >
-                          Hapus
-                        </button>
-                      )}
-                    </div>
-                    {promoError && <div style={{ fontSize: 12, color: '#b91c1c', fontWeight: 600 }}>{promoError}</div>}
-                    {appliedPromo?.promo && (
-                      <div style={{ fontSize: 12, color: 'var(--emerald-ink)', fontWeight: 700 }}>
-                        ✓ {appliedPromo.promo.label} — hemat {formatIDR(pricing.promoDiscount)}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div className="price-box tabular">
-                <div className="price-row">
-                  <span>
-                    {room.name} ({searchParams.roomsCount} kamar × {nights} malam)
-                  </span>
-                  <strong>{formatIDR(pricing.roomSubtotal)}</strong>
-                </div>
-                {pricing.addonsTotal > 0 && (
-                  <div className="price-row">
-                    <span>Tambahan Opsional ({selectedAddons.length})</span>
-                    <strong>{formatIDR(pricing.addonsTotal)}</strong>
-                  </div>
-                )}
-                {pricing.promoDiscount > 0 && (
-                  <div className="price-row" style={{ color: 'var(--emerald-ink)' }}>
-                    <span>Diskon Promo ({appliedPromo?.promo?.code})</span>
-                    <strong>-{formatIDR(pricing.promoDiscount)}</strong>
-                  </div>
-                )}
-                {pricing.discount > 0 && (
-                  <div className="price-row" style={{ color: 'var(--emerald-ink)' }}>
-                    <span>Hemat Tarif Member Basko (12%)</span>
-                    <strong>-{formatIDR(pricing.discount)}</strong>
-                  </div>
-                )}
-                <div className="price-row">
-                  <span>Pajak &amp; Layanan Hotel (11%)</span>
-                  <strong>{formatIDR(pricing.taxAndService)}</strong>
-                </div>
-                <div className="price-row total">
-                  <span>Total Pembayaran</span>
-                  <span>{formatIDR(pricing.totalPrice)}</span>
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--emerald-ink)', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                    <Sparkles size={13} /> Estimasi Poin Basko Privilege
-                  </span>
-                  <strong>+{pricing.estPoints.toLocaleString('id-ID')} poin</strong>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 20 }}>
-                <button type="button" className="btn btn-primary btn-lg" onClick={() => setStep(2)}>
-                  Lanjut ke Data Tamu &amp; Pembayaran
-                </button>
-              </div>
+              </StepFooter>
             </div>
           )}
 
           {step === 2 && (
-            <form onSubmit={handleConfirmBooking}>
-              {!user && (
-                <div className="alert-box alert-info" style={{ marginBottom: 16 }}>
-                  <strong>Cepat &amp; Tanpa Password:</strong> Saat menekan tombol konfirmasi, cukup 1-klik <strong>Masuk Google</strong> agar E-Voucher, status pembayaran, &amp; poin Basko Privilege langsung tersimpan.
-                </div>
-              )}
-
-              <h4 style={{ margin: '0 0 10px', fontSize: 14.5, fontWeight: 800 }}>Data Tamu</h4>
+            <form onSubmit={(e) => { e.preventDefault(); goTo(3); }}>
               <div className="form-grid" style={{ marginBottom: 18 }}>
                 <div className="form-field">
-                  <label htmlFor="guest-name">Nama Lengkap Tamu (Sesuai KTP/Paspor)</label>
-                  <input
-                    id="guest-name"
-                    type="text"
-                    required
-                    maxLength={120}
-                    value={guestName}
-                    onChange={(e) => setGuestName(e.target.value)}
-                    placeholder="Contoh: Budi Santoso"
-                  />
+                  <label htmlFor="guest-name">Nama lengkap (sesuai KTP/paspor)</label>
+                  <input id="guest-name" type="text" autoComplete="name" required minLength={2} maxLength={120} value={guest.name} onChange={(e) => setGuest({ ...guest, name: e.target.value })} />
                 </div>
                 <div className="form-field">
-                  <label htmlFor="guest-phone">Nomor WhatsApp Aktif</label>
-                  <input
-                    id="guest-phone"
-                    type="tel"
-                    required
-                    maxLength={32}
-                    value={guestPhone}
-                    onChange={(e) => setGuestPhone(e.target.value)}
-                    placeholder="0812-xxxx-xxxx"
-                  />
+                  <label htmlFor="guest-phone">Nomor WhatsApp</label>
+                  <input id="guest-phone" type="tel" autoComplete="tel" required minLength={8} maxLength={32} pattern="[\d\+\(\)\-\s]{8,}" title="Isi nomor telepon, minimal 8 angka" value={guest.phone} onChange={(e) => setGuest({ ...guest, phone: e.target.value })} placeholder="0812 3456 7890" />
                 </div>
                 <div className="form-field full">
-                  <label htmlFor="guest-email">Alamat Email untuk E-Voucher &amp; Kwitansi</label>
-                  <input
-                    id="guest-email"
-                    type="email"
-                    required
-                    maxLength={160}
-                    value={guestEmail}
-                    onChange={(e) => setGuestEmail(e.target.value)}
-                    placeholder="nama@email.com"
-                  />
+                  <label htmlFor="guest-email">Email (dipakai untuk mengecek pesanan)</label>
+                  <input id="guest-email" type="email" autoComplete="email" required maxLength={160} value={guest.email} onChange={(e) => setGuest({ ...guest, email: e.target.value })} placeholder="nama@email.com" />
                 </div>
                 <div className="form-field full">
-                  <label htmlFor="special-req">Permintaan Khusus &amp; Preferensi Check-In (Opsional — Tap Cepat)</label>
+                  <label htmlFor="special-req">Permintaan khusus (opsional, sesuai ketersediaan)</label>
                   <div className="quick-req-chips" style={{ marginBottom: 8 }}>
-                    {QUICK_SPECIAL_REQUESTS.map((chip) => {
-                      const active = specialRequest.includes(chip);
+                    {QUICK_REQUESTS.map((label) => {
+                      const on = guest.request.split(' · ').includes(label);
                       return (
-                        <button
-                          key={chip}
-                          type="button"
-                          className={`quick-req-chip ${active ? 'active' : ''}`}
-                          onClick={() => toggleQuickRequest(chip)}
-                        >
-                          {active && <Check size={11} />} {chip}
+                        <button key={label} type="button" aria-pressed={on} className={`quick-req-chip ${on ? 'active' : ''}`} onClick={() => toggleRequest(label)}>
+                          {on && <Check size={11} />} {label}
                         </button>
                       );
                     })}
                   </div>
-                  <input
-                    id="special-req"
-                    type="text"
-                    maxLength={500}
-                    value={specialRequest}
-                    onChange={(e) => setSpecialRequest(e.target.value)}
-                    placeholder="Contoh: Lantai tinggi bebas asap rokok, connecting room, tiba jam 16:00 WIB"
-                  />
+                  <input id="special-req" type="text" maxLength={500} value={guest.request} onChange={(e) => setGuest({ ...guest, request: e.target.value })} />
                 </div>
               </div>
+              <StepFooter quote={quote} failed={Boolean(quoteError)} onBack={() => goTo(1)}>
+                <button type="submit" className="btn btn-primary btn-lg" disabled={!quote}>Pilih cara bayar</button>
+              </StepFooter>
+            </form>
+          )}
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
-                <h4 style={{ margin: 0, fontSize: 14.5, fontWeight: 800 }}>Pilih Metode Pembayaran</h4>
-                <span className="gateway-pill">Gateway Xendit · Duitku Ready</span>
-              </div>
-
-              <div className="payment-channel-grid" role="radiogroup" aria-label="Pilih metode pembayaran">
-                {PAYMENT_OPTIONS.map((opt) => {
-                  const selected = paymentChannel === opt.id;
+          {step === 3 && (
+            <div>
+              <h4 className="booking-subhead">Cara bayar</h4>
+              {!payOptions.onlinePaymentEnabled && (
+                <div className="alert-box alert-info">Pembayaran online belum dibuka. Pesanan langsung terkonfirmasi dan dibayar di hotel saat check-in.</div>
+              )}
+              <div className="payment-channel-grid" role="radiogroup" aria-label="Cara bayar">
+                {payOptions.channels.map((opt) => {
+                  const Icon = CHANNEL_ICONS[opt.group] || Building2;
                   return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      className={`payment-channel-card ${selected ? 'selected' : ''}`}
-                      onClick={() => setPaymentChannel(opt.id)}
-                    >
-                      <span className="payment-channel-icon">{renderChannelIcon(opt.icon)}</span>
+                    <button key={opt.id} type="button" role="radio" aria-checked={channelId === opt.id} className={`payment-channel-card ${channelId === opt.id ? 'selected' : ''}`} onClick={() => setChannelId(opt.id)}>
+                      <span className="payment-channel-icon"><Icon size={16} /></span>
                       <span className="payment-channel-text">
-                        <span className="payment-channel-title">
-                          {opt.label}
-                          {opt.badge && <em className="payment-channel-badge">{opt.badge}</em>}
-                        </span>
+                        <span className="payment-channel-title">{opt.label}</span>
                         <span className="payment-channel-sub">{opt.sub}</span>
                       </span>
                     </button>
@@ -779,257 +428,116 @@ export default function BookingModal({
               </div>
 
               <div className="price-box tabular" style={{ marginTop: 18 }}>
-                <div className="price-row total" style={{ borderTop: 'none', paddingTop: 0, marginTop: 0 }}>
-                  <span>Total ({nights} Malam · {selectedChannelObj.label})</span>
-                  <span>{formatIDR(pricing.totalPrice)}</span>
+                <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.6, marginBottom: 8 }}>
+                  <strong>{guest.name}</strong> · {guest.phone} · {guest.email}<br />
+                  {adults} dewasa{children > 0 && `, ${children} anak`} · {RATE_PLANS.find((p) => p.id === ratePlan)?.label}
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--emerald-ink)', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                    <Sparkles size={13} /> Poin Basko Privilege yang akan diterima
-                  </span>
-                  <strong>+{pricing.estPoints.toLocaleString('id-ID')} poin</strong>
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <ShieldCheck size={15} color="var(--emerald-ink)" />
-                  Transaksi terenkripsi · Pembatalan fleksibel hingga H-1 · E-Voucher terbit instan
-                </div>
+                {quote && <PriceDetails quote={quote} room={room} params={searchParams} />}
+                <p style={{ margin: '10px 0 0', fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.55 }}>
+                  Bisa dibatalkan sendiri sampai sehari sebelum check-in.{' '}
+                  {channel.id !== 'pay_at_hotel' && 'Kamar ditahan sampai batas waktu bayar, lalu dilepas otomatis. '}
+                  {isMember && quote ? `${quote.pointsEarned.toLocaleString('id-ID')} poin masuk setelah pembayaran lunas.` : ''}
+                </p>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 20, gap: 12, flexWrap: 'wrap' }}>
-                <button type="button" className="btn btn-outline" onClick={() => setStep(1)}>
-                  Kembali
+              <StepFooter quote={quote} failed={Boolean(quoteError)} onBack={() => goTo(2)}>
+                <button type="button" className="btn btn-gold btn-lg" disabled={busy || !quote} onClick={submit}>
+                  {busy ? 'Memproses…' : `${auth.currentUser ? '' : 'Masuk Google & '}${channel.id === 'pay_at_hotel' ? 'Konfirmasi pesanan' : 'Lanjut bayar'}`}
                 </button>
-                <button type="submit" className="btn btn-gold btn-lg" disabled={submitting}>
-                  {submitting
-                    ? 'Memproses Reservasi...'
-                    : selectedChannelObj.id === 'pay_at_hotel'
-                    ? user
-                      ? 'Terbitkan E-Voucher (Bayar di Hotel)'
-                      : 'Masuk Google & Terbitkan E-Voucher'
-                    : user
-                    ? `Lanjut Bayar via ${selectedChannelObj.label}`
-                    : `Masuk Google & Bayar (${selectedChannelObj.label})`}
-                </button>
-              </div>
-            </form>
+              </StepFooter>
+            </div>
           )}
 
-          {step === 3 && confirmedBooking && (
-            <div style={{ display: 'grid', gap: 16 }}>
-              {/* Live Payment Checkout Box for Online Payment Channels */}
-              {paymentInfo && paymentInfo.status === 'pending' && (
-                <div className="payment-invoice-box">
+          {step === 4 && booking && (waiting || lapsed || booking.status === 'cancelled') && (
+            <div className="payment-invoice-box">
+              {lapsed || booking.status === 'cancelled' ? (
+                <>
+                  <span className="payment-invoice-kicker"><AlertTriangle size={13} /> Pesanan {booking.bookingCode} tidak aktif</span>
+                  <p style={{ fontSize: 14, lineHeight: 1.6 }}>
+                    {booking.status === 'cancelled' ? 'Pesanan ini sudah dibatalkan.' : 'Batas waktu bayar sudah lewat dan kamar dilepas. Jangan membayar tagihan ini; silakan pesan ulang.'}
+                  </p>
+                  <button type="button" className="btn btn-primary" onClick={() => { requestKey.current = newKey(); setResult(null); goTo(1); onBookingChanged?.(false); }}>Pesan ulang</button>
+                </>
+              ) : (
+                <>
                   <div className="payment-invoice-head">
                     <div>
-                      <span className="payment-invoice-kicker">
-                        <Clock size={12} /> Menunggu Pembayaran · {paymentInfo.channelLabel}
-                      </span>
-                      <div className="payment-invoice-amount tabular">{formatIDR(paymentInfo.amount)}</div>
+                      <span className="payment-invoice-kicker"><Clock size={12} /> Menunggu pembayaran · {payment?.channelLabel}</span>
+                      <div className="payment-invoice-amount tabular">{formatIDR(payment?.amount)}</div>
                     </div>
-                    <span className="gateway-pill">
-                      {paymentInfo.provider === 'xendit'
-                        ? 'Xendit Live'
-                        : paymentInfo.provider === 'duitku'
-                        ? 'Duitku Live'
-                        : 'Sandbox Xendit / Duitku'}
-                    </span>
+                    <div style={{ textAlign: 'right' }} className="tabular">
+                      <strong style={{ fontSize: 22 }} role="timer">{Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, '0')}</strong>
+                      <div style={{ fontSize: 12, color: 'var(--muted)' }}>Bayar sebelum {formatClockWib(booking.holdExpiresAt)}</div>
+                    </div>
                   </div>
-
-                  {paymentInfo.vaNumber && (
+                  <p style={{ fontSize: 13.5, lineHeight: 1.6, margin: '10px 0' }}>
+                    Kode pesanan <strong>{booking.bookingCode}</strong>. Kamar ditahan untuk Anda. E-voucher terbit setelah pembayaran kami terima.
+                  </p>
+                  {payment?.vaNumber && (
                     <div className="payment-va-row">
                       <div>
-                        <span style={{ fontSize: 11.5, color: 'var(--muted)', display: 'block' }}>Nomor Virtual Account</span>
-                        <strong className="tabular" style={{ fontSize: 18, letterSpacing: '0.06em' }}>
-                          {paymentInfo.vaNumber}
-                        </strong>
+                        <span style={{ fontSize: 12, color: 'var(--muted)', display: 'block' }}>Nomor virtual account</span>
+                        <strong className="tabular" style={{ fontSize: 18, letterSpacing: '0.06em' }}>{payment.vaNumber}</strong>
                       </div>
-                      <button type="button" className="btn btn-outline btn-sm" onClick={handleCopyVa}>
-                        <Copy size={13} /> {copiedVa ? 'Tersalin!' : 'Salin VA'}
-                      </button>
+                      <button type="button" className="btn btn-outline btn-sm" onClick={() => copy('va', payment.vaNumber)}><Copy size={13} /> {copied === 'va' ? 'Tersalin' : 'Salin'}</button>
                     </div>
                   )}
-
-                  {paymentInfo.channelId === 'qris' && (
-                    <div className="payment-qris-box">
-                      <QrBadge
-                        value={paymentInfo.qrString || paymentInfo.reference || confirmedBooking.bookingCode}
-                        size={76}
-                        label={`QRIS ${paymentInfo.reference}`}
-                      />
-                      <div>
-                        <strong style={{ display: 'block', fontSize: 14, color: 'var(--ink)' }}>
-                          QRIS · GRAND BASKO HOTEL PADANG
-                        </strong>
-                        <span style={{ fontSize: 12, color: 'var(--muted)', display: 'block', marginTop: 2 }}>
-                          Ref: <code style={{ fontWeight: 700 }}>{paymentInfo.reference}</code> · Scan melalui GoPay, OVO, DANA, ShopeePay, BCA/Mandiri/BNI/BRI Mobile.
-                        </span>
-                      </div>
-                    </div>
-                  )}
-
+                  {payment?.qrString && <div className="payment-qris-box"><QrBadge value={payment.qrString} size={180} label="QRIS pembayaran" /></div>}
                   <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
-                    {paymentInfo.invoiceUrl && (
-                      <a
-                        href={paymentInfo.invoiceUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="btn btn-primary btn-sm"
-                      >
-                        <ExternalLink size={14} /> Buka Halaman Pembayaran Resmi
-                      </a>
-                    )}
-                    {paymentInfo.sandboxMode && (
-                      <button
-                        type="button"
-                        className="btn btn-gold btn-sm"
-                        disabled={simulatingPay}
-                        onClick={handleSimulatePaid}
-                      >
-                        <CheckCircle2 size={14} /> {simulatingPay ? 'Memverifikasi...' : 'Simulasi Bayar Lunas (Sandbox)'}
-                      </button>
-                    )}
+                    {payment?.invoiceUrl && <a href={payment.invoiceUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary"><ExternalLink size={14} /> Buka halaman pembayaran</a>}
+                    {payOptions.demo && <button type="button" className="btn btn-gold" disabled={busy} onClick={simulatePaid}><CheckCircle2 size={14} /> Demo: anggap sudah lunas</button>}
+                    <button type="button" className="btn btn-outline" onClick={onOpenBookings}>Lihat di Pesanan Saya</button>
                   </div>
-                </div>
+                </>
               )}
+            </div>
+          )}
 
-              {paymentInfo && paymentInfo.status === 'paid' && (
-                <div className="alert-box" style={{ background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46', marginBottom: 0 }}>
-                  <CheckCircle2 size={16} style={{ display: 'inline', marginRight: 6, verticalAlign: 'text-bottom' }} />
-                  <strong>Pembayaran Lunas Terverifikasi!</strong> ({paymentInfo.channelLabel} · Ref: {paymentInfo.reference}) — Data reservasi telah masuk ke sistem hotel.
-                </div>
-              )}
-
-              {/* Official E-Voucher Card (Print-Ready) */}
+          {step === 4 && booking?.status === 'confirmed' && (
+            <div style={{ display: 'grid', gap: 16 }}>
               <div className="voucher-card printable-voucher">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-                    <QrBadge value={confirmedBooking.bookingCode} size={74} label={`QR E-Voucher ${confirmedBooking.bookingCode}`} />
+                    <QrBadge value={booking.bookingCode} size={84} label={`QR ${booking.bookingCode}`} />
                     <div>
-                      <div style={{ fontSize: 11.5, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold-bright)', fontWeight: 700 }}>
-                        E-Voucher Resmi Basko Padang
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                        <div className="voucher-code">{confirmedBooking.bookingCode}</div>
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-sm no-print"
-                          style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', borderColor: 'rgba(255,255,255,0.24)' }}
-                          onClick={handleCopyCode}
-                        >
-                          <Copy size={13} /> {copiedCode ? 'Tersalin!' : 'Salin Kode'}
-                        </button>
-                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--gold-bright)', fontWeight: 700 }}>E-Voucher {booking.propertyName}{payOptions.demo && ' · CONTOH'}</div>
+                      <div className="voucher-code">{booking.bookingCode}</div>
+                      <button type="button" className="btn btn-outline btn-sm no-print" style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', borderColor: 'rgba(255,255,255,0.24)' }} onClick={() => copy('code', booking.bookingCode)}>
+                        <Copy size={13} /> {copied === 'code' ? 'Tersalin' : 'Salin kode'}
+                      </button>
                     </div>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
-                    <span className="status-pill status-confirmed">
-                      <Check size={13} /> {payBadge.status === 'paid' ? 'Lunas · Terkonfirmasi' : 'Terkonfirmasi'}
-                    </span>
+                    <span className="status-pill status-confirmed"><Check size={13} /> Terkonfirmasi</span>
                     <span className={`pay-status-chip tone-${payBadge.tone}`}>{payBadge.label}</span>
-                    {earnedPoints > 0 && (
-                      <span
-                        className="tabular"
-                        style={{
-                          fontSize: 11.5,
-                          fontWeight: 700,
-                          color: 'var(--gold-bright)',
-                          background: 'rgba(212, 169, 78, 0.16)',
-                          border: '1px solid rgba(212, 169, 78, 0.4)',
-                          borderRadius: 999,
-                          padding: '3px 10px'
-                        }}
-                      >
-                        +{earnedPoints.toLocaleString('id-ID')} Poin Basko Privilege
-                      </span>
-                    )}
                   </div>
                 </div>
-
                 <div className="voucher-grid">
-                  <div>
-                    <span>Properti</span>
-                    <strong>{confirmedBooking.propertyName}</strong>
-                  </div>
-                  <div>
-                    <span>Tipe Kamar &amp; Tarif</span>
-                    <strong>{confirmedBooking.roomName} · {confirmedBooking.ratePlanLabel}</strong>
-                  </div>
-                  <div>
-                    <span>Check-In / Check-Out</span>
-                    <strong>
-                      <Calendar size={12} style={{ display: 'inline', marginRight: 5 }} />
-                      {confirmedBooking.checkIn} → {confirmedBooking.checkOut} ({confirmedBooking.nights} malam)
-                    </strong>
-                  </div>
-                  <div>
-                    <span>Tamu &amp; Kamar</span>
-                    <strong>
-                      <Users size={12} style={{ display: 'inline', marginRight: 5 }} />
-                      {confirmedBooking.roomsCount} Kamar · {confirmedBooking.adults} Dewasa
-                      {confirmedBooking.children > 0 ? `, ${confirmedBooking.children} Anak` : ''}
-                    </strong>
-                  </div>
-                  <div>
-                    <span>Atas Nama</span>
-                    <strong>{confirmedBooking.guestName} ({confirmedBooking.guestPhone})</strong>
-                  </div>
-                  <div>
-                    <span>Total Reservasi</span>
-                    <strong className="tabular" style={{ color: 'var(--gold-bright)', fontSize: 16 }}>
-                      {formatIDR(confirmedBooking.totalPrice)}
-                    </strong>
-                  </div>
-                </div>
-
-                <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.14)', fontSize: 12, color: 'rgba(255,255,255,0.88)', display: 'flex', alignItems: 'center', gap: 7 }}>
-                  <Bus size={14} color="var(--gold-bright)" style={{ flexShrink: 0 }} />
-                  <span>
-                    <strong>Termasuk Basko Free Shuttle:</strong> Transportasi AC gratis terjadwal setiap 90 menit (10:00–20:30 WIB) dari Lobby Hotel / BGM ⇄ Basko City Mall.
-                  </span>
+                  <div><span>Kamar &amp; tarif</span><strong>{booking.roomName} · {booking.ratePlanLabel}</strong></div>
+                  <div><span>Atas nama</span><strong>{booking.guestName}</strong></div>
+                  <div><span>Check-in</span><strong><Calendar size={12} style={{ display: 'inline', marginRight: 5 }} />{formatDate(booking.checkIn)}, mulai 14.00</strong></div>
+                  <div><span>Check-out</span><strong>{formatDate(booking.checkOut)}, sampai 12.00</strong></div>
+                  <div><span>Tamu</span><strong><Users size={12} style={{ display: 'inline', marginRight: 5 }} />{booking.roomsCount} kamar · {booking.adults} dewasa{booking.children > 0 ? `, ${booking.children} anak` : ''}</strong></div>
+                  <div><span>Total</span><strong className="tabular" style={{ color: 'var(--gold-bright)', fontSize: 16 }}>{formatIDR(booking.totalPrice)}</strong></div>
+                  {booking.addons?.length > 0 && <div style={{ gridColumn: '1 / -1' }}><span>Tambahan</span><strong>{booking.addons.join(' · ')}</strong></div>}
                 </div>
               </div>
 
-              {/* Smart E-Voucher Toolkit (Marriott / Traveloka Pattern) */}
+              <p className="no-print" style={{ margin: 0, fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.6 }}>
+                Tunjukkan kode ini di resepsionis. Kami belum mengirim email otomatis, jadi simpan atau cetak halaman ini; e-voucher juga ada di Pesanan Saya.
+                {result.pointsEarned > 0 && ` ${result.pointsEarned.toLocaleString('id-ID')} poin sudah masuk.`}
+                {!result.pointsEarned && result.pointsPending > 0 && ` ${result.pointsPending.toLocaleString('id-ID')} poin masuk setelah pembayaran lunas.`}
+              </p>
+
               <div className="voucher-toolkit no-print">
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  onClick={() => downloadBookingCalendarIcs(confirmedBooking)}
-                >
-                  <Calendar size={14} /> Simpan Kalender (.ics)
-                </button>
-                <a
-                  href={buildWhatsAppVoucherUrl(confirmedBooking, paymentInfo)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-outline btn-sm"
-                >
-                  <MessageCircle size={14} /> Kirim ke WhatsApp
-                </a>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  onClick={() => window.print()}
-                >
-                  <Printer size={14} /> Cetak / PDF
-                </button>
-                <a
-                  href={getPropertyMapsUrl(confirmedBooking.propertyId, confirmedBooking.propertyName)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-outline btn-sm"
-                >
-                  <MapPin size={14} /> Rute Maps
-                </a>
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => window.print()}><Printer size={14} /> Cetak / PDF</button>
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => downloadBookingCalendarIcs(booking)}><Calendar size={14} /> Simpan ke kalender</button>
+                <a href={buildWhatsAppVoucherUrl(booking, payment)} target="_blank" rel="noopener noreferrer" className="btn btn-outline btn-sm"><MessageCircle size={14} /> Bagikan di WhatsApp</a>
+                <a href={getPropertyMapsUrl(booking.propertyId, booking.propertyName)} target="_blank" rel="noopener noreferrer" className="btn btn-outline btn-sm"><MapPin size={14} /> Peta</a>
               </div>
-
-              <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-                <span style={{ fontSize: 13, color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <Sparkles size={15} color="var(--gold)" /> Tunjukkan kode booking ini di resepsionis saat check-in.
-                </span>
-                <button type="button" className="btn btn-primary" onClick={onClose}>
-                  Selesai &amp; Lihat Portal
-                </button>
+              <div className="no-print" style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn-outline" onClick={onOpenBookings}>Pesanan Saya</button>
+                <button type="button" className="btn btn-primary" onClick={onClose}>Selesai</button>
               </div>
             </div>
           )}

@@ -6,7 +6,7 @@ export const PADANG_CORRIDORS = [
     badge: 'KORIDOR 01 · AIR TAWAR · PADANG UTARA',
     title: 'Kawasan Jl. Prof. Dr. Hamka No. 2A',
     subtitle: '30 menit dari Bandara Internasional Minangkabau · 9 menit ke Pantai Padang',
-    units: ['Grand Basko Hotel (180 Kamar Bintang 5)', 'Basko Grand Mall (39+ Tenant · Akses 45 m)', 'BPC Padang (2 Court Padel Indoor Full AC Lt. 4)'],
+    units: ['Grand Basko Hotel (Bintang 5)', 'Basko Grand Mall (Akses 45 m)', 'BPC Padang (2 Court Padel Indoor Full AC Lt. 4)'],
     ctaLabel: 'Lihat Hotel & Mall Air Tawar',
     targetRoute: '/grand-basko-hotel'
   },
@@ -15,7 +15,7 @@ export const PADANG_CORRIDORS = [
     badge: 'KORIDOR 02 · BYPASS KM 9 · KALUMBUK',
     title: 'Kawasan Basko City · Bypass Padang',
     subtitle: 'Pusat gaya hidup modern terbesar di Sumatera Barat · 4 hektare terpadu',
-    units: ['Basko City Mall (83 Tenant · Uniqlo · Cinema XXI Premiere)', 'Basko City Resort (Urban Resort Bintang 5 · Target Mei 2027)', 'Funworld Bowling, Hypermart, Informa & Sociolla'],
+    units: ['Basko City Mall (Uniqlo · Cinema XXI Premiere)', 'Basko Resort (Urban Resort Bintang 5 · Peresmian 29 Mei 2027)', 'Funworld Bowling, Hypermart, Informa & Sociolla'],
     ctaLabel: 'Jelajah Basko City Mall',
     targetRoute: '/basko-city-mall'
   }
@@ -28,15 +28,15 @@ export const PADANG_FAQS = [
   },
   {
     q: 'Apa perbedaan Basko City Mall dan Basko Grand Mall di Kota Padang?',
-    a: 'Basko City Mall (Jl. Bypass KM 9) adalah mall terbesar di Sumatera Barat dengan 83 tenant resmi termasuk Uniqlo, Cinema XXI The Premiere, Hypermart, Informa Electronics, dan Funworld Bowling. Basko Grand Mall (Jl. Prof. Dr. Hamka No. 2A) terhubung langsung 45 m ke Grand Basko Hotel & BPC Padel dengan 39 tenant termasuk Matahari, Digimap, Foodmart Fresh, J.CO, dan Timezone.'
+    a: 'Basko City Mall (Jl. Bypass KM 9) adalah mall terbesar di Sumatera Barat dengan tenant antara lain Uniqlo, Cinema XXI The Premiere, Hypermart, Informa Electronics, dan Funworld Bowling. Basko Grand Mall (Jl. Prof. Dr. Hamka No. 2A) terhubung langsung 45 m ke Grand Basko Hotel & BPC Padel dengan tenant antara lain Matahari, Digimap, Foodmart Fresh, J.CO, dan Timezone.'
   },
   {
     q: 'Apakah BPC Padang memiliki lapangan padel indoor ber-AC di Padang?',
-    a: 'Ya. BPC Padang (Basko Padel Club) di Lantai 4 Grand Basko Hotel & Mall adalah lapangan padel indoor Full AC pertama di atas hotel dan mall di Padang (rating 5.0 di AYO), buka setiap hari pukul 06.00–23.00 WIB dengan tarif promo mulai Rp 280.000/sesi termasuk 2 dus air mineral & akses gym.'
+    a: 'Ya. BPC Padang (Basko Padel Club) di Lantai 4 Grand Basko Hotel & Mall memiliki dua lapangan padel indoor Full AC, buka setiap hari pukul 06.00–23.00 WIB dengan tarif mulai Rp 280.000 per jam.'
   },
   {
     q: 'Bagaimana cara daftar kartu member Basko Privilege dan apa manfaatnya?',
-    a: 'Pendaftaran level Classic gratis langsung melalui tombol Daftar Gratis atau Masuk Member dengan akun Google. Satu kartu berlaku di seluruh ekosistem Basko Padang: diskon kamar 5–12%, Bajamba Restaurant 15%, Nata Spa 20%, tenant F&B mall 15%, fashion 10%, Funworld 15%, BPC Padel 10%, serta 1 poin (Rp 200) setiap belanja Rp 10.000.'
+    a: 'Pendaftaran level Classic gratis langsung melalui tombol Daftar Gratis atau Masuk Member dengan akun Google. Anggota mendapat tarif kamar Grand Basko Hotel lebih hemat 5–12% sesuai level, potongan 10% lapangan BPC Padel, serta 1 poin setiap transaksi Rp 10.000.'
   },
   {
     q: 'Apakah tersedia transportasi gratis (Free Shuttle) dari Grand Basko Hotel / BGM ke Basko City Mall?',
@@ -53,9 +53,9 @@ export const SEO_ROUTES = {
     view: 'group',
     title: 'Basko Padang — Ekosistem Hotel Bintang 5, Mall, Padel & Wisata Sumatera Barat',
     description:
-      'Portal resmi Basko Group di Padang, Sumatera Barat. Booking Grand Basko Hotel & Basko City Resort, direktori 122 tenant Basko City Mall & Grand Mall, BPC Padel indoor Full AC, kartu member Basko Privilege, dan panduan Pariwisata Sumbar.',
+      'Portal resmi Basko Group di Padang, Sumatera Barat. Pesan kamar Grand Basko Hotel, direktori tenant Basko City Mall & Grand Mall, BPC Padel indoor Full AC, kartu member Basko Privilege, dan panduan Pariwisata Sumbar.',
     keywords:
-      'Basko Padang, Basko Group Padang, hotel bintang 5 Padang, Grand Basko Hotel, Basko City Mall, Basko Grand Mall, BPC Padel Padang, Basko City Resort, wisata Sumatera Barat, Basko Privilege',
+      'Basko Padang, Basko Group Padang, hotel bintang 5 Padang, Grand Basko Hotel, Basko City Mall, Basko Grand Mall, BPC Padel Padang, Basko Resort, wisata Sumatera Barat, Basko Privilege',
     image: '/images/hero-hotel.jpg',
     priority: '1.0',
     changefreq: 'daily'
@@ -63,11 +63,11 @@ export const SEO_ROUTES = {
   '/hotel-padang': {
     view: 'hospitality',
     propertyId: 'all',
-    title: 'Hotel Bintang 5 Padang — Booking Grand Basko Hotel & Basko City Resort',
+    title: 'Hotel Bintang 5 Padang — Pesan Kamar Grand Basko Hotel',
     description:
-      'Reservasi resmi kamar Grand Basko Hotel Padang mulai Rp 540 rb & pre-booking Basko City Resort (urban resort bintang 5 pertama di Sumatera). Terhubung langsung ke mall & BPC Padel, 30 menit dari Bandara Minangkabau.',
+      'Reservasi resmi kamar Grand Basko Hotel Padang mulai Rp 540 rb dan info Basko Resort (peresmian 29 Mei 2027). Terhubung langsung ke mall & BPC Padel, 30 menit dari Bandara Minangkabau.',
     keywords:
-      'hotel bintang 5 Padang, booking hotel Padang, Grand Basko Hotel Padang, Basko City Resort, hotel dekat mall Padang, hotel dekat Bandara Minangkabau',
+      'hotel bintang 5 Padang, booking hotel Padang, Grand Basko Hotel Padang, Basko Resort, hotel dekat mall Padang, hotel dekat Bandara Minangkabau',
     image: '/images/hero-hotel.jpg',
     priority: '0.95',
     changefreq: 'daily'
@@ -77,7 +77,7 @@ export const SEO_ROUTES = {
     propertyId: 'grand-basko-hotel',
     title: 'Grand Basko Hotel Padang — Booking Online Resmi Mulai Rp 540 rb',
     description:
-      'Grand Basko Hotel Padang bintang 5 di Jl. Prof. Dr. Hamka No. 2A: 180 kamar & suite, Bajamba Restaurant, Grand Ballroom 1.200 tamu, akses 45 m ke Basko Grand Mall & BPC Padel Lt. 4.',
+      'Grand Basko Hotel Padang bintang 5 di Jl. Prof. Dr. Hamka No. 2A: kamar & suite, Bajamba Restaurant, Grand Ballroom 1.200 tamu, akses 45 m ke Basko Grand Mall & BPC Padel Lt. 4.',
     keywords:
       'Grand Basko Hotel Padang, tarif Grand Basko Hotel, booking Grand Basko, hotel Jl Prof Dr Hamka Padang, ballroom Padang',
     image: '/images/grand-basko-card.jpg',
@@ -87,11 +87,11 @@ export const SEO_ROUTES = {
   '/basko-city-resort': {
     view: 'hospitality',
     propertyId: 'basko-city-resort',
-    title: 'Basko City Resort Padang — Urban Resort Bintang 5 Pertama di Sumatera',
+    title: 'Basko Resort Padang — Peresmian 29 Mei 2027',
     description:
-      'Basko City Resort hadir di Lantai 3 & 4 kawasan Basko City Mall Padang (target pembukaan Mei 2027) dengan rooftop infinity pool, arsitektur modern-Maroko, dan akses VIP mall.',
+      'Basko Resort hadir di Lantai 3 & 4 kawasan Basko City Mall Padang (peresmian 29 Mei 2027). Pemesanan kamar belum dibuka; daftarkan minat Anda untuk dikabari.',
     keywords:
-      'Basko City Resort Padang, resort baru Padang, urban resort Sumatera Barat, pre-booking Basko City Resort',
+      'Basko Resort Padang, resort baru Padang, urban resort Sumatera Barat, pembukaan Basko Resort',
     image: '/images/basko-resort.jpg',
     priority: '0.9',
     changefreq: 'weekly'
@@ -99,9 +99,9 @@ export const SEO_ROUTES = {
   '/mall-padang': {
     view: 'malls',
     mallId: 'basko-city-mall',
-    title: 'Mall di Padang — Direktori 122 Tenant Basko City Mall & Basko Grand Mall',
+    title: 'Mall di Padang — Direktori Tenant Basko City Mall & Basko Grand Mall',
     description:
-      'Jelajahi 122 tenant resmi & promo aktif di dua mall utama Kota Padang: Basko City Mall (83 tenant, Bypass KM 9) dan Basko Grand Mall (39 tenant, Jl. Prof. Dr. Hamka No. 2A).',
+      'Jelajahi tenant dan promo di dua mall utama Kota Padang: Basko City Mall (Bypass KM 9) dan Basko Grand Mall (Jl. Prof. Dr. Hamka No. 2A).',
     keywords:
       'mall di Padang, mall terbesar di Padang, Basko City Mall, Basko Grand Mall, tenant mall Padang, promo mall Padang',
     image: '/images/bcm-official-v9.jpg',
@@ -111,9 +111,9 @@ export const SEO_ROUTES = {
   '/basko-city-mall': {
     view: 'malls',
     mallId: 'basko-city-mall',
-    title: 'Basko City Mall Padang — Direktori 83 Tenant, Uniqlo, Cinema XXI & Promo',
+    title: 'Basko City Mall Padang — Direktori Tenant, Uniqlo, Cinema XXI & Promo',
     description:
-      'Basko City Mall Jl. Bypass KM 9 Padang adalah pusat perbelanjaan terbesar di Sumatera Barat: 83 tenant resmi termasuk Uniqlo, Cinema XXI The Premiere (913 kursi), Hypermart, Informa, Adidas, Sociolla & Funworld Bowling.',
+      'Basko City Mall Jl. Bypass KM 9 Padang adalah pusat perbelanjaan terbesar di Sumatera Barat: tenant antara lain Uniqlo, Cinema XXI The Premiere (913 kursi), Hypermart, Informa, Adidas, Sociolla & Funworld Bowling.',
     keywords:
       'Basko City Mall Padang, tenant Basko City Mall, Uniqlo Padang, Cinema XXI Premiere Padang, Funworld Bowling Padang, Bypass KM 9 Padang',
     image: '/images/bcm-official-v9.jpg',
@@ -123,9 +123,9 @@ export const SEO_ROUTES = {
   '/basko-grand-mall': {
     view: 'malls',
     mallId: 'basko-grand-mall',
-    title: 'Basko Grand Mall Padang — 39 Tenant Resmi, Matahari, Digimap & Akses Hotel',
+    title: 'Basko Grand Mall Padang — Direktori Tenant, Matahari, Digimap & Akses Hotel',
     description:
-      'Basko Grand Mall Jl. Prof. Dr. Hamka No. 2A Padang terhubung langsung 45 m ke Grand Basko Hotel & BPC Padel Lt. 4. Temukan 39 tenant resmi: Matahari, Digimap, Foodmart Fresh, J.CO, Miniso, Solaria & Timezone.',
+      'Basko Grand Mall Jl. Prof. Dr. Hamka No. 2A Padang terhubung langsung 45 m ke Grand Basko Hotel & BPC Padel Lt. 4. Tenant antara lain Matahari, Digimap, Foodmart Fresh, J.CO, Miniso, Solaria & Timezone.',
     keywords:
       'Basko Grand Mall Padang, Matahari Basko Padang, Digimap Padang, tenant Basko Grand Mall, mall dekat UNP Padang',
     image: '/images/bgm-official-v10.jpg',
@@ -134,9 +134,9 @@ export const SEO_ROUTES = {
   },
   '/padel-padang': {
     view: 'padel',
-    title: 'BPC Padang — Lapangan Padel Indoor Full AC Pertama di Atas Hotel & Mall',
+    title: 'BPC Padang — Lapangan Padel Indoor Full AC di Padang',
     description:
-      'Booking BPC Padang (Basko Padel Club) di Lantai 4 Grand Basko Hotel & Mall. 2 lapangan padel indoor Full AC rating 5.0 AYO, tarif promo mulai Rp 280 rb/sesi termasuk 2 dus air & akses gym gratis.',
+      'Booking BPC Padang (Basko Padel Club) di Lantai 4 Grand Basko Hotel & Mall. 2 lapangan padel indoor Full AC, tarif mulai Rp 280 rb per jam.',
     keywords:
       'lapangan padel Padang, BPC Padang, Basko Padel Club, padel indoor AC Padang, sewa lapangan padel Padang, AYO BPC Padang',
     image: '/images/bpc-padel-indoor-v10.jpg',
@@ -154,12 +154,22 @@ export const SEO_ROUTES = {
     priority: '0.9',
     changefreq: 'weekly'
   },
+  '/event-padang': {
+    view: 'events',
+    title: 'Kalender Event Padang — Basko City Mall, Grand Mall, Hotel & Padel',
+    description:
+      'Jadwal event di Basko City Mall, Basko Grand Mall, Grand Basko Hotel, dan BPC Padel Padang. Daftar event, lalu pesan kamar, padel, dan shuttle untuk tanggal yang sama.',
+    keywords: 'event Padang, acara Padang, kalender event Padang, event Basko City Mall, event Basko Grand Mall, turnamen padel Padang',
+    image: '/images/bcm-atrium-v9.jpg',
+    priority: '0.85',
+    changefreq: 'daily'
+  },
   '/basko-privilege': {
     view: 'group',
     openMembership: true,
     title: 'Basko Privilege Padang — 1 Kartu Member Diskon Hotel, Mall, Resto & Padel',
     description:
-      'Daftar gratis kartu member Basko Privilege: diskon kamar 5–12%, Bajamba 15%, Nata Spa 20%, tenant mall 15%, BPC Padel 10%, poin 2% setiap Rp 10.000, dan Undangan Pembukaan Basko City Resort Mei 2027.',
+      'Daftar gratis kartu member Basko Privilege: diskon kamar 5–12%, Bajamba 15%, Nata Spa 20%, tenant mall 15%, BPC Padel 10%, poin 2% setiap Rp 10.000, dan Undangan Pembukaan Basko Resort Mei 2027.',
     keywords:
       'Basko Privilege, kartu member Basko Padang, diskon hotel Padang, member mall Padang, promo Basko Padang',
     image: '/images/hero-hotel.jpg',
@@ -195,6 +205,7 @@ export function routeForView(view, opts = {}) {
   }
   if (view === 'padel') return '/padel-padang';
   if (view === 'tourism') return '/wisata-sumatera-barat';
+  if (view === 'events') return '/event-padang';
   if (view === 'admin') return '/admin';
   return '/';
 }
@@ -211,7 +222,7 @@ export function buildJsonLd(pathname, origin = SITE_ORIGIN) {
     name: 'Basko Padang (Basko Group Sumatera Barat)',
     alternateName: ['Basko Group Padang', 'PT Basko Minang Plaza'],
     url: origin,
-    logo: `${origin}/images/hero-hotel.jpg`,
+    logo: `${origin}/images/basko-logo.png`,
     telephone: '+62-751-4488888',
     address: {
       '@type': 'PostalAddress',
@@ -248,18 +259,12 @@ export function buildJsonLd(pathname, origin = SITE_ORIGIN) {
     graphs.push({
       '@context': 'https://schema.org',
       '@type': 'Hotel',
-      name: route === '/basko-city-resort' ? 'Basko City Resort Padang' : 'Grand Basko Hotel Padang',
+      name: route === '/basko-city-resort' ? 'Basko Resort Padang' : 'Grand Basko Hotel Padang',
       description: meta.description,
       url: fullUrl,
       image: fullImage,
       telephone: '+62-751-4488888',
-      priceRange: 'Rp 540.000 - Rp 4.250.000',
-      starRating: { '@type': 'Rating', ratingValue: '5' },
-      aggregateRating: {
-        '@type': 'AggregateRating',
-        ratingValue: '4.3',
-        reviewCount: '3545'
-      },
+      ...(route === '/basko-city-resort' ? {} : { priceRange: 'Rp 540.000 - Rp 4.250.000', starRating: { '@type': 'Rating', ratingValue: '5' } }),
       address: {
         '@type': 'PostalAddress',
         streetAddress:
@@ -310,12 +315,7 @@ export function buildJsonLd(pathname, origin = SITE_ORIGIN) {
       image: fullImage,
       telephone: '+62-822-8513-4179',
       openingHours: 'Mo-Su 06:00-23:00',
-      priceRange: 'Rp 280.000 - Rp 450.000',
-      aggregateRating: {
-        '@type': 'AggregateRating',
-        ratingValue: '5.0',
-        reviewCount: '48'
-      },
+      priceRange: 'Rp 280.000 - Rp 350.000',
       address: {
         '@type': 'PostalAddress',
         streetAddress: 'Lantai 4 Grand Basko Hotel & Mall, Jl. Prof. Dr. Hamka No. 2A',

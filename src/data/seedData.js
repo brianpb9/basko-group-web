@@ -1,4 +1,6 @@
 import { SCRAPED_TENANTS } from './scrapedTenants.js';
+import { addDays, wibDate } from '../lib/wib.js';
+import { MEMBER_TIERS, PADEL_MEMBER_DISCOUNT_PCT } from './membership.js';
 
 export const MEDIA = {
   grandBaskoHero: {
@@ -112,40 +114,33 @@ export const BPC_PADEL = {
   badge: 'Padel Indoor Full AC di Atas Hotel & Mall',
   location: 'Lantai 4 Grand Basko Hotel & Basko Grand Mall, Jl. Prof. Dr. Hamka No. 2A, Padang',
   phone: '0822-8513-4179',
-  rating: '5.0 / 5.0',
-  reviews: 'Kebersihan 5.0 · Kondisi Lapangan 5.0 · Komunikasi 5.0 (AYO)',
   bookingUrl: 'https://ayo.co.id/v/bpc-padang',
   hours: 'Setiap hari, 06.00 – 23.00 WIB',
   image: '/images/bpc-padel-indoor-v10.jpg',
   fallbackImage: '/images/bpc-padel-court-v9.jpg',
   metrics: [
     { value: '2 Courts', label: 'BPC 1 & BPC 2 Indoor Full AC' },
-    { value: '5.0 ★', label: 'Rating Sempurna di AYO' },
-    { value: 'Rp 280 rb', label: 'Mulai per Sesi (Normal 320 rb)' },
-    { value: 'Free Gym', label: 'Termasuk 2 Dus Air & Akses Gym' }
+    { value: 'Lt. 4', label: 'Grand Basko Hotel & Mall' },
+    { value: 'Rp 280 rb', label: 'Mulai per Jam' },
+    { value: '06–23', label: 'Jam Buka WIB, Setiap Hari' }
   ],
+  // Sama dengan harga yang dipakai server saat booking (lihat getPadelHourPrice).
   sessions: [
-    { id: 'morning', label: 'Morning & Midday Promo', time: '06.00 – 16.00 WIB', price: 280000, regularPrice: 320000, note: 'Karpet sintetis premium Full AC · termasuk 2 dus air mineral' },
-    { id: 'prime', label: 'Sunset & Prime Night', time: '16.00 – 23.00 WIB', price: 320000, regularPrice: 360000, note: 'Indoor Full AC + pencahayaan LED standar turnamen' },
-    { id: 'coaching', label: 'Sparring & Private Coaching', time: 'Sesuai Jadwal', price: 450000, regularPrice: 520000, note: 'Court 1 jam, raket pro, bola & sesi latihan komunitas' }
+    { id: 'morning', label: 'Pagi', time: '06.00 – 12.00 WIB', price: 280000, note: 'Per jam, per lapangan' },
+    { id: 'midday', label: 'Siang', time: '12.00 – 16.00 WIB', price: 290000, note: 'Per jam, per lapangan' },
+    { id: 'prime', label: 'Sore & Malam', time: '16.00 – 23.00 WIB', price: 350000, note: 'Per jam, per lapangan' }
   ],
   promos: [
     {
-      tag: 'VOUCHER AYO · BPC SERU',
-      title: 'Tarif Spesial Mulai Rp 280.000 / Sesi',
-      desc: 'Booking instan Court BPC 1 atau BPC 2 via AYO Indonesia — hemat Rp 40.000 dari tarif reguler Rp 320.000.',
+      tag: 'TARIF',
+      title: 'Mulai Rp 280.000 per Jam',
+      desc: 'Lapangan BPC 1 atau BPC 2, bayar di lokasi.',
       validity: 'Berlaku Setiap Hari'
     },
     {
-      tag: 'STAY & PADEL',
-      title: 'Privilege Tamu Grand Basko Hotel',
-      desc: 'Tamu menginap mendapat prioritas jadwal main di Lantai 4 & gratis peminjaman bola latihan saat booking paket hotel.',
-      validity: 'Khusus Tamu Hotel'
-    },
-    {
       tag: 'KOMUNITAS',
-      title: 'Paket Mini Tournament & Corporate Gathering',
-      desc: 'Booking 2 lapangan panoramic sekaligus lengkap dengan lounge rooftop, refreshment dari Bajamba, dan parkir gratis.',
+      title: 'Turnamen & Acara Kantor',
+      desc: 'Mau memakai dua lapangan sekaligus? Hubungi petugas BPC untuk jadwal dan harga.',
       validity: 'Hubungi 0822-8513-4179'
     }
   ],
@@ -163,12 +158,12 @@ export const PROPERTIES = [
     type: 'hotel',
     name: 'Grand Basko Hotel Padang',
     tagline: 'Hotel Bintang 5 Ikonik Terintegrasi Basko Grand Mall & BPC Padel',
-    statusBadge: 'Buka · Konfirmasi Instan · Mulai Rp 540 rb',
+    statusBadge: 'Buka · Bisa dipesan online',
     address: 'Jl. Prof. Dr. Hamka No. 2A, Air Tawar, Padang Utara, Padang 25132',
     phone: '(0751) 448-8888',
     rating: '4.3',
     reviews: '3.545 ulasan (Traveloka & Tiket.com)',
-    stats: ['180 Kamar & Suite', '45 m ke Basko Grand Mall', 'Ballroom 1.200 Tamu', 'Rooftop Padel Lt. 4'],
+    stats: ['Kamar & Suite', '45 m ke Basko Grand Mall', 'Ballroom 1.200 Tamu', 'Rooftop Padel Lt. 4'],
     image: MEDIA.grandBaskoHero.primary,
     fallbackImage: MEDIA.grandBaskoHero.fallback,
     highlights: [
@@ -181,9 +176,9 @@ export const PROPERTIES = [
   {
     id: 'basko-city-resort',
     type: 'resort',
-    name: 'Basko City Resort',
-    tagline: 'Urban Resort Bintang 5 Pertama di Pulau Sumatera · Lantai 3 & 4 Kawasan BCM',
-    statusBadge: 'Baru · Ekspansi 2026–2027 · Pre-Booking',
+    name: 'Basko Resort',
+    tagline: 'Resort Baru di Lantai 3 & 4 Basko City Mall',
+    statusBadge: 'Segera hadir · Peresmian 29 Mei 2027',
     address: 'Jl. Bypass KM 9, Kalumbuk, Kuranji, Kota Padang 25171',
     phone: '(0751) 448-8899',
     rating: 'NEW',
@@ -192,10 +187,10 @@ export const PROPERTIES = [
     image: MEDIA.baskoCityResort.primary,
     fallbackImage: MEDIA.baskoCityResort.fallback,
     highlights: [
-      'Groundbreaking Mei 2026 di lantai 3 & 4 kawasan Basko City Mall',
+      'Berlokasi di lantai 3 & 4 kawasan Basko City Mall',
       'Kolam renang infinity & taman tropis di ketinggian kota Padang',
-      'Akses VIP langsung ke Cinema XXI The Premiere, Uniqlo & 83 tenant BCM',
-      'Prioritas reservasi perdana & tarif khusus Basko Privilege Member (-12%)'
+      'Akses VIP langsung ke Cinema XXI The Premiere, Uniqlo & tenant lain di BCM',
+      'Belum menerima pemesanan. Catat minat Anda untuk dikabari saat dibuka'
     ]
   }
 ];
@@ -231,143 +226,59 @@ export const TENANT_LOGO_PRESETS = [
   { id: 'mr-diy', label: 'MR.DIY', mallIds: ['basko-grand-mall'], logoUrl: '/images/logos/mr-diy.svg', websiteUrl: 'https://www.mrdiy.com/id/' }
 ];
 
-export const SEED_MALL_PROMOS = [
-  {
-    id: 'promo-bcm-uniqlo',
-    mallId: 'basko-city-mall',
-    tenantId: 'bcm-uniqlo',
-    tenant: 'Uniqlo',
-    floor: 'GF',
-    unit: 'GF 4',
-    logoUrl: '/images/logos/uniqlo.svg',
-    websiteUrl: 'https://www.uniqlo.com/id/id/',
-    tag: 'SEASON SALE',
-    title: 'LifeWear Holiday & Limited Offer s.d. 40%',
-    desc: 'Penawaran spesial koleksi AIRism, linen, dan busana harian keluarga di gerai resmi Uniqlo Basko City Mall.',
-    period: 'Berlaku Setiap Pekan · Unit GF 4',
-    active: true,
-    sortOrder: 1
-  },
-  {
-    id: 'promo-bcm-cinema-xxi',
-    mallId: 'basko-city-mall',
-    tenantId: 'bcm-cinema-xxi',
-    tenant: 'Cinema XXI',
-    floor: '2F',
-    unit: '2F 12',
-    logoUrl: '/images/logos/cinema-xxi.svg',
-    websiteUrl: 'https://m.21cineplex.com/',
-    tag: 'ENTERTAINMENT',
-    title: 'Nonton 5 Studio + The Premiere & Combo XXI Cafe',
-    desc: 'Nikmati pengalaman bioskop 913 kursi di Lantai 2 dengan promo hemat popcorn & minuman khusus member Basko Privilege.',
-    period: 'Setiap Hari · Unit 2F 12',
-    active: true,
-    sortOrder: 2
-  },
-  {
-    id: 'promo-bcm-hypermart',
-    mallId: 'basko-city-mall',
-    tenantId: 'bcm-hypermart',
-    tenant: 'Hypermart',
-    floor: 'GF',
-    unit: 'GF 5',
-    logoUrl: '/images/logos/hypermart.svg',
-    websiteUrl: 'https://www.hypermart.co.id/',
-    tag: 'DAILY DEALS',
-    title: 'Promo Segar Mingguan & Hemat Belanja Keluarga',
-    desc: 'Potongan harga langsung produk segar, sembako, dan kebutuhan rumah tangga setiap akhir pekan di Hypermart BCM.',
-    period: 'Promo Mingguan Aktif · Unit GF 5',
-    active: true,
-    sortOrder: 3
-  },
-  {
-    id: 'promo-bcm-fore-coffee',
-    mallId: 'basko-city-mall',
-    tenantId: 'bcm-fore-coffee',
-    tenant: 'Fore Coffee',
-    floor: 'GF',
-    unit: 'GF 36',
-    logoUrl: '/images/logos/fore-coffee.svg',
-    websiteUrl: 'https://fore.coffee/',
-    tag: 'COFFEE TREATS',
-    title: 'Special Pairing Aren Latte & Pastry Hemat 25%',
-    desc: 'Tunjukkan kartu digital Basko Privilege di kasir Fore Coffee Lantai Dasar untuk menikmati paket kopi pilihan.',
-    period: 'Setiap Hari · Unit GF 36',
-    active: true,
-    sortOrder: 4
-  },
-  {
-    id: 'promo-bgm-matahari',
-    mallId: 'basko-grand-mall',
-    tenantId: 'bgm-31',
-    tenant: 'Matahari Department Store',
-    floor: '1F',
-    unit: '1F-31',
-    logoUrl: '/images/logos/matahari.svg',
-    websiteUrl: 'https://www.matahari.com/',
-    tag: 'FASHION DEALS',
-    title: 'Weekend Family Deals Diskon Hingga 50%',
-    desc: 'Koleksi busana keluarga, sepatu, dan kebutuhan liburan dengan penawaran potongan harga spesial di Lantai 1.',
-    period: 'Setiap Akhir Pekan · Unit 1F-31',
-    active: true,
-    sortOrder: 5
-  },
-  {
-    id: 'promo-bgm-digimap',
-    mallId: 'basko-grand-mall',
-    tenantId: 'bgm-34',
-    tenant: 'Digimap',
-    floor: '1F',
-    unit: '1F-34',
-    logoUrl: '/images/logos/digimap.svg',
-    websiteUrl: 'https://www.digimap.co.id/',
-    tag: 'APPLE AUTHORIZED',
-    title: 'Cicilan 0% iPhone, iPad & MacBook + Cashback Aksesori',
-    desc: 'Dapatkan produk resmi bergaransi Apple Authorized Reseller di Digimap Basko Grand Mall dengan promo bank rekanan.',
-    period: 'Berlangsung Bulan Ini · Unit 1F-34',
-    active: true,
-    sortOrder: 6
-  },
-  {
-    id: 'promo-bgm-jco',
-    mallId: 'basko-grand-mall',
-    tenantId: 'bgm-3',
-    tenant: 'JCO',
-    floor: 'GF',
-    unit: 'GF-3',
-    logoUrl: '/images/logos/jco.svg',
-    websiteUrl: 'https://www.jcodonuts.com/id/',
-    tag: 'CULINARY',
-    title: 'Paket 1 Dozen Donuts + 2 JCoffee Spesial Tamu Hotel',
-    desc: 'Promo bundling donat & kopi hangat langsung di pintu utama penghubung Grand Basko Hotel dan Basko Grand Mall.',
-    period: 'Setiap Hari · Unit GF-3',
-    active: true,
-    sortOrder: 7
-  },
-  {
-    id: 'promo-bgm-timezone',
-    mallId: 'basko-grand-mall',
-    tenantId: 'bgm-timezone',
-    tenant: 'Timezone',
-    floor: '2F',
-    unit: '2F-04',
-    logoUrl: '/images/logos/timezone.svg',
-    websiteUrl: 'https://www.timezonegames.com/en-id/',
-    tag: 'FAMILY & PLAY',
-    title: 'Bonus Tizo Bermain Keluarga + Akses Langsung Lt. 2',
-    desc: 'Top-up Powercard Timezone Lantai 2 dan nikmati bonus Tizo tambahan untuk liburan keluarga dan tamu hotel.',
-    period: 'Aktif Setiap Hari · Unit 2F-04',
-    active: true,
-    sortOrder: 8
-  }
-];
+// Contoh isi untuk mode demo saja. Sengaja tidak memakai nama merek asli.
+export const SEED_MALL_PROMOS = ['basko-city-mall', 'basko-grand-mall'].map((mallId, i) => ({
+  id: `contoh-promo-${i + 1}`,
+  mallId,
+  tenantId: '',
+  tenant: 'Tenant Contoh',
+  floor: 'GF',
+  unit: '',
+  logoUrl: '',
+  websiteUrl: '',
+  tag: 'CONTOH',
+  title: 'Contoh promo tenant',
+  desc: 'Ini contoh tampilan. Promo asli diisi lewat dashboard admin.',
+  period: 'Contoh periode',
+  active: true,
+  sample: true,
+  sortOrder: i + 1
+}));
+
+// Promo karangan versi lama yang mungkin masih tersimpan di database. Disembunyikan dari publik.
+export const LEGACY_SAMPLE_PROMO_IDS = new Set([
+  'promo-bcm-uniqlo',
+  'promo-bcm-cinema-xxi',
+  'promo-bcm-hypermart',
+  'promo-bcm-fore-coffee',
+  'promo-bgm-matahari',
+  'promo-bgm-digimap',
+  'promo-bgm-jco',
+  'promo-bgm-timezone'
+]);
+
+// Tidak ditampilkan di direktori publik.
+export const INACTIVE_TENANT_IDS = new Set([
+  'bgm-14',
+  'bgm-15',
+  'bgm-25',
+  'bgm-27',
+  'bgm-33',
+  'bgm-37',
+  'bcm-parking',
+  'bcm-food-court',
+  'bcm-office'
+]);
+
+export const SEED_TENANTS = SCRAPED_TENANTS.filter((t) => !INACTIVE_TENANT_IDS.has(t.id));
+const tenantCount = (mallId) => String(SEED_TENANTS.filter((t) => t.mallId === mallId).length);
 
 export const MALLS = [
   {
     id: 'basko-city-mall',
     name: 'Basko City Mall',
     badge: 'Terbesar di Sumatera Barat',
-    opened: 'Dibuka 29 Mei 2025 · 96% Okupansi',
+    opened: 'Dibuka 29 Mei 2025',
     address: 'Jl. Bypass KM 9, Kalumbuk, Kec. Kuranji, Kota Padang 25171',
     hours: 'Setiap hari, 10.00 – 22.00 WIB',
     email: 'info@baskocitymall.com',
@@ -375,12 +286,11 @@ export const MALLS = [
     image: MEDIA.baskoCityMall.primary,
     fallbackImage: MEDIA.baskoCityMall.fallback,
     metrics: [
-      { value: '4,3 Jt+', label: 'Pengunjung Tahun Pertama' },
-      { value: '96%', label: 'Okupansi Tenant' },
-      { value: '83', label: 'Tenant Resmi Terdaftar' },
+      { value: tenantCount('basko-city-mall'), label: 'Tenant di Direktori' },
+      { value: '5 Studio', label: 'Cinema XXI & The Premiere' },
       { value: '25.000 m²', label: 'Area Sewa · 3 Lantai Ritel' }
     ],
-    promos: SEED_MALL_PROMOS.filter((p) => p.mallId === 'basko-city-mall'),
+    promos: [],
     floors: [
       { code: 'GF', name: 'Lantai Dasar (GF)', desc: 'Uniqlo, Hypermart, Adidas, Skechers, Fore Coffee, Djournal Coffee, Ichiban Sushi, Crocs, Samsung, Digimap & Oh!Some.' },
       { code: '1F', name: 'Lantai 1 (1F)', desc: 'Selma, Sociolla, Watsons, Erafone, Funworld, Miniso, Cardinal, Celcius, Bakso Lapangan Tembak & Cabe Merah.' },
@@ -399,16 +309,16 @@ export const MALLS = [
     image: MEDIA.baskoGrandMall.primary,
     fallbackImage: MEDIA.baskoGrandMall.fallback,
     metrics: [
-      { value: '39+', label: 'Tenant Resmi Terdaftar' },
+      { value: tenantCount('basko-grand-mall'), label: 'Tenant di Direktori' },
       { value: '45 m', label: 'Akses Langsung dari Hotel' },
-      { value: '10.000+', label: 'Ulasan Pengunjung' },
+      { value: '3 Lantai', label: 'Area Ritel' },
       { value: 'Lt. 4', label: 'Akses BPC Padel Full AC' }
     ],
-    promos: SEED_MALL_PROMOS.filter((p) => p.mallId === 'basko-grand-mall'),
+    promos: [],
     floors: [
       { code: 'GF', name: 'Lantai Dasar', desc: 'Foodmart, JCO, Mako, Miniso, Erafone, Guardian, The Body Shop, Solaria, Roti\'O & Mixue.' },
       { code: '1F', name: 'Lantai 1', desc: 'Matahari Department Store, Digimap (Apple Authorized), Sport Station, KFC, MR.DIY & Giordano.' },
-      { code: '2F', name: 'Lantai 2 & Akses Lt. 4', desc: 'Timezone, Mc Donalds, Fun Station, Wacoal & akses langsung menuju BPC Padel Padang di Lantai 4.' }
+      { code: '2F', name: 'Lantai 2 & Akses Lt. 4', desc: 'Timezone, Fun Station, Wacoal & akses langsung menuju BPC Padel Padang di Lantai 4.' }
     ]
   }
 ];
@@ -419,7 +329,7 @@ export const SEED_ROOMS = [
     propertyId: 'grand-basko-hotel',
     propertyName: 'Grand Basko Hotel Padang',
     name: 'Superior Room',
-    category: 'Kamar Eksekutif · Jaminan Tarif Resmi',
+    category: 'Kamar Eksekutif',
     sizeSqm: 26,
     maxGuests: 2,
     bedType: '1 King Bed atau 2 Twin Bed',
@@ -523,59 +433,14 @@ export const SEED_ROOMS = [
     amenities: ['Private Butler 24 Jam', 'Jacuzzi & Spa Bath', 'Private Dining Area', 'VIP Bandara Sedan', 'Sarapan Privat Suite', 'Akses BPC Padel'],
     availableUnits: 1,
     sortOrder: 5
-  },
-  {
-    id: 'bcr-garden-deluxe',
-    propertyId: 'basko-city-resort',
-    propertyName: 'Basko City Resort',
-    name: 'Resort Deluxe Terrace',
-    category: 'Koleksi Baru 2026–2027',
-    sizeSqm: 38,
-    maxGuests: 2,
-    bedType: '1 King Bed',
-    viewType: 'Sky Garden & Arsitektur Maroko',
-    basePrice: 1290000,
-    memberPrice: 1135200,
-    breakfastPrice: 1460000,
-    stayShopPrice: 1580000,
-    image: MEDIA.juniorSuite.primary,
-    fallbackImage: MEDIA.baskoCityResort.fallback,
-    badge: 'Pre-Opening Resort Rate',
-    description: 'Kamar resort kontemporer di lantai 3 kawasan Basko City Mall dengan teras tropis pribadi, sentuhan lengkung Maroko, dan akses lift eksklusif ke mall.',
-    amenities: ['Teras Taman Pribadi', 'Rooftop Infinity Pool', 'Akses VIP Basko City Mall', 'Smart Room Control', 'Rain Shower', 'Priority Check-In'],
-    availableUnits: 12,
-    sortOrder: 6
-  },
-  {
-    id: 'bcr-lagoon-suite',
-    propertyId: 'basko-city-resort',
-    propertyName: 'Basko City Resort',
-    name: 'Lagoon Pool Access Suite',
-    category: 'Signature Resort',
-    sizeSqm: 56,
-    maxGuests: 4,
-    bedType: '1 King Bed + Daybed Cabana',
-    viewType: 'Akses Langsung Infinity Pool',
-    basePrice: 2480000,
-    memberPrice: 2182400,
-    breakfastPrice: 2680000,
-    stayShopPrice: 2850000,
-    image: MEDIA.baskoCityResort.primary,
-    fallbackImage: MEDIA.baskoCityResort.fallback,
-    badge: 'Signature Resort · Terbatas',
-    description: 'Buka pintu kaca langsung menuju dek kolam renang tropis di ketinggian Padang. Lengkap dengan cabana privat dan voucher Cinema XXI The Premiere.',
-    amenities: ['Direct Pool Access', 'Private Cabana', 'Freestanding Tub', '2 Tiket XXI The Premiere', 'Sunset Lounge Access', 'Antar-Jemput Bandara'],
-    availableUnits: 4,
-    sortOrder: 7
   }
 ];
 
-export const SEED_TENANTS = SCRAPED_TENANTS;
 
 export const BOOKING_ADDONS = [
   {
     id: 'bundle_stay_play',
-    label: 'Paket Stay + BPC Padel (1 Jam Court Full AC + Free Gym)',
+    label: 'Paket Stay + BPC Padel (1 Jam Lapangan Full AC)',
     price: 220000,
     regularPrice: 280000,
     isBundle: true,
@@ -595,83 +460,60 @@ export const BOOKING_ADDONS = [
   { id: 'mall_voucher', label: 'Voucher Belanja & Kuliner Basko Malls (Senilai Rp 250 rb)', price: 200000 }
 ];
 
+// Hanya untuk mode demo; tanggalnya dihitung dari hari ini supaya kalender ada isinya.
+const demoEvent = (id, mallId, title, day, from, to, location, ctaNote, sortOrder) => ({
+  id: `contoh-event-${id}`,
+  mallId,
+  title,
+  category: 'CONTOH',
+  location,
+  dateLabel: `${from}–${to} WIB`,
+  startIso: new Date(`${addDays(wibDate(), day)}T${from}:00+07:00`).toISOString(),
+  endIso: new Date(`${addDays(wibDate(), day)}T${to}:00+07:00`).toISOString(),
+  desc: 'Ini contoh tampilan. Event asli diisi lewat dashboard admin.',
+  ctaNote,
+  quota: 0,
+  active: true,
+  sample: true,
+  sortOrder
+});
+
 export const SEED_MALL_EVENTS = [
-  {
-    id: 'evt-bcm-minang-fest',
-    mallId: 'basko-city-mall',
-    title: 'Minangkabau Culinary & Artisan Showcase',
-    category: 'ATRIUM EVENT',
-    location: 'Main Atrium Maroko · GF Basko City Mall',
-    dateLabel: 'Setiap Sabtu – Minggu · 11.00 – 21.00 WIB',
-    startIso: '2027-01-09T11:00:00+07:00',
-    endIso: '2027-01-09T21:00:00+07:00',
-    desc: 'Pameran kuliner legendaris Ranah Minang, tenun songket modern, dan live acoustic di Main Atrium Basko City Mall.',
-    ctaNote: 'Gratis Masuk · Bonus 2× Poin Basko Privilege',
-    active: true,
-    sortOrder: 1
-  },
-  {
-    id: 'evt-bcm-xxi-premiere',
-    mallId: 'basko-city-mall',
-    title: 'Weekend Movie Night & The Premiere Privilege',
-    category: 'CINEMA XXI · 2F',
-    location: 'Cinema XXI & XXI Cafe · Unit 2F 12 Basko City Mall',
-    dateLabel: 'Jumat – Minggu · Mulai 13.00 WIB',
-    startIso: '2027-01-10T13:00:00+07:00',
-    endIso: '2027-01-10T22:00:00+07:00',
-    desc: 'Nikmati tayangan blockbuster di 5 studio + The Premiere (913 kursi) lengkap dengan promo bundling popcorn & kopi Fore/Djournal.',
-    ctaNote: 'Cek Jadwal Tayang di 21Cineplex',
-    externalUrl: 'https://m.21cineplex.com/',
-    active: true,
-    sortOrder: 2
-  },
-  {
-    id: 'evt-bgm-padel-open',
-    mallId: 'basko-grand-mall',
-    title: 'BPC Padang Community Mini Padel Open',
-    category: 'SPORTS × MALL',
-    location: 'BPC Padel Indoor Lt. 4 · Akses Lift Basko Grand Mall',
-    dateLabel: 'Sabtu Sore · 16.00 – 21.00 WIB',
-    startIso: '2027-01-16T16:00:00+07:00',
-    endIso: '2027-01-16T21:00:00+07:00',
-    desc: 'Sparring komunitas padel Padang di 2 court indoor Full AC lengkap dengan refreshment Bajamba & voucher belanja BGM.',
-    ctaNote: 'Daftar via Portal BPC Padel atau 0822-8513-4179',
-    active: true,
-    sortOrder: 3
-  },
-  {
-    id: 'evt-bgm-family-carnival',
-    mallId: 'basko-grand-mall',
-    title: 'Weekend Family Play & Matahari Style Fair',
-    category: 'FAMILY WEEKEND',
-    location: 'Atrium GF & Timezone Lt. 2 · Basko Grand Mall',
-    dateLabel: 'Setiap Akhir Pekan · 10.00 – 21.00 WIB',
-    startIso: '2027-01-17T10:00:00+07:00',
-    endIso: '2027-01-17T21:00:00+07:00',
-    desc: 'Promo akhir pekan Matahari Dept. Store, bonus Tizo Timezone, dan bundling J.CO khusus keluarga & tamu Grand Basko Hotel.',
-    ctaNote: 'Akses Langsung 45 m dari Grand Basko Hotel',
-    active: true,
-    sortOrder: 4
-  }
+  demoEvent(1, 'basko-city-mall', 'Festival Kopi Minang', 5, '11:00', '21:00', 'Main Atrium Maroko · GF Basko City Mall', 'Gratis masuk', 1),
+  demoEvent(2, 'bpc-padel', 'Turnamen Padel Pemula', 5, '15:00', '18:00', 'Lt. 4 Grand Basko · BPC Padel', '', 2),
+  demoEvent(3, 'grand-basko-hotel', 'Pameran Pernikahan', 12, '10:00', '18:00', 'Grand Ballroom · Grand Basko Hotel', '', 3),
+  demoEvent(4, 'basko-grand-mall', 'Lomba Mewarnai Anak', 19, '10:00', '13:00', 'Atrium GF · Basko Grand Mall', 'Gratis masuk', 4)
 ];
 
+export const LEGACY_SAMPLE_EVENT_IDS = new Set([
+  'evt-bcm-minang-fest',
+  'evt-bcm-xxi-premiere',
+  'evt-bgm-padel-open',
+  'evt-bgm-family-carnival'
+]);
+
+const TIER_PERKS = {
+  Classic: 'Kartu digital & 1 poin tiap Rp 10 rb yang dibayar',
+  Silver: 'Tarif kamar member lebih hemat',
+  Gold: 'Tarif kamar member lebih hemat',
+  Platinum: 'Tarif kamar member paling hemat'
+};
+
 export const BASKO_PRIVILEGE = {
+  // Hanya keuntungan yang benar-benar dihitung sistem. Diskon restoran, spa, dan tenant
+  // ditambahkan setelah kerja samanya dikonfirmasi manajemen.
   discounts: [
-    { category: 'Hotel', rate: '5–12%', tone: 'crimson', title: 'Kamar Grand Basko Hotel & Basko City Resort', detail: 'Classic 5% · Silver 8% · Gold 10% · Platinum 12% dari tarif publik' },
-    { category: 'Hotel', rate: '15%', tone: 'crimson', title: 'Makanan & Minuman di Bajamba Restaurant', detail: 'Berlaku setiap hari hingga maksimal 10 tamu per meja' },
-    { category: 'Hotel', rate: '20%', tone: 'gold', title: 'Nata Spa & Salon Grand Basko', detail: 'Berlaku dengan reservasi terlebih dahulu' },
-    { category: 'Tenant', rate: '15%', tone: 'amber', title: 'Tenant Kuliner & Kafe Basko Malls', detail: 'Basko City Mall & Basko Grand Mall · Senin – Jumat' },
-    { category: 'Tenant', rate: '10%', tone: 'navy', title: 'Fashion, Sepatu & Gaya Hidup Basko Malls', detail: 'Berlaku untuk produk harga normal di tenant partisipasi' },
-    { category: 'Tenant', rate: '15%', tone: 'amber', title: 'Funworld, Bowling & Arena Anak', detail: 'Berlaku Senin – Jumat di Basko City Mall & Grand Mall' },
-    { category: 'Padel', rate: '10%', tone: 'emerald', title: 'Sesi Padel BPC Padang (Lt. 4 Full AC)', detail: 'Hemat sesi court + akses gym hotel gratis & prioritas jam sunset' },
-    { category: 'Padel', rate: '10%', tone: 'emerald', title: 'Concierge & Transport Wisata Sumbar', detail: 'Paket day-trip Mandeh, Istano Pagaruyung & Bukittinggi dari hotel' }
+    { category: 'Hotel', rate: '5–12%', tone: 'crimson', title: 'Kamar Grand Basko Hotel', detail: MEMBER_TIERS.map((t) => `${t.name} ${t.discountPct}%`).join(' · ') + ' dari tarif kamar saja' },
+    { category: 'Padel', rate: `${PADEL_MEMBER_DISCOUNT_PCT}%`, tone: 'emerald', title: 'Lapangan BPC Padel', detail: 'Potongan otomatis dari tarif lapangan saat booking' }
   ],
-  tiers: [
-    { name: 'Classic', requirement: 'Daftar gratis', roomDiscount: '5%', perk: 'Kartu digital, 1 poin / Rp 10 rb, diskon resto & tenant mall' },
-    { name: 'Silver', requirement: '4 malam atau Rp 7,5 jt/thn', roomDiscount: '8%', perk: 'Bonus +10% poin & late check-out 14.00*' },
-    { name: 'Gold', requirement: '10 malam atau Rp 20 jt/thn', roomDiscount: '10%', perk: 'Upgrade kamar, early check-in* & Undangan Pembukaan Basko Resort', highlight: true },
-    { name: 'Platinum', requirement: '20 malam atau Rp 40 jt/thn', roomDiscount: '12%', perk: 'Bonus +30% poin, sarapan gratis setiap menginap & 1 malam gratis/thn' }
-  ]
+  // Persentase dan syarat level: lihat membership.js
+  tiers: MEMBER_TIERS.map((t) => ({
+    name: t.name,
+    requirement: t.minNights ? `${t.minNights} malam atau Rp ${(t.minSpend / 1e6).toLocaleString('id-ID')} jt` : 'Daftar gratis',
+    roomDiscount: `${t.discountPct}%`,
+    perk: TIER_PERKS[t.name],
+    highlight: t.name === 'Gold'
+  }))
 };
 
 export const SUMBAR_TOURISM = {
