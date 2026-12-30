@@ -9,6 +9,7 @@ import { createBackend } from './src/server/backend.js';
 import { HOLD_MS } from './src/server/bookingFlow.js';
 import { createCatalogStore } from './src/server/catalogStore.js';
 import { sendError } from './src/server/errors.js';
+import { seedDemo } from './src/server/demoData.js';
 import { createAuth } from './src/server/http/auth.js';
 import { applyGuards } from './src/server/http/guards.js';
 import { stopGracefully } from './src/server/http/shutdown.js';
@@ -70,8 +71,11 @@ app.use((err, _req, res, next) => {
 const port = Number(process.env.PORT || 8080);
 const host = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
 
+// Demo online kosong setiap kali server baru menyala, jadi diisi data contoh sebelum dibuka untuk pengunjung.
+if (isDemo && process.env.DEMO_PASSWORD) await seedDemo(app, process.env.DEMO_PASSWORD);
+
 const server = app.listen(port, host, () => {
-  console.log(`Basko Padang server listening at http://localhost:${server.address().port} (mode: ${backend.mode})`);
+  console.log(`Basko Lifestyle server listening at http://localhost:${server.address().port} (mode: ${backend.mode})`);
   catalog.syncCatalogToFirestore();
 });
 stopGracefully(server);
